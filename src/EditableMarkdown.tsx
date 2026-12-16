@@ -1,10 +1,3 @@
-import {
-  PersistentMarkdownEditor,
-  type MarkdownDocument,
-  type MarkdownPersistenceAdapter,
-  type MarkdownSaveStatus,
-  type PersistentMarkdownEditorHandle,
-} from '@nkzw/mdx-editor/persistence';
 import { forwardRef, useEffect, useImperativeHandle, useRef, useState } from 'react';
 import type { MeetingDocument, StoredDocument } from './content.ts';
 import { formatDocument, SaveConflictError, restoreDocument, saveDocument } from './documentApi.ts';
@@ -15,12 +8,14 @@ import {
   type RecoveryDraft,
   writeRecoveryDraft,
 } from './draftRecovery.ts';
+import { captureEditorView, restoreEditorView } from './editorView.ts';
 import {
-  beginEditorVisualSwap,
-  captureEditorView,
-  restoreEditorView,
-  waitForEditorUpdate,
-} from './editorView.ts';
+  PersistentMarkdownEditor,
+  type MarkdownDocument,
+  type MarkdownPersistenceAdapter,
+  type MarkdownSaveStatus,
+  type PersistentMarkdownEditorHandle,
+} from './PersistentMarkdownEditor.tsx';
 
 type PersistedMeetingDocument = MarkdownDocument & StoredDocument;
 
@@ -234,34 +229,18 @@ export const EditableMarkdown = forwardRef<
             }
 
             const contentEditable = globalThis.document.querySelector<HTMLElement>(
-              '.meetings-markdown-editor .mdx-editor-content[contenteditable="true"]',
+              '.notes-editor-content[contenteditable="true"]',
             );
             const scrollContainer = contentEditable?.closest<HTMLElement>('.document-scroll');
             const viewSnapshot =
               contentEditable && scrollContainer
                 ? captureEditorView(contentEditable, scrollContainer)
                 : null;
-            const editorUpdate = contentEditable
-              ? waitForEditorUpdate(contentEditable)
-              : Promise.resolve();
-            let finishVisualSwap = contentEditable ? beginEditorVisualSwap(contentEditable) : null;
-
-            try {
-              editor.setMarkdown(editorContent);
-              const save = editor.flush();
-              await editorUpdate;
-
-              finishVisualSwap?.();
-              finishVisualSwap = null;
-
-              if (contentEditable && scrollContainer && viewSnapshot) {
-                restoreEditorView(contentEditable, scrollContainer, viewSnapshot);
-              }
-
-              return save;
-            } finally {
-              finishVisualSwap?.();
+            editor.setMarkdown(editorContent);
+            if (contentEditable && scrollContainer && viewSnapshot) {
+              restoreEditorView(contentEditable, scrollContainer, viewSnapshot);
             }
+            return editor.flush();
           }
         })()
           .catch(() => {
@@ -314,7 +293,7 @@ export const EditableMarkdown = forwardRef<
           return;
         }
         const contentEditable = event.currentTarget.querySelector<HTMLElement>(
-          '.mdx-editor-content[contenteditable="true"]',
+          '.notes-editor-content[contenteditable="true"]',
         );
         if (!contentEditable || event.clientY < contentEditable.getBoundingClientRect().bottom) {
           return;
@@ -323,14 +302,11 @@ export const EditableMarkdown = forwardRef<
         // Handle the blank space before the browser blurs the editor. Touch taps
         // also produce mousedown, while touch scrolling leaves selection alone.
         event.preventDefault();
-        contentEditable.focus({ preventScroll: true });
-        const selection = contentEditable.ownerDocument.getSelection();
-        selection?.selectAllChildren(contentEditable);
-        selection?.collapseToEnd();
+        editorRef.current?.focusEnd();
       }}
     >
       {recoveryDraft ? (
-        <div className="mdx-editor-notice" data-kind="conflict" role="alert">
+        <div className="notes-editor-notice" data-kind="conflict" role="alert">
           <span>
             Unsaved text from the previous session was recovered, but the file also changed on disk.
           </span>
@@ -361,13 +337,12 @@ export const EditableMarkdown = forwardRef<
         </div>
       ) : null}
       {recoveryStorageError ? (
-        <div className="mdx-editor-notice" data-kind="error" role="alert">
+        <div className="notes-editor-notice" data-kind="error" role="alert">
           Crash recovery storage is unavailable. Keep Notes open until the save succeeds.
         </div>
       ) : null}
       <PersistentMarkdownEditor
         adapter={persistenceAdapter}
-        className="meetings-markdown-editor"
         document={openedDocument}
         lifecycleFlush={false}
         onDocumentChange={(persistentDocument) => {

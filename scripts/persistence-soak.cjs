@@ -87,14 +87,14 @@ app.on('browser-window-created', (_event, window) => {
         for (let attempt = 0; attempt < 200; attempt++) {
           if (
             await evaluate(
-              'Boolean(document.querySelector(".mdx-editor-content[contenteditable=true]"))',
+              'Boolean(document.querySelector(".notes-editor-content[contenteditable=true]"))',
             )
           )
             break;
           await delay(50);
         }
         await evaluate(`(() => {
-      const editor = document.querySelector('.mdx-editor-content[contenteditable=true]');
+      const editor = document.querySelector('.notes-editor-content[contenteditable=true]');
       if (!editor) throw new Error('Editor did not open');
       window.soakAlerts = [];
       new MutationObserver(() => {
@@ -155,7 +155,7 @@ app.on('browser-window-created', (_event, window) => {
         setTimeout(async () => {
           console.error(
             await evaluate(
-              `JSON.stringify({alerts: window.soakAlerts, textLength: document.querySelector('.mdx-editor-content')?.textContent.length})`,
+              `JSON.stringify({alerts: window.soakAlerts, textLength: document.querySelector('.notes-editor-content')?.textContent.length})`,
             ).catch(String),
           );
           console.error(

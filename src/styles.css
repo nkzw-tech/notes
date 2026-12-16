@@ -629,35 +629,23 @@ html[data-meetings-platform='darwin'] .app-shell.document-palette-open .toolbar 
   transition: background-color 180ms ease;
 }
 
-:root :is(.mdx-editor-persistent, .mdx-editor-shell, .mdx-editor, .mdx-editor-notice) {
-  --mdx-editor-default-accent: var(--accent);
-  --mdx-editor-default-accent-soft: var(--accent-soft);
-  --mdx-editor-default-annotation-bg: color-mix(in srgb, var(--accent) 22%, transparent);
-  --mdx-editor-default-annotation-active-bg: color-mix(in srgb, var(--accent) 32%, transparent);
-  --mdx-editor-accent: var(--accent);
-  --mdx-editor-accent-soft: var(--accent-soft);
-  --mdx-editor-annotation-bg: color-mix(in srgb, var(--accent) 22%, transparent);
-  --mdx-editor-annotation-active-bg: color-mix(in srgb, var(--accent) 32%, transparent);
-}
-
-.mdx-editor {
-  --admonitionCautionBg: var(--accent-soft);
-  --admonitionCautionBorder: color-mix(in srgb, var(--accent) 55%, transparent);
-}
-
-.meetings-markdown-editor {
-  --mdx-editor-bg: var(--card-bg);
-  --mdx-editor-border: var(--card-border);
-  --mdx-editor-code-bg: var(--code-bg);
-  --mdx-editor-font: inherit;
-  --mdx-editor-hover: var(--hover);
-  --mdx-editor-muted: var(--muted);
-  --mdx-editor-selection: var(--selection);
-  --mdx-editor-table-stripe: var(--table-stripe);
-  --mdx-editor-text: var(--text);
-}
-
-.meetings-markdown-editor.mdx-editor-card .mdx-editor-content {
+.notes-editor-content {
+  background-color: var(--card-bg);
+  border: 1px solid var(--card-border);
+  border-radius: 24px;
+  box-shadow:
+    inset 0 1px rgb(255 255 255 / 0.35),
+    0 24px 70px -54px rgb(0 0 0 / 0.5);
+  caret-color: var(--accent);
+  color: var(--text);
+  corner-shape: squircle;
+  font-size: 15px;
+  line-height: 1.68;
+  margin: 0 auto;
+  max-width: 980px;
+  outline: none;
+  overflow-wrap: anywhere;
+  padding: 26px;
   transition:
     background-color 180ms ease,
     border-color 180ms ease,
@@ -665,25 +653,172 @@ html[data-meetings-platform='darwin'] .app-shell.document-palette-open .toolbar 
     box-shadow 180ms ease;
 }
 
-.meetings-markdown-editor .mdx-editor-content li[role='checkbox'] {
-  margin-inline-start: calc(-1rem - 6px);
-  padding-left: 24px;
+.notes-editor-content ::selection {
+  background: var(--selection);
 }
 
-.meetings-markdown-editor .mdx-editor-content li[role='checkbox']:focus::before {
-  box-shadow: none;
+.notes-editor-content > :first-child {
+  margin-block-start: 0;
 }
 
-.meetings-markdown-editor .mdx-editor-content li[role='checkbox']:focus-visible {
+.notes-editor-content > :last-child {
+  margin-block-end: 0;
+}
+
+.notes-editor-content :is(h1, h2, h3) {
+  letter-spacing: -0.01em;
+  text-wrap: balance;
+}
+
+.notes-editor-content h1 {
+  font-size: 32px;
+  line-height: 1.02;
+  margin: 0 0 20px;
+}
+
+.notes-editor-content h2 {
+  font-size: 24px;
+  line-height: 1.15;
+  margin: 24px 0 8px;
+}
+
+.notes-editor-content h3 {
+  font-size: 17px;
+  margin: 20px 0 8px;
+}
+
+.notes-editor-content p {
+  margin: 6px 0;
+}
+
+.notes-editor-content :is(ul, ol) {
+  margin: 6px 0;
+  padding-inline-start: 24px;
+}
+
+.notes-editor-content li :is(ul, ol),
+.notes-editor-content li > p:first-child,
+.notes-editor-content li > p:last-child {
+  margin-block: 0;
+}
+
+.notes-editor-content li + li {
+  margin-top: 4px;
+}
+
+.notes-editor-content li::marker {
+  color: var(--accent);
+  font-weight: 700;
+}
+
+.notes-editor-content ul[data-type='taskList'] {
+  list-style: none;
+  padding-inline-start: 4px;
+}
+
+.notes-editor-content li[data-type='taskItem'] {
+  align-items: baseline;
+  display: flex;
+  gap: 8px;
+}
+
+.notes-editor-content li[data-type='taskItem'] > div {
+  flex: 1;
+  min-width: 0;
+}
+
+.notes-editor-content input[type='checkbox'] {
+  accent-color: var(--accent);
+  cursor: pointer;
+  margin: 0;
+}
+
+.notes-editor-content a {
+  color: var(--accent);
+  font-weight: 620;
+  text-decoration-color: color-mix(in srgb, var(--accent) 35%, transparent);
+  text-decoration-thickness: 1px;
+  text-underline-offset: 3px;
+}
+
+.notes-editor-content a:hover {
+  text-decoration-color: currentColor;
+}
+
+.notes-editor-content :is(pre, code, .markdown-source) {
+  background: var(--code-bg);
+  font-family: ui-monospace, SFMono-Regular, Consolas, monospace;
+  font-size: 0.88em;
+}
+
+.notes-editor-content pre {
+  border: 1px solid var(--card-border);
+  border-radius: 16px;
+  corner-shape: squircle;
+  overflow: auto;
+  padding: 16px;
+}
+
+.notes-editor-content :is(p, li, td, th) :is(code, .markdown-source) {
+  border-radius: 6px;
+  padding: 2px 4px;
+}
+
+.notes-editor-content pre code {
+  background: transparent;
+  font-size: inherit;
+}
+
+.notes-editor-content blockquote {
   background: var(--accent-soft);
+  border-inline-start: 3px solid var(--accent);
+  border-radius: 0 16px 16px 0;
+  margin: 20px 0;
+  padding: 8px 16px;
 }
 
-.mdx-editor-notice {
-  --mdx-editor-bg: var(--card-bg);
-  --mdx-editor-border: var(--card-border);
-  --mdx-editor-font: inherit;
-  --mdx-editor-hover: var(--hover);
-  --mdx-editor-text: var(--text);
+.notes-editor-content hr {
+  border: 0;
+  border-top: 1px solid var(--card-border);
+  margin: 12px 0;
+}
+
+.notes-editor-content .tableWrapper {
+  margin: 24px 0;
+  overflow: auto;
+}
+
+.notes-editor-content table {
+  border-collapse: collapse;
+  font-size: 12px;
+  width: 100%;
+}
+
+.notes-editor-content :is(th, td) {
+  border-bottom: 1px solid var(--card-border);
+  min-width: 5em;
+  padding: 6px 12px;
+  text-align: start;
+  vertical-align: top;
+}
+
+.notes-editor-content th {
+  background: var(--code-bg);
+}
+
+.notes-editor-content tr:nth-child(even) td {
+  background: var(--table-stripe);
+}
+
+.notes-editor-content .selectedCell {
+  background: var(--selection);
+}
+
+.notes-editor-content img {
+  max-width: 100%;
+}
+
+.notes-editor-notice {
   align-items: center;
   background: color-mix(in srgb, var(--card-bg) 88%, var(--app-bg));
   border: 1px solid var(--card-border);
@@ -700,20 +835,20 @@ html[data-meetings-platform='darwin'] .app-shell.document-palette-open .toolbar 
   padding: 10px 12px;
 }
 
-.mdx-editor-notice[data-kind='conflict'] {
+.notes-editor-notice[data-kind='conflict'] {
   border-color: color-mix(in srgb, var(--accent) 38%, transparent);
 }
 
-.mdx-editor-notice[data-kind='error'] {
+.notes-editor-notice[data-kind='error'] {
   border-color: rgb(199 68 64 / 0.35);
 }
 
-.mdx-editor-notice > div {
+.notes-editor-notice > div {
   display: flex;
   gap: 6px;
 }
 
-.mdx-editor-notice button {
+.notes-editor-notice button {
   background: transparent;
   border: 1px solid var(--card-border);
   border-radius: 12px;
@@ -724,7 +859,7 @@ html[data-meetings-platform='darwin'] .app-shell.document-palette-open .toolbar 
   padding: 0 10px;
 }
 
-.mdx-editor-notice button:hover {
+.notes-editor-notice button:hover {
   background: var(--hover);
 }
 
@@ -1049,8 +1184,8 @@ html[data-meetings-platform='darwin'] .app-shell.document-palette-open .toolbar 
     scroll-padding-top: 16px;
   }
 
-  .app-shell.sidebar-collapsed .meetings-markdown-editor.mdx-editor-card .mdx-editor-content {
-    --mdx-editor-padding: 22px;
+  .app-shell.sidebar-collapsed .notes-editor-content {
+    padding: 22px min(40px, max(14px, 4vw));
     background-color: transparent;
     border-color: transparent;
     border-radius: 0;
@@ -1179,8 +1314,8 @@ html[data-meetings-platform='darwin'] .app-shell.document-palette-open .toolbar 
     scroll-padding-top: 16px;
   }
 
-  .meetings-markdown-editor.mdx-editor-card .mdx-editor-content {
-    --mdx-editor-padding: 22px;
+  .notes-editor-content {
+    padding: 22px min(40px, max(14px, 4vw));
     background-color: transparent;
     border-color: transparent;
     border-radius: 0;
@@ -1188,7 +1323,7 @@ html[data-meetings-platform='darwin'] .app-shell.document-palette-open .toolbar 
     max-width: none;
   }
 
-  .mdx-editor-notice {
+  .notes-editor-notice {
     align-items: stretch;
     flex-direction: column;
   }

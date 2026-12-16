@@ -223,7 +223,7 @@ const toggleWindowCommand = async (query: string, active: boolean) => {
 test('Cmd+K offers independent transparency and keep-on-top toggles, without a configuration panel', async () => {
   const update = installAppearanceBridge();
   const editor = document.querySelector('textarea')!;
-  editor.classList.add('mdx-editor-content');
+  editor.classList.add('notes-editor-content');
   editor.setAttribute('contenteditable', 'true');
   expect(document.documentElement.dataset.notesTransparent).toBe('false');
   await toggleWindowCommand('keep window on top', false);

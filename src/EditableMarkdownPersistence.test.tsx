@@ -1,22 +1,22 @@
 // @vitest-environment jsdom
 
-import type {
-  PersistentMarkdownEditorHandle,
-  MarkdownDocument,
-} from '@nkzw/mdx-editor/persistence';
 import { act, createRef } from 'react';
 import { createRoot, type Root } from 'react-dom/client';
 import { afterEach, beforeEach, expect, test, vi } from 'vite-plus/test';
 import { createMeetingDocument, type StoredDocument } from './content.ts';
 import { readRecoveryDraft } from './draftRecovery.ts';
+import type {
+  PersistentMarkdownEditorHandle,
+  MarkdownDocument,
+} from './PersistentMarkdownEditor.tsx';
 
 // Observe the real persistence component; do not mock its save queue or editor.
 const observed = vi.hoisted(() => ({
   editor: null as PersistentMarkdownEditorHandle<MarkdownDocument> | null,
   onLocalChange: null as ((content: string) => void) | null,
 }));
-vi.mock('@nkzw/mdx-editor/persistence', async (importOriginal) => {
-  const original = await importOriginal<typeof import('@nkzw/mdx-editor/persistence')>();
+vi.mock('./PersistentMarkdownEditor.tsx', async (importOriginal) => {
+  const original = await importOriginal<typeof import('./PersistentMarkdownEditor.tsx')>();
   const React = await import('react');
   return {
     ...original,
@@ -185,7 +185,7 @@ test.each([1, 17, 73, 2026])(
       await act(async () => {
         const token = `token${seed}x${edits++}x`;
         tokens.push(token);
-        observed.editor!.focus({ defaultSelection: 'rootEnd' });
+        observed.editor!.focusEnd();
         observed.editor!.insertMarkdown(token);
       });
       if (random() < 0.35) {

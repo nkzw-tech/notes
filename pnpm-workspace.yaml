@@ -11,7 +11,6 @@ nodeLinker: hoisted
 minimumReleaseAgeExclude:
   - '@nkzw/*'
 onlyBuiltDependencies:
-  - '@nkzw/mdx-editor'
   - '@parcel/watcher'
   - electron
   - esbuild

@@ -10,7 +10,7 @@ const state = vi.hoisted(() => ({
   flush: vi.fn<() => Promise<boolean>>(),
 }));
 
-vi.mock('@nkzw/mdx-editor/persistence', () => ({
+vi.mock('./PersistentMarkdownEditor.tsx', () => ({
   PersistentMarkdownEditor: forwardRef(function FakeEditor(_props, ref) {
     useImperativeHandle(ref, () => ({
       applyExternalChange: vi.fn(),

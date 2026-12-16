@@ -1,15 +1,15 @@
 // @vitest-environment jsdom
 
+import { createRef, type RefObject } from 'react';
+import { act } from 'react';
+import { createRoot, type Root } from 'react-dom/client';
+import { afterEach, beforeEach, describe, expect, test, vi } from 'vite-plus/test';
 import {
   PersistentMarkdownEditor,
   type MarkdownDocument,
   type MarkdownPersistenceAdapter,
   type PersistentMarkdownEditorHandle,
-} from '@nkzw/mdx-editor/persistence';
-import { createRef, type RefObject } from 'react';
-import { act } from 'react';
-import { createRoot, type Root } from 'react-dom/client';
-import { afterEach, beforeEach, describe, expect, test, vi } from 'vite-plus/test';
+} from './PersistentMarkdownEditor.tsx';
 
 (globalThis as typeof globalThis & { IS_REACT_ACT_ENVIRONMENT: boolean }).IS_REACT_ACT_ENVIRONMENT =
   true;

@@ -1,6 +1,5 @@
 import { StrictMode } from 'react';
 import { createRoot } from 'react-dom/client';
-import '@nkzw/mdx-editor/styles.css';
 import { loadWorkspace } from './documentApi.ts';
 import './styles.css';
 

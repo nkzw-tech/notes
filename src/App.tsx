@@ -541,7 +541,7 @@ function App({
       const target = event.target as HTMLElement | null;
       const editorHasFocus = Boolean(
         target?.isContentEditable ||
-        target?.closest('.mdxeditor, .cm-editor, input, textarea, select'),
+        target?.closest('.notes-editor-content, input, textarea, select'),
       );
 
       if (event.key === 'Escape') {

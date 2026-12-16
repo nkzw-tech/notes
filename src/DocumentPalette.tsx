@@ -149,7 +149,7 @@ export function DocumentPalette({
     () => () => {
       if (restoreEditorFocusRef.current && document.activeElement === document.body) {
         document
-          .querySelector<HTMLElement>('.mdx-editor-content[contenteditable=true]')
+          .querySelector<HTMLElement>('.notes-editor-content[contenteditable=true]')
           ?.focus({ preventScroll: true });
       }
     },

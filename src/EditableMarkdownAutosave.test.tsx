@@ -23,7 +23,7 @@ const fakeEditor = vi.hoisted(() => ({
   props: null as FakeEditorProps | null,
 }));
 
-vi.mock('@nkzw/mdx-editor/persistence', async () => {
+vi.mock('./PersistentMarkdownEditor.tsx', async () => {
   const React = await import('react');
   return {
     PersistentMarkdownEditor: React.forwardRef(function FakePersistentEditor(
@@ -48,7 +48,7 @@ vi.mock('@nkzw/mdx-editor/persistence', async () => {
         },
       }));
       return React.createElement('div', {
-        className: 'mdx-editor-content',
+        className: 'notes-editor-content',
         contentEditable: !props.readOnly,
       });
     }),
@@ -141,7 +141,7 @@ describe('EditableMarkdown autosave recovery', () => {
     expect(container.textContent).not.toContain(
       'Unsaved text from the previous session was recovered',
     );
-    expect(container.querySelector('.mdx-editor-content')?.getAttribute('contenteditable')).toBe(
+    expect(container.querySelector('.notes-editor-content')?.getAttribute('contenteditable')).toBe(
       'true',
     );
   });

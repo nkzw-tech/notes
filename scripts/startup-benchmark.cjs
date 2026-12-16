@@ -62,7 +62,7 @@ app.on('browser-window-created', (_event, window) => {
       const inspect = () => {
         loadingSeen ||= Boolean(document.querySelector('.editor-loading')) ||
           document.querySelector('.app-state h1')?.textContent === 'Loading notes';
-        const editor = document.querySelector('.mdx-editor-content[contenteditable=true]');
+        const editor = document.querySelector('.notes-editor-content[contenteditable=true]');
         if (!editor?.textContent.includes('Fictional startup benchmark')) return;
         firstEditorAt = performance.now();
         observer.disconnect();

@@ -33,6 +33,10 @@ const storage = {
 
 beforeEach(() => {
   storage.clear();
+  Object.defineProperty(document, 'elementFromPoint', {
+    configurable: true,
+    value: () => null,
+  });
   Object.defineProperty(window, 'localStorage', {
     configurable: true,
     value: storage,
@@ -78,7 +82,7 @@ describe('EditableMarkdown blank space', () => {
         />,
       ),
     );
-    const editor = container.querySelector<HTMLElement>('.mdx-editor-content')!;
+    const editor = container.querySelector<HTMLElement>('.notes-editor-content')!;
     vi.spyOn(editor, 'getBoundingClientRect').mockReturnValue(new DOMRect(20, 20, 400, 200));
     return { editor, scroll: container.querySelector<HTMLElement>('.document-scroll')! };
   };
@@ -193,7 +197,7 @@ describe('EditableMarkdown recovery integration', () => {
       path: diskDocument.path,
     });
     expect(container.querySelector('[data-kind="conflict"]')).toBeNull();
-    expect(container.querySelector('.mdx-editor-content')?.textContent).toBe(
+    expect(container.querySelector('.notes-editor-content')?.textContent).toBe(
       'Text from the interrupted session',
     );
     expect(ref.current!.hasUnsavedChanges()).toBe(false);
@@ -244,7 +248,7 @@ describe('EditableMarkdown recovery integration', () => {
     });
 
     expect(container.textContent).toContain('Unsaved text from the previous session was recovered');
-    expect(container.querySelector('.mdx-editor-content')?.getAttribute('contenteditable')).toBe(
+    expect(container.querySelector('.notes-editor-content')?.getAttribute('contenteditable')).toBe(
       'false',
     );
 

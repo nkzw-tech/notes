@@ -1,12 +1,7 @@
 // @vitest-environment jsdom
 
 import { describe, expect, test } from 'vite-plus/test';
-import {
-  beginEditorVisualSwap,
-  captureEditorView,
-  mapOffsetThroughEdits,
-  restoreEditorView,
-} from './editorView.ts';
+import { captureEditorView, mapOffsetThroughEdits, restoreEditorView } from './editorView.ts';
 
 describe('editor view restoration', () => {
   test('restores focus, selection, and scroll after the editor DOM is rebuilt', () => {
@@ -61,49 +56,6 @@ describe('editor view restoration', () => {
 
     expect(getSelection()?.anchorNode?.textContent).toBe('Paragraph');
     expect(getSelection()?.anchorOffset).toBe('Paragraph'.length);
-  });
-
-  test('reveals the replacement before restoring its focus and selection', () => {
-    const parent = document.createElement('div');
-    const scrollContainer = document.createElement('div');
-    const contentEditable = document.createElement('div');
-    contentEditable.contentEditable = 'true';
-    contentEditable.tabIndex = 0;
-    contentEditable.innerHTML = '<p>Before formatting</p>';
-    scrollContainer.append(contentEditable);
-    parent.append(scrollContainer);
-    document.body.append(parent);
-
-    const textNode = contentEditable.querySelector('p')?.firstChild;
-    expect(textNode).toBeTruthy();
-    contentEditable.focus();
-    getSelection()?.setBaseAndExtent(textNode!, 7, textNode!, 7);
-    const snapshot = captureEditorView(contentEditable, scrollContainer);
-    expect(snapshot).not.toBeNull();
-
-    const finishVisualSwap = beginEditorVisualSwap(contentEditable);
-    const clone = scrollContainer.lastElementChild as HTMLElement;
-
-    expect(contentEditable.style.visibility).toBe('hidden');
-    expect(clone).not.toBe(contentEditable);
-    expect(clone.textContent).toBe('Before formatting');
-    expect(clone.getAttribute('aria-hidden')).toBe('true');
-
-    contentEditable.innerHTML = '<p>After formatting</p>';
-    expect(clone.textContent).toBe('Before formatting');
-    finishVisualSwap();
-
-    expect(contentEditable.style.visibility).toBe('');
-    restoreEditorView(contentEditable, scrollContainer, snapshot!);
-
-    expect(document.activeElement).toBe(contentEditable);
-    expect(getSelection()?.anchorNode?.textContent).toBe('After formatting');
-    expect(getSelection()?.anchorOffset).toBe(6);
-    expect(scrollContainer.children).toHaveLength(1);
-    expect(parent.textContent).toBe('After formatting');
-
-    finishVisualSwap();
-    expect(scrollContainer.children).toHaveLength(1);
   });
 });
 
