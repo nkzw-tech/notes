@@ -155,3 +155,64 @@ describe('App Store release policy', () => {
     },
   );
 });
+
+describe('App Store launch price', () => {
+  const { preparePricing } = require('./scripts/release-ios.cjs');
+  const japan = {
+    appId: '123',
+    baseTerritory: 'JPN',
+    currency: 'JPY',
+    customerPrice: '300.00',
+    isFree: false,
+  };
+  const us = { territories: [{ currency: 'USD', customerPrice: '1.99', territory: 'USA' }] };
+
+  test('sets ¥300 only when Apple confirms that the app has no price schedule', () => {
+    const request = vi
+      .fn()
+      .mockImplementationOnce(() => {
+        throw Object.assign(new Error('Unconfigured'), {
+          status: 1,
+          stdout: '{"appId":"123","configured":false}',
+        });
+      })
+      .mockReturnValueOnce({})
+      .mockReturnValueOnce(japan)
+      .mockReturnValueOnce(us);
+    preparePricing('123', request);
+    expect(request).toHaveBeenCalledWith(
+      'pricing',
+      'schedule',
+      'create',
+      '--app',
+      '123',
+      '--base-territory',
+      'JPN',
+      '--price',
+      '300',
+    );
+    expect(request).toHaveBeenLastCalledWith(
+      'pricing',
+      'current',
+      '--app',
+      '123',
+      '--territory',
+      'USA',
+    );
+  });
+  test('keeps existing prices and manual territory overrides on retry', () => {
+    const request = vi.fn().mockReturnValueOnce(japan).mockReturnValueOnce(us);
+    preparePricing('123', request);
+    expect(request.mock.calls.every((args) => args[1] === 'current')).toBe(true);
+  });
+  test.each([
+    { ...japan, customerPrice: '400' },
+    { ...japan, baseTerritory: 'USA' },
+    { appId: '123', configured: false, reason: 'no_current_base_price' },
+    { appId: '456', configured: false },
+  ])('stops on a schedule mismatch without replacing prices', (value) => {
+    const request = vi.fn().mockReturnValue(value);
+    expect(() => preparePricing('123', request)).toThrow(/pricing/);
+    expect(request).toHaveBeenCalledTimes(1);
+  });
+});

@@ -80,6 +80,7 @@ jobs:
       - name: Verify archive or deliver to App Store Connect
         env:
           APPLE_TEAM_ID: ${{ vars.APPLE_TEAM_ID }}
+          ASC_APP_NAME: ${{ vars.ASC_APP_NAME }}
           ASC_ISSUER_ID: ${{ vars.ASC_ISSUER_ID }}
           ASC_KEY_ID: ${{ vars.ASC_KEY_ID }}
           ASC_PRIVATE_KEY: ${{ env.MODE != 'verify' && secrets.ASC_PRIVATE_KEY || '' }}

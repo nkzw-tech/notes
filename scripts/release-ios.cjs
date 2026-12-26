@@ -179,6 +179,44 @@ function sign(work, path) {
   }
   return ipa;
 }
+// Creating a price schedule replaces every existing territory and future price.
+// Only the CLI's explicit "never configured" response permits creation.
+function preparePricing(id, request = asc) {
+  const app = ['--app', id];
+  const current = ['pricing', 'current', ...app];
+  let price;
+  try {
+    price = request(...current);
+  } catch (error) {
+    // The CLI can return its structured negative result with a nonzero exit.
+    if (error.status !== 1 || !error.stdout) throw error;
+    price = JSON.parse(error.stdout);
+    if (price.configured !== false) throw error;
+  }
+  if (price.appId === id && price.configured === false && Object.keys(price).length === 2) {
+    request('pricing', 'schedule', 'create', ...app, '--base-territory', 'JPN', '--price', '300');
+    price = request(...current);
+  }
+  if (
+    price.appId !== id ||
+    price.baseTerritory !== 'JPN' ||
+    price.currency !== 'JPY' ||
+    Number(price.customerPrice) !== 300 ||
+    price.isFree !== false
+  ) {
+    throw Error(
+      'Check pricing in App Store Connect. Expected Japan at ¥300. CI will not replace an existing schedule.',
+    );
+  }
+  const { territories } = request(...current, '--territory', 'USA');
+  const us = territories?.find((entry) => entry.territory === 'USA' && entry.currency === 'USD');
+  report(
+    'Japan · ¥300. ' +
+      (us
+        ? 'United States · $' + us.customerPrice + '.'
+        : 'Check the U.S. price in App Store Connect.'),
+  );
+}
 function deliver(work, mode, version, resume, contact) {
   const matches = asc('apps', 'list', '--bundle-id', bundle).data.filter(
     (item) => item.attributes.bundleId === bundle,
@@ -194,6 +232,11 @@ function deliver(work, mode, version, resume, contact) {
     version,
     mode,
   );
+  if (first && matches[0].attributes.name !== (process.env.ASC_APP_NAME || 'Idee')) {
+    throw Error(
+      'Check the listing name. Set ASC_APP_NAME only after choosing a different store name.',
+    );
+  }
   const build =
     resume ||
     String(
@@ -245,6 +288,7 @@ function deliver(work, mode, version, resume, contact) {
   const target = ['--version-id', versionID, '--build-id', buildInfo.id];
   run('asc', 'versions', 'attach-build', ...target, '--wait', '--timeout', '20m');
   if (first) {
+    preparePricing(id);
     run('asc', 'categories', 'set', ...app, '--primary', 'PRODUCTIVITY');
     run(
       'asc',
@@ -401,5 +445,5 @@ function main() {
     rmSync(directory, { recursive: true, force: true });
   }
 }
-module.exports = { plan, versionOf };
+module.exports = { plan, preparePricing, versionOf };
 if (require.main === module) main();
