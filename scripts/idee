@@ -1,0 +1,46 @@
+#!/bin/zsh -f
+set -eu
+script=${0:A}
+if [[ $script == *.app/Contents/Resources/app/scripts/idee ]]; then
+  app="${script%/Contents/Resources/app/scripts/idee}"
+else
+  app="${script:h:h}/out/Idee-darwin-$(uname -m)/Idee.app"
+fi
+
+if [[ ${1-} == --install ]]; then
+  mkdir -p "$HOME/.local/bin"
+  target="$HOME/.local/bin/idee"
+  if [[ -e $target || -L $target ]]; then
+    if [[ ${target:A} != "$script" ]]; then
+      print -u2 "Already in use: $target"
+      exit 1
+    fi
+  else
+    ln -s "$script" "$target"
+  fi
+  print "Installed $target"
+  exit 0
+fi
+if (( ! $# )) || [[ $1 == --help || $1 == -h ]]; then
+  print 'Usage: idee <folder or text file> ...'
+  exit 0
+fi
+if [[ ! -x $app/Contents/MacOS/Idee ]]; then
+  print -u2 "Build Idee first with pnpm package:app in ${script:h:h}."
+  exit 1
+fi
+
+typeset -a targets
+for item in "$@"; do
+  if [[ -d $item ]]; then
+    if [[ ${item:A} == / || ${item:A} == ${HOME:A} || ${item:A} == "$HOME/Library/Mobile Documents/com~apple~CloudDocs" ]]; then
+      print -u2 'Choose a dedicated folder for Idee.'
+      exit 1
+    fi
+  elif [[ ! -f $item || -L $item || ( ${item:e:l} == (md|markdown) && ( ${item:t} == [._]* || ${item:t:l} == agents.md ) ) ]]; then
+    print -u2 "Expected an existing folder or text file: $item"
+    exit 1
+  fi
+  targets+=("${item:a}")
+done
+exec open -a "$app" "${targets[@]}"

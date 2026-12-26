@@ -63,7 +63,11 @@ const loadMainHarness = (
   const watcherCallbacks: Array<(eventType: string, filename: string | Buffer | null) => void> = [];
   const sentChanges: unknown[] = [];
   const sentChannels: string[] = [];
-  const glass = { isClearGlassAvailable: vi.fn(() => true), setClearGlass: vi.fn() };
+  const glass = {
+    folderDisplayName: vi.fn(() => 'Field journal'),
+    isClearGlassAvailable: vi.fn(() => true),
+    setClearGlass: vi.fn(),
+  };
   const clipboard = { writeText: vi.fn() };
   let applicationMenu: unknown[] = [];
 
@@ -246,6 +250,11 @@ const loadMainHarness = (
     hashContent: (content: string) => createHash('sha256').update(content).digest('hex'),
     isWorkspaceRoot: () => workspaceAvailable,
     listDocuments,
+    scanWorkspace: async () => ({
+      folders: ['docs'],
+      paths: ((await listDocuments()) as StoredDocument[]).map((doc) => doc.path),
+    }),
+    readWorkspaceFiles: async () => ({ documents: await listDocuments(), folders: ['docs'] }),
     normalizeDocumentPath: (path: string) =>
       /^docs\/[A-Za-z0-9._-]+\.md$/.test(path) ? path : null,
     readDocument,
@@ -262,6 +271,11 @@ const loadMainHarness = (
   };
 
   const mockedRequire = (specifier: string) => {
+    if (specifier === './folder-plan.cjs')
+      return {
+        inspectFolder: async () => ({ paths: ['Plan.md'], populated: true }),
+        organizeFolder: vi.fn(),
+      };
     if (specifier === './workspace-session.cjs') {
       const nestedModule = { exports: {} };
       vm.runInNewContext(readFileSync(join(electronDirectory, 'workspace-session.cjs'), 'utf8'), {
@@ -288,6 +302,7 @@ const loadMainHarness = (
     if (specifier === 'node:fs') {
       return {
         existsSync: () => true,
+        realpathSync: (path: string) => path,
         watch: (
           _path: string,
           _options: unknown,
@@ -320,6 +335,7 @@ const loadMainHarness = (
       return {
         initializeWorkspace,
         readWorkspacePath,
+        readWorkspacePaths: () => [],
         writeWorkspacePath,
       };
     }
@@ -510,7 +526,7 @@ describe('Electron persistence safety', () => {
     );
   });
 
-  test('deletion closes only the requesting window when another Notes window is open', () => {
+  test('deletion closes only the requesting window when another Idee window is open', () => {
     const harness = loadMainHarness('darwin');
     const first = harness.windows[0]!;
     const second = newWindow(harness);
@@ -526,7 +542,7 @@ describe('Electron persistence safety', () => {
     expect(close({ sender: first.webContents })).toBe(true);
   });
 
-  test('deletion keeps the last Notes window open and ignores unavailable senders', () => {
+  test('deletion keeps the last Idee window open and ignores unavailable senders', () => {
     const harness = loadMainHarness('darwin');
     const first = harness.windows[0]!;
     const close = harness.ipcHandlers.get('meetings:close-window-if-others-open')!;
@@ -830,6 +846,14 @@ describe('Electron persistence safety', () => {
     expect(harness.windows[0]?.options.minWidth).toBe(320);
   });
 
+  test('keeps the editor text size on restore without offering whole-window zoom', () => {
+    const harness = loadMainHarness('darwin');
+    const window = harness.windows[0]!;
+    updateView(harness, window, { ...visibleLayout, textSizeOffset: 2 });
+    expect(readLayout(harness, window)?.textSizeOffset).toBe(2);
+    expect(getViewMenuRoles(harness).filter((role) => /zoom/i.test(role))).toEqual([]);
+  });
+
   test('maps Command+W to closing the current window', () => {
     const harness = loadMainHarness('darwin');
 
@@ -845,29 +869,34 @@ describe('Electron persistence safety', () => {
       (item) => item.label === 'Open Workspace…',
     );
 
-    expect(openWorkspace?.accelerator).toBe('CommandOrControl+O');
+    expect(openWorkspace?.accelerator).toBe('CommandOrControl+Shift+O');
     openWorkspace?.click?.({}, harness.windows[0]);
     expect(harness.sentChannels).toContain('meetings:choose-workspace-requested');
   });
 
-  test('initializes and persists a workspace selected by the renderer', async () => {
+  test('opening and restoring a Markdown folder never initializes a workspace', async () => {
     const harness = loadMainHarness('darwin');
     harness.showOpenDialog.mockResolvedValue({
       canceled: false,
       filePaths: ['/tmp/selected-notes'],
     });
-    const window = harness.windows[0]!;
-
-    await expect(
-      harness.ipcHandlers.get('meetings:choose-workspace')?.({
-        sender: window.webContents,
-      }),
-    ).resolves.toEqual({
+    const sender = harness.windows[0]!.webContents;
+    const choose = harness.ipcHandlers.get('meetings:choose-workspace')!;
+    await expect(choose({ sender }, { pick: true })).resolves.toMatchObject({
+      displayName: 'Field journal',
+      paths: ['Plan.md'],
+      populated: true,
+      workspacePath: '/tmp/selected-notes',
+    });
+    expect(harness.writeWorkspacePath).not.toHaveBeenCalled();
+    await expect(choose({ sender }, { confirm: true })).resolves.toEqual({
       canceled: false,
       workspacePath: '/tmp/selected-notes',
     });
-    expect(harness.initializeWorkspace).toHaveBeenCalledWith('/tmp/selected-notes');
+    expect(harness.showOpenDialog).toHaveBeenCalledTimes(1);
+    expect(harness.initializeWorkspace).not.toHaveBeenCalled();
     expect(harness.writeWorkspacePath).toHaveBeenCalledWith('/tmp/selected-notes');
+    await expect(choose({ sender }, { confirm: true })).rejects.toThrow('Choose the folder again');
   });
 
   test('keeps the macOS app running after its last window closes and recreates it on activation', () => {
@@ -1025,6 +1054,7 @@ describe('Electron persistence safety', () => {
           path: 'people/33-riley-example.md',
         },
       ],
+      folders: ['docs'],
       metadataError: null,
       peoplePaths: ['people/33-riley-example.md'],
       workspacePath: '/tmp/notes-workspace',
@@ -1103,7 +1133,7 @@ describe('Electron persistence safety', () => {
 
     const watcherRead = createDeferred<StoredDocument>();
     harness.readDocument.mockReturnValueOnce(watcherRead.promise);
-    harness.watcherCallbacks[0]?.('rename', 'todo.md');
+    harness.watcherCallbacks[0]?.('rename', 'docs/todo.md');
     await vi.advanceTimersByTimeAsync(40);
     await vi.advanceTimersByTimeAsync(1_600);
     watcherRead.resolve(savedDocument);
@@ -1134,7 +1164,7 @@ describe('Electron persistence safety', () => {
         path: savedDocument.path,
       },
     );
-    harness.watcherCallbacks[0]?.('rename', 'todo.md');
+    harness.watcherCallbacks[0]?.('rename', 'docs/todo.md');
     await vi.advanceTimersByTimeAsync(40);
 
     expect(harness.readDocument).not.toHaveBeenCalled();
@@ -1168,7 +1198,7 @@ describe('Electron persistence safety', () => {
     );
 
     await vi.advanceTimersByTimeAsync(2_500);
-    harness.watcherCallbacks[0]?.('rename', 'todo.md');
+    harness.watcherCallbacks[0]?.('rename', 'docs/todo.md');
     await vi.advanceTimersByTimeAsync(40);
     await Promise.resolve();
 
@@ -1193,7 +1223,7 @@ describe('Electron persistence safety', () => {
         path: 'docs/todo.md',
       };
       const notify = () =>
-        harness.watcherCallbacks[0]?.('rename', random() < 0.2 ? null : 'todo.md');
+        harness.watcherCallbacks[0]?.('rename', random() < 0.2 ? null : 'docs/todo.md');
       harness.readDocument.mockImplementation(async () => {
         const snapshot = disk;
         await delay(1_500);
@@ -1271,9 +1301,9 @@ describe('Electron persistence safety', () => {
       .mockReturnValueOnce(olderRead.promise)
       .mockReturnValueOnce(newerRead.promise);
 
-    harness.watcherCallbacks[0]?.('change', 'todo.md');
+    harness.watcherCallbacks[0]?.('change', 'docs/todo.md');
     await vi.advanceTimersByTimeAsync(40);
-    harness.watcherCallbacks[0]?.('change', 'todo.md');
+    harness.watcherCallbacks[0]?.('change', 'docs/todo.md');
     await vi.advanceTimersByTimeAsync(40);
 
     newerRead.resolve({
@@ -1320,8 +1350,40 @@ describe('Electron persistence safety', () => {
     await Promise.resolve();
 
     expect(harness.sentChanges).toContainEqual({
-      metadata: { peoplePaths: ['people/33-riley-example.md'] },
+      metadata: { folders: ['docs'], peoplePaths: ['people/33-riley-example.md'] },
     });
+  });
+});
+
+describe('opening a project from the terminal', () => {
+  test('reuses a project window and leaves workspaces and project files alone', async () => {
+    const harness = loadMainHarness('darwin');
+    const event = { preventDefault: vi.fn() };
+    const folder = '/tmp/Fictional project';
+    harness.appEvents.get('open-file')!(event, folder);
+    harness.appEvents.get('open-file')!(event, folder);
+    expect(harness.windows).toHaveLength(2);
+    const sender = harness.windows[1].webContents;
+    const bootstrap = { sender, returnValue: undefined };
+    harness.ipcListeners.get('meetings:bootstrap')!(bootstrap);
+    expect(bootstrap.returnValue).toMatchObject({
+      project: true,
+      explicitWorkspace: true,
+      workspaceNames: { [folder]: 'Field journal' },
+    });
+    harness.listDocuments.mockResolvedValue([
+      { content: '# Plan', hash: 'abc', mtimeMs: 1, path: 'Plan.md' },
+    ]);
+    expect(await harness.ipcHandlers.get('meetings:load-workspace')!({ sender })).toMatchObject({
+      folders: [],
+      workspacePath: folder,
+      peoplePaths: [],
+    });
+    expect(harness.readWorkspaceMetadataOrDefault).not.toHaveBeenCalled();
+    expect(harness.writeWorkspacePath).not.toHaveBeenCalled();
+    expect(harness.initializeWorkspace).not.toHaveBeenCalled();
+    harness.windows[1].handlers.get('closed')!();
+    expect(harness.watcherClose).toHaveBeenCalledOnce();
   });
 });
 

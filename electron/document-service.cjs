@@ -1,10 +1,11 @@
 // @ts-check
 
+const { cloudRequest, checkCloudWrite } = require('./liquid-glass.cjs');
 const { createHash, randomUUID } = require('node:crypto');
 const {
   closeSync,
-  existsSync,
   fsyncSync,
+  lstatSync,
   openSync,
   readFileSync,
   readdirSync,
@@ -13,9 +14,20 @@ const {
   unlinkSync,
   writeFileSync,
 } = require('node:fs');
-const { open, link, readdir, readFile, rename, stat, unlink } = require('node:fs/promises');
-const { dirname, relative, resolve, sep } = require('node:path');
+const {
+  open,
+  link,
+  mkdir,
+  readdir,
+  readFile,
+  rename,
+  rmdir,
+  stat,
+  unlink,
+} = require('node:fs/promises');
+const { basename, dirname, relative, resolve, sep } = require('node:path');
 const { createWorkspaceDocument } = require('./document-creation.cjs');
+const { formatFile } = require('./format-options.cjs');
 
 const MAX_DOCUMENT_BYTES = 2 * 1024 * 1024;
 const DOCUMENT_DIRECTORIES = new Set(['docs', 'interviews', 'meetings', 'people', 'reports']);
@@ -29,7 +41,13 @@ const pendingDocumentWrites = new Map();
  * @returns {Promise<Value>}
  */
 const serializeDocumentWrite = async (root, path, operation) => {
-  const key = resolveDocumentPath(root, path).absolutePath;
+  return serializeWrite(resolveDocumentPath(root, path).absolutePath, operation);
+};
+
+/** @template T
+ * @param {string} key
+ * @param {() => Promise<T>} operation */
+const serializeWrite = async (key, operation) => {
   const previousWrite = pendingDocumentWrites.get(key) ?? Promise.resolve();
   /** @type {() => void} */
   let releaseWrite;
@@ -96,33 +114,31 @@ class DocumentConflictError extends Error {
 /** @param {string} content */
 const hashContent = (content) => createHash('sha256').update(content).digest('hex');
 
+const visibleDirectory = (name) =>
+  name &&
+  !name.startsWith('.') &&
+  name !== 'node_modules' &&
+  !name.includes(':') &&
+  !name.includes('\\');
+
 /** @param {string} value */
 const normalizeDocumentPath = (value) => {
+  if (typeof value !== 'string' || value.includes('\0')) return null;
   const normalized = value.replaceAll('\\', '/');
-  if (normalized.length === 0 || normalized.startsWith('/') || normalized.includes('\0')) {
-    return null;
-  }
-
-  const segments = normalized.split('/');
-  if (segments.some((segment) => segment === '' || segment === '..' || segment === '.')) {
-    return null;
-  }
-
-  if (segments.length !== 2) {
-    return null;
-  }
-
-  const [directory, filename] = segments;
+  const parts = normalized.split('/');
+  const name = parts.pop();
   if (
-    !directory ||
-    !DOCUMENT_DIRECTORIES.has(directory) ||
-    !filename?.endsWith('.md') ||
-    filename.startsWith('_') ||
-    filename.startsWith('.')
+    !name ||
+    !parts.every(visibleDirectory) ||
+    name.startsWith('.') ||
+    name.startsWith('_') ||
+    name.includes(':') ||
+    !/\.(md|markdown)$/i.test(name) ||
+    normalized.toLowerCase() === 'agents.md'
   ) {
     return null;
   }
-  return `${directory}/${filename}`;
+  return normalized;
 };
 
 /** @param {string} root @param {string} documentPath */
@@ -142,12 +158,24 @@ const resolveDocumentPath = (root, documentPath) => {
     throw new Error(`Document path escapes workspace: ${documentPath}`);
   }
 
+  let current = root;
+  for (const part of normalized.split('/')) {
+    current = resolve(current, part);
+    const info = lstatSync(current, { throwIfNoEntry: false });
+    if (info?.isSymbolicLink()) throw new Error('Linked Markdown paths cannot be opened.');
+    if (current === absolutePath && info && !info.isFile())
+      throw new Error('Choose a regular Markdown file.');
+  }
   return { absolutePath, path: normalized };
 };
 
 /** @param {string} root @param {string} documentPath @returns {Promise<StoredDocument>} */
-const readDocument = async (root, documentPath) => {
+const readDocument = async (root, documentPath, listing = false) => {
   const resolved = resolveDocumentPath(root, documentPath);
+  if (listing && process.platform === 'darwin' && root.includes('/Library/Mobile Documents/')) {
+    const state = await cloudRequest(resolved.absolutePath);
+    if (state.missing) return { path: resolved.path, hash: 'cloud-only', content: '', mtimeMs: 0 };
+  }
   const [content, fileStat] = await Promise.all([
     readFile(resolved.absolutePath, 'utf8'),
     stat(resolved.absolutePath),
@@ -180,30 +208,280 @@ const readDocumentSync = (root, documentPath) => {
 };
 
 /** @param {string} root */
-const listDocuments = async (root) => {
+const scanWorkspace = async (root) => {
   const paths = [];
-  for (const directory of DOCUMENT_DIRECTORIES) {
-    const directoryPath = resolve(root, directory);
-    try {
-      const entries = await readdir(directoryPath, { withFileTypes: true });
-      for (const entry of entries) {
-        const documentPath = `${directory}/${entry.name}`;
-        if (entry.isFile() && normalizeDocumentPath(documentPath)) {
-          paths.push(documentPath);
-        }
-      }
-    } catch (error) {
-      if (/** @type {NodeJS.ErrnoException} */ (error).code !== 'ENOENT') {
-        throw error;
-      }
+  const folders = [''];
+  for (const folder of folders) {
+    const entries = await readdir(resolve(root, folder), { withFileTypes: true });
+    for (const entry of entries) {
+      const path = folder ? folder + '/' + entry.name : entry.name;
+      if (entry.isDirectory() && visibleDirectory(entry.name)) folders.push(path);
+      if (entry.isFile() && normalizeDocumentPath(path) === path) paths.push(path);
     }
   }
-  return Promise.all(paths.sort().map((documentPath) => readDocument(root, documentPath)));
+  return { folders: folders.slice(1).sort(), paths: paths.sort() };
 };
 
 /** @param {string} root */
-const isWorkspaceRoot = (root) =>
-  [...DOCUMENT_DIRECTORIES].every((directory) => existsSync(resolve(root, directory)));
+const listDocumentPaths = async (root) => (await scanWorkspace(root)).paths;
+
+/** @param {string} root */
+const readWorkspaceFiles = async (root) => {
+  const { paths, folders } = await scanWorkspace(root);
+  const documents = [];
+  // Bound concurrent reads when opening an existing library on iCloud Drive.
+  for (let offset = 0; offset < paths.length; offset += 32) {
+    documents.push(
+      ...(await Promise.all(
+        paths.slice(offset, offset + 32).map((path) => readDocument(root, path, true)),
+      )),
+    );
+  }
+  return { documents, folders };
+};
+
+/** @param {string} root */
+const listDocuments = async (root) => (await readWorkspaceFiles(root)).documents;
+
+async function documentsForReferenceCheck(root) {
+  const docs = await listDocuments(root);
+  if (docs.some((doc) => doc.hash === 'cloud-only'))
+    throw Error('Download all notes before checking references for deletion.');
+  return docs;
+}
+
+/** @param {string} name */
+function checkName(name) {
+  if (
+    typeof name !== 'string' ||
+    !name ||
+    name.trim() !== name ||
+    name.endsWith('.') ||
+    /[\\/:]|\p{Cc}/u.test(name) ||
+    !visibleDirectory(name)
+  )
+    throw new Error('Choose a visible name without slashes, colons or surrounding spaces.');
+}
+
+/** @param {string} root @param {string} folder */
+function folderPrefix(root, folder) {
+  if (typeof folder !== 'string' || folder.includes('\\')) throw new Error('Choose a folder.');
+  const prefix = folder ? folder + '/' : '';
+  // Apply the same workspace boundary and symlink checks as opening a note.
+  if (normalizeDocumentPath(prefix + 'note.md') === null)
+    throw new Error('Choose a visible folder.');
+  let current = root;
+  for (const part of folder ? folder.split('/') : []) {
+    current = resolve(current, part);
+    if (!lstatSync(current, { throwIfNoEntry: false })?.isDirectory())
+      throw new Error('Choose an existing folder in this workspace.');
+  }
+  return prefix;
+}
+
+/**
+ * @typedef {{type:'deleteFolder';folder:string;folders:string[];documents:Array<{path:string;hash:string}>}} FolderDeletion
+ * @param {string} root
+ * @param {FolderDeletion} plan
+ * @param {((file:string)=>Promise<void>) | undefined} trash
+ */
+async function removeNoteFolder(root, plan, trash) {
+  const { folder, folders, documents } = plan;
+  if (!folder || !Array.isArray(folders) || !Array.isArray(documents))
+    throw new Error('Choose a folder.');
+  const prefix = folderPrefix(root, folder);
+  const hashes = new Map(documents.map(({ path, hash }) => [path, hash]));
+  const paths = [...hashes.keys()].sort();
+  if (paths.some((path) => !path.startsWith(prefix) || normalizeDocumentPath(path) !== path)) {
+    throw new Error('Choose files inside this folder.');
+  }
+  // Take the same locks, in the same order, as moves and saves in other windows.
+  /** @param {number} index @returns {Promise<void>} */
+  async function removeLocked(index) {
+    if (index < paths.length)
+      return serializeDocumentWrite(root, paths[index], () => removeLocked(index + 1));
+    if (paths.length) {
+      const names = paths.map((path) => path.slice(path.lastIndexOf('/') + 1));
+      const linked = (await documentsForReferenceCheck(root)).find(
+        (doc) => !doc.path.startsWith(prefix) && names.some((name) => doc.content.includes(name)),
+      );
+      if (linked)
+        throw new Error('Remove references in ' + linked.path + ' before deleting this folder.');
+    }
+    const changed = 'The folder changed. Review its contents before deleting it.';
+    const pending = new Set(folders);
+    const remaining = new Set(paths);
+    const directories = [folder];
+    for (const directory of directories) {
+      if (!pending.delete(directory)) throw new Error(changed);
+      folderPrefix(root, directory);
+      for (const entry of await readdir(resolve(root, directory), { withFileTypes: true })) {
+        const path = directory + '/' + entry.name;
+        if (entry.isDirectory() && visibleDirectory(entry.name)) {
+          directories.push(path);
+        } else if (entry.isFile() && normalizeDocumentPath(path) === path) {
+          checkCloudWrite(resolveDocumentPath(root, path).absolutePath);
+          if (!remaining.delete(path) || (await readDocument(root, path)).hash !== hashes.get(path))
+            throw new Error(changed);
+        } else if (!(trash && entry.isFile() && entry.name === '.DS_Store')) {
+          throw new Error('This folder contains items outside Idee. Move those items first.');
+        }
+      }
+    }
+    if (pending.size || remaining.size) throw new Error(changed);
+    folderPrefix(root, folder);
+    if (trash) {
+      await trash(resolve(root, folder));
+    } else {
+      // Local preview has no system Trash. Never recursively remove an unchecked tree.
+      for (const path of paths) await unlink(resolveDocumentPath(root, path).absolutePath);
+      for (const dir of directories.reverse()) await rmdir(resolve(root, dir));
+    }
+    await syncDirectory(resolve(root, folder));
+  }
+  await removeLocked(0);
+}
+
+/**
+ * @typedef {FolderDeletion | {type: 'create'; folder: string} | {type: 'folder'; folder: string; name: string} |
+ *   {type: 'move'; path: string; folder: string; baseHash: string} |
+ *   {type: 'rename'; path: string; name: string; baseHash: string}} FileRequest
+ * @param {string} root
+ * @param {FileRequest} request
+ * @param {(path:string)=>Promise<void>} [trash]
+ * @returns {Promise<{document: StoredDocument} | {folder: string}>}
+ */
+async function manageFile(root, request, trash) {
+  if (request.type === 'deleteFolder') {
+    await removeNoteFolder(root, request, trash);
+    return { folder: request.folder };
+  }
+  if (request.type === 'create') {
+    const prefix = folderPrefix(root, request.folder);
+    for (let index = 0; ; ++index) {
+      const path = prefix + (index ? `untitled (${index}).md` : 'untitled.md');
+      const target = resolve(root, path);
+      try {
+        // Exclusive creation also handles concurrent requests from different windows.
+        const file = await open(target, 'wx');
+        await file.close();
+        await syncDirectory(target);
+        return { document: await readDocument(root, path) };
+      } catch (error) {
+        if (error.code !== 'EEXIST') throw error;
+      }
+    }
+  }
+  try {
+    if (request.type === 'folder') {
+      checkName(request.name);
+      const folder = folderPrefix(root, request.folder) + request.name;
+      await mkdir(resolve(root, folder));
+      return { folder };
+    }
+    if (request.type !== 'rename' && request.type !== 'move')
+      throw new Error('Unknown file action.');
+    const { path, baseHash } = request;
+    if (!path || normalizeDocumentPath(path) !== path) throw new Error('Choose a Markdown file.');
+    const split = path.lastIndexOf('/') + 1;
+    if (request.type === 'rename') checkName(request.name);
+    const next =
+      request.type === 'rename'
+        ? path.slice(0, split) + request.name
+        : folderPrefix(root, request.folder) + path.slice(split);
+    if (normalizeDocumentPath(next) !== next)
+      throw new Error('Use a visible Markdown filename ending in .md or .markdown.');
+    if (next === path) return { document: await readDocument(root, path) };
+
+    // Always lock both paths in the same order, including during lifecycle saves.
+    const [first, second] = [path, next].sort();
+    return await serializeDocumentWrite(root, first, () =>
+      serializeDocumentWrite(root, second, async () => {
+        const source = resolveDocumentPath(root, path).absolutePath;
+        const target = resolveDocumentPath(root, next).absolutePath;
+        checkCloudWrite(source);
+        const current = await readDocument(root, path);
+        if (current.hash !== baseHash)
+          throw new Error('The file changed on disk. Review it before moving or renaming it.');
+        const info = lstatSync(source);
+        const existing = lstatSync(target, { throwIfNoEntry: false });
+        if (existing) {
+          // A case-only rename on a case-insensitive volume aliases the same entry.
+          if (
+            request.type !== 'rename' ||
+            info.dev !== existing.dev ||
+            info.ino !== existing.ino ||
+            info.nlink !== 1 ||
+            path.toLowerCase() !== next.toLowerCase()
+          ) {
+            throw new Error('That name is already in use.');
+          }
+          await rename(source, target);
+        } else {
+          // rename() can replace another file. Reserve the new name without clobbering it.
+          await link(source, target);
+          try {
+            const linked = lstatSync(target);
+            const latest = lstatSync(source);
+            if (
+              !linked.isFile() ||
+              [latest, linked].some(
+                (stat) =>
+                  stat.ino !== info.ino || stat.dev !== info.dev || stat.mtimeMs !== info.mtimeMs,
+              )
+            )
+              throw new Error('The file changed on disk. Try again.');
+            await unlink(source);
+          } catch (error) {
+            const linked = lstatSync(target, { throwIfNoEntry: false });
+            if (
+              linked?.ino === info.ino &&
+              linked.dev === info.dev &&
+              lstatSync(source, { throwIfNoEntry: false })
+            )
+              await unlink(target).catch(() => {});
+            throw error;
+          }
+        }
+        await syncDirectory(target);
+        if (dirname(source) !== dirname(target)) await syncDirectory(source);
+        return { document: { ...current, path: next } };
+      }),
+    );
+  } catch (error) {
+    if (error.code === 'EEXIST') throw new Error('That name is already in use.');
+    throw error;
+  }
+}
+
+/** @param {string} root */
+const isWorkspaceRoot = (root) => statSync(root, { throwIfNoEntry: false })?.isDirectory() ?? false;
+
+/** @param {string} absolutePath
+ * @param {string | Buffer} content
+ * @param {()=>Promise<void>} [beforeRename] */
+const atomicReplace = async (absolutePath, content, beforeRename) => {
+  const temporaryPath = resolve(
+    dirname(absolutePath),
+    `.${basename(absolutePath)}.${process.pid}.${randomUUID()}.tmp`,
+  );
+  const file = await open(temporaryPath, 'wx', (await stat(absolutePath)).mode & 0o777);
+  try {
+    try {
+      await file.writeFile(content);
+      await file.sync();
+    } finally {
+      await file.close();
+    }
+
+    if (beforeRename) await beforeRename();
+    await rename(temporaryPath, absolutePath);
+    await syncDirectory(absolutePath);
+  } catch (error) {
+    await unlink(temporaryPath).catch(() => undefined);
+    throw error;
+  }
+};
 
 /**
  * @param {{baseHash: string; content: string; path: string; root: string}} request
@@ -214,6 +492,7 @@ const writeDocumentUnlocked = async ({ baseHash, content, path, root }) => {
     throw new Error('Document exceeds the 2 MB limit.');
   }
 
+  checkCloudWrite(resolveDocumentPath(root, path).absolutePath);
   const current = await readDocument(root, path);
   if (current.hash !== baseHash) {
     throw new DocumentConflictError(current);
@@ -223,25 +502,7 @@ const writeDocumentUnlocked = async ({ baseHash, content, path, root }) => {
   }
 
   const resolved = resolveDocumentPath(root, path);
-  const temporaryPath = resolve(
-    dirname(resolved.absolutePath),
-    `.${resolved.path.split('/').at(-1)}.${process.pid}.${randomUUID()}.tmp`,
-  );
-  const file = await open(temporaryPath, 'wx', 0o644);
-  try {
-    await file.writeFile(content, 'utf8');
-    await file.sync();
-  } finally {
-    await file.close();
-  }
-
-  try {
-    await rename(temporaryPath, resolved.absolutePath);
-    await syncDirectory(resolved.absolutePath);
-  } catch (error) {
-    await unlink(temporaryPath).catch(() => undefined);
-    throw error;
-  }
+  await atomicReplace(resolved.absolutePath, content);
   return readDocument(root, path);
 };
 
@@ -254,12 +515,19 @@ const writeDocument = async (request) => {
 };
 
 /**
- * @param {{path: string; referenceAction: string; root: string}} request
+ * @param {{path: string; referenceAction: string; root: string; baseHash?: string; remove?: (path:string)=>Promise<void>}} request
  */
-const deleteResolvedDocument = async ({ path, referenceAction, root }) => {
+const deleteResolvedDocument = async ({
+  path,
+  referenceAction,
+  root,
+  baseHash,
+  remove = unlink,
+}) => {
   const resolved = resolveDocumentPath(root, path);
+  checkCloudWrite(resolved.absolutePath);
   const filename = resolved.path.split('/').at(-1);
-  const references = (await listDocuments(root))
+  const references = (await documentsForReferenceCheck(root))
     .filter((document) => document.path !== resolved.path && document.content.includes(filename))
     .map((document) => document.path);
   if (references.length > 0) {
@@ -267,15 +535,17 @@ const deleteResolvedDocument = async ({ path, referenceAction, root }) => {
       `Remove references to this document before ${referenceAction}: ${references.join(', ')}.`,
     );
   }
-  await unlink(resolved.absolutePath);
+  if (baseHash !== undefined && (await readDocument(root, path)).hash !== baseHash)
+    throw new Error('The file changed on disk. Review it before deleting it.');
+  await remove(resolved.absolutePath);
   await syncDirectory(resolved.absolutePath);
   return { path: resolved.path };
 };
 
-/** @param {{path: string; root: string}} request */
-const deleteDocument = async ({ path, root }) =>
+/** @param {{path: string; root: string; baseHash?: string; remove?: (path:string)=>Promise<void>}} request */
+const deleteDocument = async ({ path, root, baseHash, remove }) =>
   serializeDocumentWrite(root, path, () =>
-    deleteResolvedDocument({ path, referenceAction: 'deleting it', root }),
+    deleteResolvedDocument({ path, referenceAction: 'deleting it', root, baseHash, remove }),
   );
 
 /** @param {{path: string; root: string}} request */
@@ -335,6 +605,7 @@ const writeDocumentSync = ({ baseHash, content, path, root }) => {
     throw new Error('Document exceeds the 2 MB limit.');
   }
 
+  checkCloudWrite(resolveDocumentPath(root, path).absolutePath);
   const current = readDocumentSync(root, path);
   if (current.hash !== baseHash) {
     throw new DocumentConflictError(current);
@@ -348,7 +619,7 @@ const writeDocumentSync = ({ baseHash, content, path, root }) => {
     dirname(resolved.absolutePath),
     `.${resolved.path.split('/').at(-1)}.${process.pid}.${randomUUID()}.tmp`,
   );
-  const descriptor = openSync(temporaryPath, 'wx', 0o644);
+  const descriptor = openSync(temporaryPath, 'wx', statSync(resolved.absolutePath).mode & 0o777);
   try {
     writeFileSync(descriptor, content, 'utf8');
     fsyncSync(descriptor);
@@ -372,25 +643,13 @@ const writeDocumentSync = ({ baseHash, content, path, root }) => {
  * @param {{content: string; path: string; root: string}} request
  */
 const formatDocumentContent = async ({ content, path, root }) => {
-  if (Buffer.byteLength(content, 'utf8') > MAX_DOCUMENT_BYTES) {
-    throw new Error('Document exceeds the 2 MB limit.');
-  }
   const resolved = resolveDocumentPath(root, path);
-  const { format } = await import('oxfmt');
-  const result = await format(resolved.absolutePath, content, {
-    proseWrap: 'never',
-  });
-  const formattingError = result.errors.find(({ severity }) => severity === 'Error');
-  if (formattingError) {
-    throw new Error(formattingError.message);
-  }
-  if (Buffer.byteLength(result.code, 'utf8') > MAX_DOCUMENT_BYTES) {
-    throw new Error('Formatted document exceeds the 2 MB limit.');
-  }
-  return result.code;
+  return formatFile(resolved.absolutePath, content, MAX_DOCUMENT_BYTES);
 };
 
 module.exports = {
+  atomicReplace,
+  serializeWrite,
   DOCUMENT_DIRECTORIES,
   DocumentConflictError,
   createWorkspaceDocument,
@@ -400,6 +659,10 @@ module.exports = {
   hashContent,
   isWorkspaceRoot,
   listDocuments,
+  listDocumentPaths,
+  readWorkspaceFiles,
+  scanWorkspace,
+  manageFile,
   normalizeDocumentPath,
   readDocument,
   readDocumentSync,

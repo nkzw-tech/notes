@@ -60,7 +60,7 @@ describe('packaged app boundaries', () => {
     };
     const maker = forge.makers.find(({ name }) => name === `@electron-forge/maker-${format}`);
 
-    // Installer defaults use package.json's "notes-app", while Forge emits "Notes".
+    // Installer defaults use package.json's "notes-app", while Forge emits "Idee".
     expect(maker?.config?.options?.bin).toBe(forge.packagerConfig.executableName);
     expect(maker?.config?.options?.productName).toBe(forge.packagerConfig.name);
   });
@@ -82,6 +82,8 @@ describe('packaged app boundaries', () => {
     expect(ignored('/.gitattributes')).toBe(true);
     expect(ignored('/.github/workflows/build-app.yml')).toBe(true);
     expect(ignored('/packaging.test.ts')).toBe(true);
+    expect(ignored('/scripts/idee')).toBe(false);
+    expect(ignored('/scripts/build-native.cjs')).toBe(true);
     expect(ignored('/coverage/index.html')).toBe(true);
     expect(ignored('/electron/workspace-metadata.cjs')).toBe(false);
     expect(ignored('/electron/document-creation.cjs')).toBe(false);
@@ -97,7 +99,9 @@ describe('packaged app boundaries', () => {
       await readFile(new URL('./package.json', import.meta.url), 'utf8'),
     ) as { dependencies: Record<string, string> };
     expect(Object.keys(packageJson.dependencies).sort()).toEqual([
+      '@babel/parser',
       'electron-squirrel-startup',
+      'ignore',
       'oxfmt',
     ]);
   });

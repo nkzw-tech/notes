@@ -19,6 +19,9 @@ const normalizeWindowLayout = (value) => {
     return null;
   }
   return {
+    ...(Number.isInteger(value.textSizeOffset) && value.textSizeOffset
+      ? { textSizeOffset: Math.max(-5, Math.min(20, value.textSizeOffset)) }
+      : {}),
     sidebarCollapsed: value.sidebarCollapsed,
     sidebarWidth: Math.min(640, Math.max(220, Math.round(value.sidebarWidth))),
     sectionExpanded: Object.fromEntries(

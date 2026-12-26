@@ -1,0 +1,125 @@
+name: build-macos
+
+on:
+  workflow_call:
+    inputs:
+      release_tag:
+        required: true
+        type: string
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  sign:
+    runs-on: macos-15
+    environment: macos-release
+    timeout-minutes: 60
+    outputs:
+      archive: ${{ steps.archive.outputs.name }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ inputs.release_tag && format('refs/tags/{0}', inputs.release_tag) || github.sha }}
+          persist-credentials: false
+
+      - uses: voidzero-dev/setup-vp@18364cd6654b7cbd8e66ce9e864c858e19681f28 # v1.23.1
+        with:
+          node-version: 24.24.0
+          run-install: true
+
+      - name: Import Developer ID into a temporary keychain
+        shell: bash
+        env:
+          CERTIFICATE_BASE64: ${{ secrets.APPLE_CERTIFICATE_BASE64 }}
+          CERTIFICATE_PASSWORD: ${{ secrets.APPLE_CERTIFICATE_PASSWORD }}
+          CERTIFICATE_CHAIN_PEM: ${{ vars.APPLE_CERTIFICATE_CHAIN_PEM }}
+          APPLE_SIGNING_IDENTITY: ${{ vars.APPLE_SIGNING_IDENTITY }}
+        run: |
+          set -euo pipefail
+          : "${CERTIFICATE_BASE64:?Missing APPLE_CERTIFICATE_BASE64}" "${CERTIFICATE_PASSWORD:?Missing APPLE_CERTIFICATE_PASSWORD}"
+          umask 077
+          certificate="$RUNNER_TEMP/idee.p12"
+          keychain="$RUNNER_TEMP/idee.keychain-db"
+          trap 'rm -f "$certificate"' EXIT
+          printf '%s' "$CERTIFICATE_BASE64" | base64 -D > "$certificate"
+          password=$(openssl rand -hex 32)
+          security create-keychain -p "$password" "$keychain"
+          security set-keychain-settings -lut 7200 "$keychain"
+          security unlock-keychain -p "$password" "$keychain"
+          security import "$certificate" -k "$keychain" -P "$CERTIFICATE_PASSWORD" -T /usr/bin/codesign
+          security list-keychains -d user -s "$keychain"
+          # Keychain Access can export the private key alone. Pair it with its public certificate chain.
+          if [[ -n "$CERTIFICATE_CHAIN_PEM" ]] && ! security find-identity -v -p codesigning "$keychain" | grep -F "\"$APPLE_SIGNING_IDENTITY\""; then
+            printf '%s\n' "$CERTIFICATE_CHAIN_PEM" > "$RUNNER_TEMP/idee-chain.pem"
+            security import "$RUNNER_TEMP/idee-chain.pem" -f pemseq -k "$keychain"
+          fi
+          security set-key-partition-list -S apple-tool:,apple:,codesign: -s -k "$password" "$keychain" >/dev/null
+          security find-identity -v -p codesigning "$keychain" | grep -F "\"$APPLE_SIGNING_IDENTITY\""
+
+      - name: Build, sign and notarize
+        env:
+          APPLE_ID: ${{ secrets.APPLE_ID }}
+          APPLE_PASSWORD: ${{ secrets.APPLE_PASSWORD }}
+          APPLE_SIGNING_IDENTITY: ${{ vars.APPLE_SIGNING_IDENTITY }}
+          APPLE_TEAM_ID: ${{ vars.APPLE_TEAM_ID }}
+        run: |
+          : "${APPLE_ID:?}" "${APPLE_PASSWORD:?}" "${APPLE_SIGNING_IDENTITY:?}" "${APPLE_TEAM_ID:?}"
+          vpr make:mac
+
+      - name: Remove signing keychain
+        if: always()
+        run: |
+          keychain="$RUNNER_TEMP/idee.keychain-db"
+          if [[ -f "$keychain" ]]; then security delete-keychain "$keychain"; fi
+
+      - name: Verify the packaged app
+        id: archive
+        env:
+          APPLE_TEAM_ID: ${{ vars.APPLE_TEAM_ID }}
+        run: |
+          version=$(node -p "require('./package.json').version")
+          name="Idee-darwin-arm64-$version.zip"
+          zip="out/make/zip/darwin/arm64/$name"
+          ditto -x -k "$zip" "$RUNNER_TEMP/verify"
+          app="$RUNNER_TEMP/verify/Idee.app"
+          test -s "$app/Contents/Resources/app/electron/native/liquid-glass.node"
+          "$app/Contents/Resources/app/scripts/idee" --help
+          codesign --verify --deep --strict "$app"
+          codesign -dv --verbose=4 "$app" 2>"$RUNNER_TEMP/signature"
+          grep -Fx "TeamIdentifier=$APPLE_TEAM_ID" "$RUNNER_TEMP/signature"
+          grep -F 'Authority=Developer ID Application:' "$RUNNER_TEMP/signature"
+          xcrun stapler validate "$app"
+          test "$(/usr/libexec/PlistBuddy -c 'Print :CFBundleShortVersionString' "$app/Contents/Info.plist")" = "$version"
+          echo "name=$name" >> "$GITHUB_OUTPUT"
+
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: signed-macos
+          path: out/make/zip/darwin/arm64/${{ steps.archive.outputs.name }}
+          if-no-files-found: error
+          compression-level: 0
+          retention-days: 7
+          overwrite: true
+
+  attach:
+    needs: sign
+    if: inputs.release_tag != ''
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: signed-macos
+
+      - name: Attach verified zip to draft release
+        env:
+          ARCHIVE: ${{ needs.sign.outputs.archive }}
+          TAG_NAME: ${{ inputs.release_tag }}
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          test "$ARCHIVE" = "Idee-darwin-arm64-${TAG_NAME#idee-v}.zip"
+          test "$(gh release view "$TAG_NAME" --repo "$GITHUB_REPOSITORY" --json isDraft --jq .isDraft)" = true
+          gh release upload "$TAG_NAME" "$ARCHIVE" --repo "$GITHUB_REPOSITORY" --clobber

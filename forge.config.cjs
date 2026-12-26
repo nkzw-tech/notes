@@ -4,6 +4,19 @@
 const { existsSync } = require('node:fs');
 const { join } = require('node:path');
 
+// Keep the private package name stable so Electron reuses the existing user data directory.
+const {
+  build: { productName },
+  version,
+} = require('./package.json');
+const linuxOptions = {
+  bin: productName,
+  icon: './electron/icons/icon.png',
+  name: 'idee',
+  productName,
+  // Both Debian and RPM sort a tilde before the corresponding stable release.
+  version: version.replace('-beta.', '~beta.'),
+};
 const electronCachePath = process.env.ELECTRON_CACHE || join(__dirname, '.cache/electron');
 const iconPath = existsSync(join(__dirname, 'electron/icons/icon.icns'))
   ? './electron/icons/icon'
@@ -40,10 +53,10 @@ const osxSign =
  *   config?: Record<string, unknown>;
  *   name: string;
  *   platforms?: Array<ForgePlatform> | null;
- * }} NotesMakerConfig
+ * }} IdeeMakerConfig
  */
 
-/** @type {Omit<ForgeConfig, 'makers'> & { makers: Array<NotesMakerConfig> }} */
+/** @type {Omit<ForgeConfig, 'makers'> & { makers: Array<IdeeMakerConfig> }} */
 module.exports = {
   makers: [
     {
@@ -57,21 +70,13 @@ module.exports = {
     },
     {
       config: {
-        options: {
-          bin: 'Notes',
-          icon: './electron/icons/icon.png',
-          productName: 'Notes',
-        },
+        options: linuxOptions,
       },
       name: '@electron-forge/maker-deb',
     },
     {
       config: {
-        options: {
-          bin: 'Notes',
-          icon: './electron/icons/icon.png',
-          productName: 'Notes',
-        },
+        options: linuxOptions,
       },
       name: '@electron-forge/maker-rpm',
     },
@@ -83,11 +88,28 @@ module.exports = {
     download: {
       cacheRoot: electronCachePath,
     },
-    executableName: 'Notes',
+    executableName: productName,
+    extendInfo: {
+      CFBundleDocumentTypes: [
+        {
+          CFBundleTypeName: 'Folder',
+          CFBundleTypeRole: 'Editor',
+          LSHandlerRank: 'Alternate',
+          LSItemContentTypes: ['public.folder'],
+        },
+        {
+          CFBundleTypeExtensions: ['md', 'markdown'],
+          CFBundleTypeName: 'Markdown',
+          CFBundleTypeRole: 'Editor',
+          LSHandlerRank: 'Alternate',
+        },
+      ],
+    },
     ...(iconPath ? { icon: iconPath } : {}),
     ignore: [
       /^\/\.DS_Store$/,
       /^\/\.cache(?:$|\/)/,
+      /^\/\.dev\.vars/,
       /^\/\.env(?:$|[.])/,
       /^\/\.git(?:$|\/)/,
       /^\/\.gitattributes$/,
@@ -106,6 +128,7 @@ module.exports = {
       /^\/index\.html$/,
       /^\/interviews(?:$|\/)/,
       /^\/meetings(?:$|\/)/,
+      /^\/ios(?:$|\/)/,
       /^\/native(?:$|\/)/,
       /^\/out(?:$|\/)/,
       /^\/packaging\.test\.ts$/,
@@ -113,13 +136,13 @@ module.exports = {
       /^\/pnpm-workspace\.yaml$/,
       /^\/public(?:$|\/)/,
       /^\/reports(?:$|\/)/,
-      /^\/scripts(?:$|\/)/,
+      /^\/scripts\/(?!idee$)/,
       /^\/src(?:$|\/)/,
       /^\/tsconfig/,
       /^\/vite\.config\./,
       /^\/workspace-metadata(?:\.test)?\.ts$/,
     ],
-    name: 'Notes',
+    name: productName,
     ...(osxNotarize ? { osxNotarize } : {}),
     ...(osxSign ? { osxSign } : {}),
   },

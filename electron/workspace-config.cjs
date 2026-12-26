@@ -5,6 +5,7 @@ const {
   existsSync,
   mkdirSync,
   readFileSync,
+  realpathSync,
   renameSync,
   statSync,
   writeFileSync,
@@ -38,22 +39,30 @@ const readLegacyCounter = (content, counter) => {
 const getWorkspaceConfigPath = (homeDirectory = homedir()) =>
   join(homeDirectory, '.config', WORKSPACE_CONFIG_DIRECTORY, WORKSPACE_CONFIG_FILENAME);
 
-/** @param {string} [homeDirectory] */
-const readWorkspacePath = (homeDirectory = homedir()) => {
+/** @param {string} path */
+const folderIdentity = (path) => {
   try {
-    const parsed = JSON.parse(readFileSync(getWorkspaceConfigPath(homeDirectory), 'utf8'));
-    return typeof parsed === 'object' &&
-      parsed !== null &&
-      typeof parsed.workspacePath === 'string' &&
-      parsed.workspacePath.trim().length > 0 &&
-      isAbsolute(parsed.workspacePath)
-      ? resolve(parsed.workspacePath)
-      : null;
+    return realpathSync(path);
   } catch {
-    return null;
+    return resolve(path);
   }
 };
-
+const readWorkspacePaths = (homeDirectory = homedir()) => {
+  try {
+    const { workspacePath, workspaces } = JSON.parse(
+      readFileSync(getWorkspaceConfigPath(homeDirectory), 'utf8'),
+    );
+    if (typeof workspacePath !== 'string' || !isAbsolute(workspacePath)) return [];
+    const rest = Array.isArray(workspaces)
+      ? workspaces.filter((path) => typeof path === 'string' && isAbsolute(path))
+      : [];
+    return [...new Set([workspacePath, ...rest].map(folderIdentity))];
+  } catch {
+    return [];
+  }
+};
+const readWorkspacePath = (homeDirectory = homedir()) =>
+  readWorkspacePaths(homeDirectory)[0] ?? null;
 /** @param {string} workspacePath @param {string} [homeDirectory] */
 const writeWorkspacePath = (workspacePath, homeDirectory = homedir()) => {
   if (!isAbsolute(workspacePath)) {
@@ -63,9 +72,12 @@ const writeWorkspacePath = (workspacePath, homeDirectory = homedir()) => {
   const configDirectory = join(homeDirectory, '.config', WORKSPACE_CONFIG_DIRECTORY);
   mkdirSync(configDirectory, { recursive: true });
   const temporaryPath = `${configPath}.${process.pid}.${randomUUID()}.tmp`;
+  const workspaces = [
+    ...new Set([folderIdentity(workspacePath), ...readWorkspacePaths(homeDirectory)]),
+  ];
   writeFileSync(
     temporaryPath,
-    `${JSON.stringify({ workspacePath: resolve(workspacePath) }, null, 2)}\n`,
+    `${JSON.stringify({ workspacePath: workspaces[0], workspaces: workspaces.length > 1 ? workspaces : undefined }, null, 2)}\n`,
     { encoding: 'utf8', mode: 0o600 },
   );
   renameSync(temporaryPath, configPath);
@@ -75,7 +87,7 @@ const writeWorkspacePath = (workspacePath, homeDirectory = homedir()) => {
 const initializeWorkspace = (workspacePath) => {
   const root = resolve(workspacePath);
   if (!existsSync(root) || !statSync(root).isDirectory()) {
-    throw new Error('Choose an existing folder for the Notes workspace.');
+    throw new Error('Choose an existing folder for the Idee workspace.');
   }
   for (const directory of WORKSPACE_DIRECTORIES) {
     mkdirSync(join(root, directory), { recursive: true });
@@ -126,5 +138,6 @@ module.exports = {
   getWorkspaceConfigPath,
   initializeWorkspace,
   readWorkspacePath,
+  readWorkspacePaths,
   writeWorkspacePath,
 };

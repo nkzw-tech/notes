@@ -5,7 +5,7 @@ const { mkdtempSync, mkdirSync, rmSync, writeFileSync } = require('node:fs');
 const { tmpdir } = require('node:os');
 const { join, resolve } = require('node:path');
 const { performance } = require('node:perf_hooks');
-const { app, Menu } = require('electron');
+const { app, ipcMain, Menu } = require('electron');
 const appRoot = resolve(process.argv[4] ?? join(__dirname, '..'));
 const { initializeWorkspace } = require(join(appRoot, 'electron/workspace-config.cjs'));
 const service = require(join(appRoot, 'electron/document-service.cjs'));
@@ -27,14 +27,16 @@ for (let index = 1; index < documentCount; index++) {
   );
 }
 app.setPath('userData', join(directory, 'user-data'));
+process.env.HOME = directory;
 process.env.NOTES_WORKSPACE = workspace;
+process.env.NOTES_TEST_BACKGROUND = '1';
 delete process.env.ELECTRON_RENDERER_URL;
 
 const scans = [];
-const listDocuments = service.listDocuments;
-service.listDocuments = async (...args) => {
+const readWorkspaceFiles = service.readWorkspaceFiles;
+service.readWorkspaceFiles = async (...args) => {
   const start = performance.now();
-  const result = await listDocuments(...args);
+  const result = await readWorkspaceFiles(...args);
   scans.push(Number((performance.now() - start).toFixed(1)));
   return result;
 };
@@ -50,19 +52,28 @@ const timeout = setTimeout(() => fail(new Error('Startup timed out')), 60_000);
 app.on('browser-window-created', (_event, window) => {
   const start = requestedAt;
   let shownAt;
-  window.show = () => {
+  ipcMain.once('meetings:renderer-ready', () => {
     shownAt = performance.now() - start;
-  };
-  window.webContents.setBackgroundThrottling(false);
+  });
   window.webContents.once('dom-ready', () => {
     void window.webContents
       .executeJavaScript(`new Promise((resolve) => {
       let loadingSeen = false;
       let firstEditorAt = null;
+      let picked = false;
       const inspect = () => {
+        // New windows start in the document picker. Select the same note.
+        if (!picked && location.hash === '#new') {
+          const button = [...document.querySelectorAll('[role="dialog"] button')]
+            .find(item => item.textContent.includes('Fictional startup benchmark'));
+          if (button) {
+            picked = true;
+            button.click();
+          }
+        }
         loadingSeen ||= Boolean(document.querySelector('.editor-loading')) ||
           document.querySelector('.app-state h1')?.textContent === 'Loading notes';
-        const editor = document.querySelector('.notes-editor-content[contenteditable=true]');
+        const editor = document.querySelector('.nkzw-markdown-content[contenteditable=true]');
         if (!editor?.textContent.includes('Fictional startup benchmark')) return;
         firstEditorAt = performance.now();
         observer.disconnect();
@@ -86,7 +97,7 @@ app.on('browser-window-created', (_event, window) => {
         const result = {
           kind: results.length === 0 ? 'cold' : 'new-window',
           requestToPaintMs: Number((performance.now() - start).toFixed(1)),
-          showMs: Number(shownAt?.toFixed(1)),
+          readyMs: Number(shownAt?.toFixed(1)),
           ...renderer,
         };
         results.push(result);

@@ -28,7 +28,9 @@ initializeWorkspace(workspace);
 const path = join(workspace, 'docs/todo.md');
 writeFileSync(path, `Fictional typing test\n\n${'Previously saved words. '.repeat(2000)}\n`);
 app.setPath('userData', join(directory, 'user-data'));
+process.env.HOME = directory;
 process.env.NOTES_WORKSPACE = workspace;
+process.env.NOTES_TEST_BACKGROUND = '1';
 delete process.env.ELECTRON_RENDERER_URL;
 
 let writes = 0;
@@ -75,9 +77,6 @@ app.on('browser-window-created', (_event, window) => {
   window.on('close', () => closeEvents.push('window:close'));
   window.on('closed', () => closeEvents.push('window:closed'));
   window.webContents.on('will-prevent-unload', () => closeEvents.push('will-prevent-unload'));
-  // Keep this test off the user's desktop; the renderer and input path are real.
-  window.show = () => {};
-  window.webContents.setBackgroundThrottling(false);
   window.webContents.once(
     'did-finish-load',
     () =>
@@ -87,14 +86,14 @@ app.on('browser-window-created', (_event, window) => {
         for (let attempt = 0; attempt < 200; attempt++) {
           if (
             await evaluate(
-              'Boolean(document.querySelector(".notes-editor-content[contenteditable=true]"))',
+              'Boolean(document.querySelector(".nkzw-markdown-content[contenteditable=true]"))',
             )
           )
             break;
           await delay(50);
         }
         await evaluate(`(() => {
-      const editor = document.querySelector('.notes-editor-content[contenteditable=true]');
+      const editor = document.querySelector('.nkzw-markdown-content[contenteditable=true]');
       if (!editor) throw new Error('Editor did not open');
       window.soakAlerts = [];
       new MutationObserver(() => {
@@ -155,7 +154,7 @@ app.on('browser-window-created', (_event, window) => {
         setTimeout(async () => {
           console.error(
             await evaluate(
-              `JSON.stringify({alerts: window.soakAlerts, textLength: document.querySelector('.notes-editor-content')?.textContent.length})`,
+              `JSON.stringify({alerts: window.soakAlerts, textLength: document.querySelector('.nkzw-markdown-content')?.textContent.length})`,
             ).catch(String),
           );
           console.error(

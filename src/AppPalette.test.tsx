@@ -16,6 +16,7 @@ const { flush, getMarkdown } = vi.hoisted(() => ({
 vi.mock('./EditableMarkdown.tsx', () => ({
   default: function FakeEditor({ ref }: { ref: React.Ref<EditableMarkdownHandle> }) {
     useImperativeHandle(ref, () => ({
+      append: async () => true,
       applyExternalChange: vi.fn(),
       flush,
       formatAndSave: vi.fn().mockResolvedValue(true),
@@ -76,7 +77,8 @@ afterEach(async () => {
   vi.clearAllMocks();
 });
 
-const palette = () => document.querySelector('[role="dialog"]');
+const palette = () =>
+  document.querySelector('[role="dialog"].document-palette .nkzw-dialog-content');
 const paletteInput = () => palette()!.querySelector('input')!;
 const press = async (key: string, modifiers: KeyboardEventInit = {}) => {
   const event = new KeyboardEvent('keydown', {
@@ -88,6 +90,10 @@ const press = async (key: string, modifiers: KeyboardEventInit = {}) => {
   await act(async () => {
     (document.activeElement ?? window).dispatchEvent(event);
   });
+  // Apollo records the return target before focusing Quick open on the next frame.
+  if (event.defaultPrevented && (key === 'k' || key === 'p') && palette()) {
+    await vi.waitFor(() => expect(document.activeElement).toBe(paletteInput()), { interval: 5 });
+  }
   return event;
 };
 const search = async (value: string) => {
@@ -146,6 +152,16 @@ test.each(['metaKey', 'ctrlKey'])(
     expect(palette()).toBeNull();
   },
 );
+
+test('Escape restores focus to the editor after Quick open', async () => {
+  const editor = document.querySelector('textarea')!;
+  editor.focus();
+  await press('k', { metaKey: true });
+  expect(document.querySelectorAll('.nkzw-backdrop')).toHaveLength(1);
+  await press('Escape');
+  expect(palette()).toBeNull();
+  await vi.waitFor(() => expect(document.activeElement).toBe(editor));
+});
 
 test('switching shortcuts resets command steps and keeps the full palette available', async () => {
   await press('k', { metaKey: true });
@@ -223,7 +239,7 @@ const toggleWindowCommand = async (query: string, active: boolean) => {
 test('Cmd+K offers independent transparency and keep-on-top toggles, without a configuration panel', async () => {
   const update = installAppearanceBridge();
   const editor = document.querySelector('textarea')!;
-  editor.classList.add('notes-editor-content');
+  editor.classList.add('nkzw-markdown-content');
   editor.setAttribute('contenteditable', 'true');
   expect(document.documentElement.dataset.notesTransparent).toBe('false');
   await toggleWindowCommand('keep window on top', false);
@@ -333,7 +349,9 @@ test.each(
     expect(window.location.hash).toBe(closesWindow ? `#/${path}` : '#/docs/todo.md');
     expect(palette()).toBeNull();
     if (!closesWindow) {
-      expect(document.querySelector('.document-path')!.textContent).toContain('ToDo');
+      expect(
+        document.querySelector('.navigation [role=treeitem][aria-selected=true]')!.textContent,
+      ).toContain('ToDo');
       expect(document.querySelector('nav')!.textContent).not.toContain(
         path.startsWith('interviews/') ? 'Ada Example' : 'Design Notes',
       );

@@ -48,7 +48,7 @@ vi.mock('./PersistentMarkdownEditor.tsx', async () => {
         },
       }));
       return React.createElement('div', {
-        className: 'notes-editor-content',
+        className: 'nkzw-markdown-content',
         contentEditable: !props.readOnly,
       });
     }),
@@ -141,7 +141,7 @@ describe('EditableMarkdown autosave recovery', () => {
     expect(container.textContent).not.toContain(
       'Unsaved text from the previous session was recovered',
     );
-    expect(container.querySelector('.notes-editor-content')?.getAttribute('contenteditable')).toBe(
+    expect(container.querySelector('.nkzw-markdown-content')?.getAttribute('contenteditable')).toBe(
       'true',
     );
   });

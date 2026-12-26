@@ -12,7 +12,7 @@ const groupOrder: Record<MeetingDocument['group'], number> = {
   'Upcoming Meetings': 4,
 };
 
-const fuzzyScore = (value: string, query: string) => {
+export const fuzzyScore = (value: string, query: string) => {
   const normalizedValue = normalize(value);
   const substringIndex = normalizedValue.indexOf(query);
   if (substringIndex !== -1) {

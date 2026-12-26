@@ -47,7 +47,7 @@ const createWorkspace = async () => {
     writeFile(join(root, 'interviews', '01-candidate.md'), '# 1. Candidate\n'),
     writeFile(join(root, 'interviews', '_template.md'), '# 1. Full Name\n'),
     writeFile(join(root, 'meetings', '2026-06-23.md'), '# Meetings\n'),
-    writeFile(join(root, 'README.md'), '# Hidden\n'),
+    writeFile(join(root, 'README.md'), '# Introduction\n'),
     writeFile(join(root, 'people', '01-person.md'), '# Person\n'),
     writeFile(join(root, 'people', '_template.md'), '# Full Name\n\n**Role/team:**  \n'),
     writeFile(join(root, 'reports', 'report.md'), '# Report\n'),
@@ -106,9 +106,9 @@ describe('document paths', () => {
     expect(normalizeDocumentPath('../secret.md')).toBeNull();
     expect(normalizeDocumentPath('/tmp/secret.md')).toBeNull();
     expect(normalizeDocumentPath('people/_template.md')).toBeNull();
-    expect(normalizeDocumentPath('README.md')).toBeNull();
-    expect(normalizeDocumentPath('loose-notes.md')).toBeNull();
-    expect(normalizeDocumentPath('people/nested/person.md')).toBeNull();
+    expect(normalizeDocumentPath('README.md')).toBe('README.md');
+    expect(normalizeDocumentPath('loose-notes.md')).toBe('loose-notes.md');
+    expect(normalizeDocumentPath('people/nested/person.md')).toBe('people/nested/person.md');
   });
 
   test('never resolves outside the workspace', async () => {
@@ -122,6 +122,7 @@ describe('document storage', () => {
     const root = await createWorkspace();
     const documents = await listDocuments(root);
     expect(documents.map(({ path }) => path)).toEqual([
+      'README.md',
       'docs/behavioral.md',
       'docs/todo.md',
       'interviews/01-candidate.md',
@@ -337,7 +338,7 @@ describe('document middleware', () => {
     expect(response.status).toBe(200);
     await expect(response.json()).resolves.toMatchObject({
       documents: expect.arrayContaining([expect.objectContaining({ path: 'docs/todo.md' })]),
-      metadataError: expect.stringContaining('config/people.json'),
+      metadataError: null,
       peoplePaths: [],
     });
   });

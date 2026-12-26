@@ -116,6 +116,44 @@ test('uses asynchronous saves normally and synchronous saves only for lifecycle 
   expect(send).toHaveBeenCalledWith('meetings:close-ready');
 });
 
+test('forwards only folders supplied by a native drop', () => {
+  const source = readFileSync(join(dirname(fileURLToPath(import.meta.url)), 'preload.cjs'), 'utf8');
+  const send = vi.fn();
+  let drop: (event: unknown) => void = () => {
+    throw Error('No drop listener');
+  };
+  vm.runInNewContext(source, {
+    process,
+    document: { documentElement: null },
+    window: {
+      addEventListener: (event: string, listener: typeof drop) => {
+        if (event === 'drop') drop = listener;
+      },
+    },
+    require: () => ({
+      contextBridge: { exposeInMainWorld: vi.fn() },
+      ipcRenderer: { send, sendSync: () => ({}), invoke: async () => ({}), on: vi.fn() },
+      webUtils: { getPathForFile: (file: { name: string }) => file.name },
+    }),
+  });
+  const item = (name: string, isDirectory: boolean) => ({
+    webkitGetAsEntry: () => ({ isDirectory }),
+    getAsFile: () => ({ name }),
+  });
+  const dataTransfer = {
+    items: [item('/example/project', true), item('/example/image.png', false)],
+  };
+  const preventDefault = vi.fn();
+  const event = { dataTransfer, preventDefault, stopImmediatePropagation: vi.fn() };
+  drop({ ...event, isTrusted: false });
+  drop({ ...event, isTrusted: true, dataTransfer: { items: [item('/example/image.png', false)] } });
+  expect(preventDefault).not.toHaveBeenCalled();
+  expect(send).not.toHaveBeenCalled();
+  drop({ ...event, isTrusted: true });
+  expect(preventDefault).toHaveBeenCalledOnce();
+  expect(send).toHaveBeenCalledExactlyOnceWith('notes:drop-folders', ['/example/project']);
+});
+
 test.each([true, false])(
   'applies the OS accent and live changes when the DOM starts ready: %s',
   (domReady) => {
@@ -133,8 +171,8 @@ test.each([true, false])(
       document,
       process,
       window: {
-        addEventListener: (_event: string, callback: () => void) => {
-          onReady = callback;
+        addEventListener: (event: string, callback: () => void) => {
+          if (event === 'DOMContentLoaded') onReady = callback;
         },
       },
       require: () => ({

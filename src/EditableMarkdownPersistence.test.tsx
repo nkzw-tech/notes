@@ -327,3 +327,33 @@ test('a delayed parent render cannot turn our own saved version into a disk conf
   expect(disk.content).toBe('Third edit still being typed\n');
   expect(readRecoveryDraft()).toBeNull();
 });
+
+test('saves a missing newline on explicit save and waits 100ms before autosaving a new edit', async () => {
+  const ref = createRef<EditableMarkdownHandle>();
+  disk = { ...initial, content: 'Original' };
+  await act(async () =>
+    root.render(
+      <EditableMarkdown
+        document={disk}
+        onLocalChange={vi.fn()}
+        onNavigate={vi.fn()}
+        onStatusChange={vi.fn()}
+        onStoredChange={vi.fn()}
+        ref={ref}
+        resolveLink={() => null}
+      />,
+    ),
+  );
+  expect(window.meetings!.saveDocument).not.toHaveBeenCalled();
+  await act(async () => {
+    expect(await ref.current!.flush({ ensureNewline: true })).toBe(true);
+  });
+  expect(disk.content).toBe('Original\n');
+  vi.useFakeTimers();
+  await act(async () => observed.editor!.setMarkdown('Revised'));
+  await act(async () => vi.advanceTimersByTimeAsync(99));
+  expect(disk.content).toBe('Original\n');
+  await act(async () => vi.advanceTimersByTimeAsync(1));
+  expect(disk.content).toBe('Revised\n');
+  expect(readRecoveryDraft()).toBeNull();
+});

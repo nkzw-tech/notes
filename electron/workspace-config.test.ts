@@ -1,20 +1,35 @@
-import { mkdtempSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
+import {
+  realpathSync,
+  symlinkSync,
+  mkdtempSync,
+  mkdirSync,
+  readFileSync,
+  writeFileSync,
+} from 'node:fs';
 import { createRequire } from 'node:module';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, describe, expect, test } from 'vite-plus/test';
 
 const require = createRequire(import.meta.url);
-const { getWorkspaceConfigPath, initializeWorkspace, readWorkspacePath, writeWorkspacePath } =
-  require('./workspace-config.cjs') as {
-    getWorkspaceConfigPath: (home: string) => string;
-    initializeWorkspace: (path: string) => string;
-    readWorkspacePath: (home: string) => string | null;
-    writeWorkspacePath: (path: string, home: string) => void;
-  };
+const {
+  getWorkspaceConfigPath,
+  initializeWorkspace,
+  readWorkspacePaths,
+  readWorkspacePath,
+  writeWorkspacePath,
+} = require('./workspace-config.cjs') as {
+  getWorkspaceConfigPath: (home: string) => string;
+  initializeWorkspace: (path: string) => string;
+  readWorkspacePaths: (home: string) => Array<string>;
+  readWorkspacePath: (home: string) => string | null;
+  writeWorkspacePath: (path: string, home: string) => void;
+};
 const { createWorkspaceDocument } = require('./document-creation.cjs') as {
   createWorkspaceDocument: (request: {
-    kind: 'interview' | 'person' | 'report';
+    kind: 'interview' | 'person' | 'report' | 'meeting';
+    person?: string;
+    when?: string;
     root: string;
     title: string;
   }) => Promise<{ content: string; path: string }>;
@@ -47,6 +62,37 @@ describe('workspace config', () => {
     expect(readWorkspacePath(home)).toBeNull();
   });
 
+  test('remembers multiple folders with the current folder first and no duplicates', () => {
+    const home = temporaryDirectory(),
+      a = temporaryDirectory(),
+      b = temporaryDirectory();
+    writeWorkspacePath(a, home);
+    writeWorkspacePath(b, home);
+    writeWorkspacePath(a, home);
+    expect(readWorkspacePaths(home)).toEqual([realpathSync(a), realpathSync(b)]);
+  });
+  test('creates a scheduled note with portable Markdown fields', async () => {
+    const root = initializeWorkspace(temporaryDirectory());
+    const result = await createWorkspaceDocument({
+      kind: 'meeting',
+      person: 'Fictional studio',
+      when: '2027-03-10T14:30',
+      root,
+      title: 'Design review',
+    });
+    expect(result.path).toBe('meetings/design-review.md');
+    expect(result.content).toContain('**When:** 2027-03-10 14:30');
+    expect(result.content).toContain('**With:** Fictional studio');
+  });
+  test('folder aliases reuse a single workspace', () => {
+    const home = temporaryDirectory();
+    const folder = temporaryDirectory();
+    const alias = join(home, 'alias');
+    symlinkSync(folder, alias, 'junction');
+    writeWorkspacePath(folder, home);
+    writeWorkspacePath(alias, home);
+    expect(readWorkspacePaths(home)).toHaveLength(1);
+  });
   test('persists an absolute workspace path', () => {
     const home = temporaryDirectory();
     const workspace = join(temporaryDirectory(), 'my-notes');
@@ -71,7 +117,7 @@ describe('workspace config', () => {
       nextPersonNumber: 1,
     });
     expect(readFileSync(join(workspace, 'AGENTS.md'), 'utf8')).toContain(
-      '# Working with this Notes workspace',
+      '# Working with this Idee workspace',
     );
     expect(readFileSync(join(workspace, 'interviews', '_template.md'), 'utf8')).toContain(
       '# 1. Full Name',

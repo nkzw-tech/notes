@@ -47,7 +47,7 @@ test('missing workspace metadata falls back without rejecting document loading',
   await expect(
     readWorkspaceMetadataOrDefault('/definitely/missing/meetings-workspace'),
   ).resolves.toMatchObject({
-    metadataError: expect.stringContaining('config/people.json'),
+    metadataError: null,
     peoplePaths: [],
   });
 });

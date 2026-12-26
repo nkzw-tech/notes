@@ -3,9 +3,10 @@
 const { existsSync, watch } = require('node:fs');
 const { basename, dirname, resolve } = require('node:path');
 const {
-  DOCUMENT_DIRECTORIES,
   DocumentConflictError,
   listDocuments,
+  readWorkspaceFiles,
+  scanWorkspace,
   normalizeDocumentPath,
   readDocument,
   writeDocument,
@@ -18,7 +19,13 @@ const {
 } = require('./workspace-metadata.cjs');
 
 // All windows on a workspace share watcher state; other workspaces are isolated.
-const createWorkspaceSession = (workspaceRoot, getWindows) => {
+const createWorkspaceSession = (
+  workspaceRoot,
+  getWindows,
+  fileName,
+  project = false,
+  notifyText = undefined,
+) => {
   const pendingChanges = new Map();
   const changeGenerations = new Map();
   const knownDocumentHashes = new Map();
@@ -67,7 +74,7 @@ const createWorkspaceSession = (workspaceRoot, getWindows) => {
     }
     const writeGeneration = documentWriteGenerations.get(path) ?? 0;
     try {
-      const document = await readDocument(workspaceRoot, path);
+      const document = await readDocument(workspaceRoot, path, true);
       if (changeGenerations.get(path) !== generation) {
         return;
       }
@@ -119,6 +126,10 @@ const createWorkspaceSession = (workspaceRoot, getWindows) => {
   };
 
   const reconcileWorkspaceDocuments = async () => {
+    if (fileName) {
+      scheduleDocumentChange(fileName);
+      return;
+    }
     try {
       const documents = await listDocuments(workspaceRoot);
       const currentPaths = new Set(documents.map(({ path }) => path));
@@ -166,17 +177,14 @@ const createWorkspaceSession = (workspaceRoot, getWindows) => {
   const publishWorkspaceMetadataChange = async (generation) => {
     let change;
     try {
-      const [documents, metadata] = await Promise.all([
-        listDocuments(workspaceRoot),
+      const [{ paths, folders }, metadata] = await Promise.all([
+        scanWorkspace(workspaceRoot),
         readWorkspaceMetadataOrDefault(workspaceRoot),
       ]);
-      const reconciled = reconcileWorkspaceMetadataPaths(
-        metadata,
-        new Set(documents.map(({ path }) => path)),
-      );
+      const reconciled = reconcileWorkspaceMetadataPaths(metadata, new Set(paths));
       change = {
         ...(reconciled.metadataError ? { error: reconciled.metadataError } : {}),
-        metadata: { peoplePaths: reconciled.peoplePaths },
+        metadata: { folders, peoplePaths: reconciled.peoplePaths },
       };
     } catch (error) {
       change = {
@@ -209,24 +217,28 @@ const createWorkspaceSession = (workspaceRoot, getWindows) => {
     if (!workspaceRoot) {
       return;
     }
-    for (const directory of DOCUMENT_DIRECTORIES) {
-      const directoryPath = resolve(workspaceRoot, directory);
-      if (!existsSync(directoryPath)) {
-        continue;
-      }
-      const watcher = watch(directoryPath, { persistent: false }, (_eventType, filename) => {
-        if (filename) {
-          scheduleDocumentChange(`${directory}/${String(filename)}`);
-        } else {
+    if (!existsSync(workspaceRoot)) return;
+    const watcher = watch(
+      workspaceRoot,
+      { persistent: false, recursive: !fileName },
+      (_event, filename) => {
+        if (!filename) {
+          notifyText?.();
           void reconcileWorkspaceDocuments();
+        } else if (!fileName || String(filename) === fileName) {
+          const path = String(filename).replaceAll('\\', '/');
+          if (normalizeDocumentPath(path)) scheduleDocumentChange(path);
+          else if (fileName || (!path.startsWith('.') && !path.startsWith('node_modules/')))
+            notifyText?.(path);
         }
-      });
-      watcher.on('error', (error) => {
-        console.error(`Failed to watch ${directoryPath}: ${errorMessage(error)}`);
-        void reconcileWorkspaceDocuments();
-      });
-      workspaceWatchers.push(watcher);
-    }
+      },
+    );
+    watcher.on('error', (error) => {
+      console.error('Failed to watch notes:', errorMessage(error));
+      void reconcileWorkspaceDocuments();
+    });
+    workspaceWatchers.push(watcher);
+    if (fileName || project) return;
 
     const metadataDirectory = resolve(workspaceRoot, dirname(WORKSPACE_METADATA_PATH));
     if (existsSync(metadataDirectory)) {
@@ -263,13 +275,36 @@ const createWorkspaceSession = (workspaceRoot, getWindows) => {
   };
 
   const requireWorkspaceRoot = () => {
+    if (fileName) throw new Error('Open a workspace to use this action.');
     if (!workspaceRoot) {
-      throw new Error('Choose a Notes workspace first.');
+      throw new Error('Choose a Idee workspace first.');
     }
     return workspaceRoot;
   };
 
+  // The renderer of a loose file can only read or edit that exact file.
+  const documentRoot = (path) => {
+    if (!fileName) return requireWorkspaceRoot();
+    if (path !== fileName) throw new Error('Choose that file in the file picker.');
+    return workspaceRoot;
+  };
+
   const readWorkspaceSnapshot = async () => {
+    if (fileName) {
+      const documents = [];
+      try {
+        if (normalizeDocumentPath(fileName))
+          documents.push(await readDocument(workspaceRoot, fileName, true));
+      } catch (error) {
+        if (error.code !== 'ENOENT') throw error;
+      }
+      return {
+        documents,
+        metadataError: null,
+        peoplePaths: [],
+        workspacePath: resolve(workspaceRoot, fileName),
+      };
+    }
     if (!workspaceRoot) {
       return {
         documents: [],
@@ -278,11 +313,24 @@ const createWorkspaceSession = (workspaceRoot, getWindows) => {
         workspacePath: null,
       };
     }
-    const [documents, metadata] = await Promise.all([
-      listDocuments(workspaceRoot),
-      readWorkspaceMetadataOrDefault(workspaceRoot),
+    const [{ documents, folders }, metadata] = await Promise.all([
+      readWorkspaceFiles(workspaceRoot),
+      project
+        ? { metadataError: null, peoplePaths: [] }
+        : readWorkspaceMetadataOrDefault(workspaceRoot),
     ]);
+    // A repository can have thousands of unrelated directories. Keep only
+    // Markdown ancestors in the tree and move menu, plus folders created later.
+    const parents = new Set();
+    if (project) {
+      for (const { path } of documents) {
+        for (let dir = dirname(path); dir !== '.' && !parents.has(dir); dir = dirname(dir)) {
+          parents.add(dir);
+        }
+      }
+    }
     return {
+      folders: project ? folders.filter((dir) => parents.has(dir)) : folders,
       documents,
       ...reconcileWorkspaceMetadataPaths(metadata, new Set(documents.map(({ path }) => path))),
       workspacePath: workspaceRoot,
@@ -327,7 +375,7 @@ const createWorkspaceSession = (workspaceRoot, getWindows) => {
     try {
       const document = writeDocumentSync({
         ...request,
-        root: requireWorkspaceRoot(),
+        root: documentRoot(request.path),
       });
       rememberWrite(document);
       publishSavedDocument(document, sender);
@@ -354,7 +402,7 @@ const createWorkspaceSession = (workspaceRoot, getWindows) => {
     try {
       const document = await writeDocument({
         ...request,
-        root: requireWorkspaceRoot(),
+        root: documentRoot(request.path),
       });
       rememberWrite(document);
       publishSavedDocument(document, sender);
@@ -373,10 +421,13 @@ const createWorkspaceSession = (workspaceRoot, getWindows) => {
 
   startWorkspaceWatchers();
   return {
+    documentRoot,
     loadWorkspaceSnapshot,
     publishSavedDocument,
     rememberWrite,
     requireWorkspaceRoot,
+    scheduleDocumentChange,
+    scheduleWorkspaceMetadataChange,
     saveDocument,
     saveDocumentSync,
     stopWorkspaceWatchers,

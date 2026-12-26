@@ -1,14 +1,16 @@
+import { Dialog } from '@nkzw/design';
 import {
   useCallback,
   useEffect,
   useRef,
   useState,
   type KeyboardEvent as ReactKeyboardEvent,
-  type MouseEvent as ReactMouseEvent,
 } from 'react';
 import type { MeetingDocument } from './content.ts';
 import type { CreateDocumentKind, CreateDocumentRequest } from './documentApi.ts';
 import { filterPaletteDocuments, getPaletteDocumentTitle } from './documentPalette.ts';
+import { FilePath } from './FilePath.tsx';
+import { FileText } from './symbols.ts';
 import { defaultWindowAppearance, type WindowAppearance } from './windowAppearance.ts';
 
 type PaletteMode = 'browse' | 'complete-interview' | 'delete-document' | 'kind' | 'name';
@@ -43,15 +45,26 @@ const documentKinds: ReadonlyArray<{
     label: 'Person',
     marker: 'P',
   },
+  {
+    description: 'Prepare an agenda and follow-ups',
+    kind: 'meeting',
+    label: 'Meeting',
+    marker: 'M',
+  },
 ];
 
 const getNamePlaceholder = (kind: CreateDocumentKind | null) =>
-  kind === 'doc' ? 'Document title…' : kind === 'interview' ? 'Candidate name…' : 'Full name…';
+  kind === 'doc' || kind === 'meeting'
+    ? 'Document title…'
+    : kind === 'interview'
+      ? 'Candidate name…'
+      : 'Full name…';
 
 export function DocumentPalette({
   activeDocument,
   documents,
   filesOnly = false,
+  kinds,
   onClose,
   onCompleteInterview,
   onCreate,
@@ -64,6 +77,7 @@ export function DocumentPalette({
   activeDocument: MeetingDocument | undefined;
   documents: ReadonlyArray<MeetingDocument>;
   filesOnly?: boolean;
+  kinds?: Array<CreateDocumentKind>;
   onClose: () => void;
   onCompleteInterview: (path: string) => Promise<void>;
   onCreate: (request: CreateDocumentRequest) => Promise<void>;
@@ -79,6 +93,7 @@ export function DocumentPalette({
   const [mode, setMode] = useState<PaletteMode>('browse');
   const [query, setQuery] = useState('');
   const [selectedIndex, setSelectedIndex] = useState(0);
+  const input = useRef<HTMLInputElement>(null);
   const itemRefs = useRef<Array<HTMLButtonElement | null>>([]);
   const filteredDocuments = filterPaletteDocuments(documents, query);
   const normalizedQuery = query.trim().toLocaleLowerCase();
@@ -130,10 +145,12 @@ export function DocumentPalette({
       (!normalizedQuery || `${label} ${search}`.toLocaleLowerCase().includes(normalizedQuery)),
   );
   const browseActionCount = windowActionStart + windowActions.length;
-  const filteredKinds = documentKinds.filter(
-    ({ description, label }) =>
-      !normalizedQuery || `${label} ${description}`.toLocaleLowerCase().includes(normalizedQuery),
-  );
+  const filteredKinds = documentKinds
+    .filter(({ kind }) => !kinds || kinds.includes(kind))
+    .filter(
+      ({ description, label }) =>
+        !normalizedQuery || `${label} ${description}`.toLocaleLowerCase().includes(normalizedQuery),
+    );
   const itemCount =
     mode === 'browse'
       ? filteredDocuments.length + browseActionCount
@@ -149,7 +166,7 @@ export function DocumentPalette({
     () => () => {
       if (restoreEditorFocusRef.current && document.activeElement === document.body) {
         document
-          .querySelector<HTMLElement>('.notes-editor-content[contenteditable=true]')
+          .querySelector<HTMLElement>('.nkzw-markdown-content[contenteditable=true]')
           ?.focus({ preventScroll: true });
       }
     },
@@ -315,12 +332,6 @@ export function DocumentPalette({
 
   const handleKeyDown = useCallback(
     (event: ReactKeyboardEvent<HTMLInputElement>) => {
-      if (event.key === 'Escape') {
-        event.preventDefault();
-        onClose();
-        return;
-      }
-
       if (event.key === 'Backspace' && query === '' && mode !== 'browse') {
         event.preventDefault();
         if (mode === 'name') {
@@ -357,16 +368,7 @@ export function DocumentPalette({
         activateIndex(clampedIndex);
       }
     },
-    [activateIndex, clampedIndex, itemCount, mode, onClose, query, resetStep, scrollIndexIntoView],
-  );
-
-  const handleOverlayClick = useCallback(
-    (event: ReactMouseEvent<HTMLDivElement>) => {
-      if (event.target === event.currentTarget) {
-        onClose();
-      }
-    },
-    [onClose],
+    [activateIndex, clampedIndex, itemCount, mode, query, resetStep, scrollIndexIntoView],
   );
 
   const placeholder =
@@ -381,155 +383,44 @@ export function DocumentPalette({
             : '';
 
   return (
-    <div className="document-palette-overlay" onClick={handleOverlayClick}>
-      <section aria-label="Quick open" aria-modal="true" className="document-palette" role="dialog">
-        <input
-          aria-controls="document-palette-results"
-          aria-label={placeholder.replace('…', '')}
-          autoComplete="off"
-          autoFocus
-          className="document-palette-input"
-          disabled={isCreating}
-          onChange={(event) => {
-            setError(null);
-            setQuery(event.currentTarget.value);
-            setSelectedIndex(0);
-          }}
-          onKeyDown={handleKeyDown}
-          placeholder={placeholder}
-          readOnly={mode === 'complete-interview' || mode === 'delete-document'}
-          spellCheck={false}
-          type="text"
-          value={query}
-        />
-        <div className="document-palette-list" id="document-palette-results">
-          {mode === 'browse' ? (
-            <>
-              {showCreateAction ? (
-                <button
-                  className={`document-palette-item document-palette-create${clampedIndex === 0 ? ' selected' : ''}`}
-                  onClick={() => resetStep('kind')}
-                  onPointerEnter={() => setSelectedIndex(0)}
-                  ref={(element) => {
-                    itemRefs.current[0] = element;
-                  }}
-                  type="button"
-                >
-                  <span className="document-palette-marker">+</span>
-                  <span className="document-palette-copy">
-                    <strong>Create document…</strong>
-                    <span>Doc, interview, report, or person</span>
-                  </span>
-                  <span className="document-palette-group">New</span>
-                </button>
-              ) : null}
-              {showDestructiveAction && activeDocument ? (
-                <button
-                  className={`document-palette-item document-palette-danger${clampedIndex === (showCreateAction ? 1 : 0) ? ' selected' : ''}`}
-                  onClick={() => resetStep(destructiveMode)}
-                  onPointerEnter={() => setSelectedIndex(showCreateAction ? 1 : 0)}
-                  ref={(element) => {
-                    itemRefs.current[showCreateAction ? 1 : 0] = element;
-                  }}
-                  type="button"
-                >
-                  <span className="document-palette-marker">×</span>
-                  <span className="document-palette-copy">
-                    <strong>
-                      {destructiveMode === 'complete-interview'
-                        ? 'Complete Interview'
-                        : 'Delete document…'}
-                    </strong>
-                    <span>Permanently delete {activeDocument.path}</span>
-                  </span>
-                  <span className="document-palette-group">
-                    {destructiveMode === 'complete-interview' ? 'Interview' : 'Delete'}
-                  </span>
-                </button>
-              ) : null}
-              {windowActions.map((action, actionIndex) => {
-                const index = windowActionStart + actionIndex;
-                return (
-                  <button
-                    aria-pressed={action.active}
-                    className={`document-palette-item${clampedIndex === index ? ' selected' : ''}`}
-                    disabled={isCreating}
-                    key={action.label}
-                    onClick={() => void runWindowAction(action.run)}
-                    onPointerEnter={() => setSelectedIndex(index)}
-                    ref={(element) => {
-                      itemRefs.current[index] = element;
-                    }}
-                    type="button"
-                  >
-                    <span className="document-palette-marker">{action.marker}</span>
-                    <span className="document-palette-copy">
-                      <strong>{action.label}</strong>
-                      <span>{action.description}</span>
-                    </span>
-                    <span className="document-palette-group">{action.active ? 'On' : 'Off'}</span>
-                  </button>
-                );
-              })}
-              {filteredDocuments.map((document, documentIndex) => {
-                const index = documentIndex + browseActionCount;
-                return (
-                  <button
-                    className={`document-palette-item${index === clampedIndex ? ' selected' : ''}`}
-                    key={document.id}
-                    onClick={() => navigateAndClose(document)}
-                    onPointerEnter={() => setSelectedIndex(index)}
-                    ref={(element) => {
-                      itemRefs.current[index] = element;
-                    }}
-                    type="button"
-                  >
-                    <span className="document-palette-marker">
-                      {document.number === null ? '•' : String(document.number).padStart(2, '0')}
-                    </span>
-                    <span className="document-palette-copy">
-                      <strong>{getPaletteDocumentTitle(document)}</strong>
-                      <span>{document.cue ?? document.path}</span>
-                    </span>
-                    <span className="document-palette-group">{document.group}</span>
-                  </button>
-                );
-              })}
-              {itemCount === 0 ? (
-                <div className="document-palette-empty">No matching documents</div>
-              ) : null}
-            </>
-          ) : mode === 'kind' ? (
-            <>
-              {filteredKinds.map((documentKind, index) => (
-                <button
-                  className={`document-palette-item${index === clampedIndex ? ' selected' : ''}`}
-                  key={documentKind.kind}
-                  onClick={() => chooseKind(documentKind.kind)}
-                  onPointerEnter={() => setSelectedIndex(index)}
-                  ref={(element) => {
-                    itemRefs.current[index] = element;
-                  }}
-                  type="button"
-                >
-                  <span className="document-palette-marker">{documentKind.marker}</span>
-                  <span className="document-palette-copy">
-                    <strong>{documentKind.label}</strong>
-                    <span>{documentKind.description}</span>
-                  </span>
-                  <span className="document-palette-group">Type</span>
-                </button>
-              ))}
-              {filteredKinds.length === 0 ? (
-                <div className="document-palette-empty">No matching document types</div>
-              ) : null}
-            </>
-          ) : mode === 'name' ? (
-            query.trim() ? (
+    <Dialog
+      className="noteDialog document-palette"
+      initialFocus={input}
+      onOpenChange={(open) => {
+        if (!open) {
+          onClose();
+        }
+      }}
+      open
+      title="Quick open"
+    >
+      <input
+        aria-controls="document-palette-results"
+        aria-label={placeholder.replace('…', '')}
+        autoComplete="off"
+        className="document-palette-input"
+        disabled={isCreating}
+        onChange={(event) => {
+          setError(null);
+          setQuery(event.currentTarget.value);
+          setSelectedIndex(0);
+        }}
+        onKeyDown={handleKeyDown}
+        placeholder={placeholder}
+        readOnly={mode === 'complete-interview' || mode === 'delete-document'}
+        ref={input}
+        spellCheck={false}
+        type="text"
+        value={query}
+      />
+      <div className="document-palette-list" id="document-palette-results">
+        {mode === 'browse' ? (
+          <>
+            {showCreateAction ? (
               <button
-                className="document-palette-item document-palette-create selected"
-                disabled={isCreating}
-                onClick={() => void createAndClose()}
+                className={`document-palette-item document-palette-create${clampedIndex === 0 ? ' selected' : ''}`}
+                onClick={() => resetStep('kind')}
+                onPointerEnter={() => setSelectedIndex(0)}
                 ref={(element) => {
                   itemRefs.current[0] = element;
                 }}
@@ -537,55 +428,180 @@ export function DocumentPalette({
               >
                 <span className="document-palette-marker">+</span>
                 <span className="document-palette-copy">
-                  <strong>{isCreating ? 'Creating…' : `Create “${query.trim()}”`}</strong>
-                  <span>
-                    {documentKinds.find(({ kind }) => kind === creationKind)?.description}
+                  <strong>Create document…</strong>
+                  <span>Doc, interview, report, or person</span>
+                </span>
+                <span className="document-palette-group">New</span>
+              </button>
+            ) : null}
+            {showDestructiveAction && activeDocument ? (
+              <button
+                className={`document-palette-item document-palette-danger${clampedIndex === (showCreateAction ? 1 : 0) ? ' selected' : ''}`}
+                onClick={() => resetStep(destructiveMode)}
+                onPointerEnter={() => setSelectedIndex(showCreateAction ? 1 : 0)}
+                ref={(element) => {
+                  itemRefs.current[showCreateAction ? 1 : 0] = element;
+                }}
+                type="button"
+              >
+                <span className="document-palette-marker">×</span>
+                <span className="document-palette-copy">
+                  <strong>
+                    {destructiveMode === 'complete-interview'
+                      ? 'Complete Interview'
+                      : 'Delete document…'}
+                  </strong>
+                  <span className="deleteLocation">
+                    Permanently delete <FilePath label path={activeDocument.path} />
                   </span>
                 </span>
-                <span className="document-palette-group">Create</span>
+                <span className="document-palette-group">
+                  {destructiveMode === 'complete-interview' ? 'Interview' : 'Delete'}
+                </span>
               </button>
-            ) : (
-              <div className="document-palette-empty">
-                Type a title or name · Backspace to go back
-              </div>
-            )
-          ) : activeDocument ? (
+            ) : null}
+            {windowActions.map((action, actionIndex) => {
+              const index = windowActionStart + actionIndex;
+              return (
+                <button
+                  aria-pressed={action.active}
+                  className={`document-palette-item${clampedIndex === index ? ' selected' : ''}`}
+                  disabled={isCreating}
+                  key={action.label}
+                  onClick={() => void runWindowAction(action.run)}
+                  onPointerEnter={() => setSelectedIndex(index)}
+                  ref={(element) => {
+                    itemRefs.current[index] = element;
+                  }}
+                  type="button"
+                >
+                  <span className="document-palette-marker">{action.marker}</span>
+                  <span className="document-palette-copy">
+                    <strong>{action.label}</strong>
+                    <span>{action.description}</span>
+                  </span>
+                  <span className="document-palette-group">{action.active ? 'On' : 'Off'}</span>
+                </button>
+              );
+            })}
+            {filteredDocuments.map((document, documentIndex) => {
+              const index = documentIndex + browseActionCount;
+              return (
+                <button
+                  className={`document-palette-item${index === clampedIndex ? ' selected' : ''}`}
+                  key={document.id}
+                  onClick={() => navigateAndClose(document)}
+                  onPointerEnter={() => setSelectedIndex(index)}
+                  ref={(element) => {
+                    itemRefs.current[index] = element;
+                  }}
+                  type="button"
+                >
+                  <span className="document-palette-marker">
+                    <FileText size={16} />
+                  </span>
+                  <span className="document-palette-copy">
+                    <strong>{getPaletteDocumentTitle(document)}</strong>
+                    {document.cue ? (
+                      <span>{document.cue}</span>
+                    ) : (
+                      <FilePath label path={document.path} />
+                    )}
+                  </span>
+                  <span className="document-palette-group">{document.group}</span>
+                </button>
+              );
+            })}
+            {itemCount === 0 ? (
+              <div className="document-palette-empty">No matching documents</div>
+            ) : null}
+          </>
+        ) : mode === 'kind' ? (
+          <>
+            {filteredKinds.map((documentKind, index) => (
+              <button
+                className={`document-palette-item${index === clampedIndex ? ' selected' : ''}`}
+                key={documentKind.kind}
+                onClick={() => chooseKind(documentKind.kind)}
+                onPointerEnter={() => setSelectedIndex(index)}
+                ref={(element) => {
+                  itemRefs.current[index] = element;
+                }}
+                type="button"
+              >
+                <span className="document-palette-marker">{documentKind.marker}</span>
+                <span className="document-palette-copy">
+                  <strong>{documentKind.label}</strong>
+                  <span>{documentKind.description}</span>
+                </span>
+                <span className="document-palette-group">Type</span>
+              </button>
+            ))}
+            {filteredKinds.length === 0 ? (
+              <div className="document-palette-empty">No matching document types</div>
+            ) : null}
+          </>
+        ) : mode === 'name' ? (
+          query.trim() ? (
             <button
-              className="document-palette-item document-palette-danger selected"
+              className="document-palette-item document-palette-create selected"
               disabled={isCreating}
-              onClick={() =>
-                void (mode === 'complete-interview'
-                  ? completeInterviewAndClose()
-                  : deleteDocumentAndClose())
-              }
+              onClick={() => void createAndClose()}
               ref={(element) => {
                 itemRefs.current[0] = element;
               }}
               type="button"
             >
-              <span className="document-palette-marker">×</span>
+              <span className="document-palette-marker">+</span>
               <span className="document-palette-copy">
-                <strong>
-                  {mode === 'complete-interview'
-                    ? isCreating
-                      ? 'Completing…'
-                      : 'Complete Interview'
-                    : isCreating
-                      ? 'Deleting…'
-                      : 'Delete document'}
-                </strong>
-                <span>Permanently delete {activeDocument.path}</span>
+                <strong>{isCreating ? 'Creating…' : `Create “${query.trim()}”`}</strong>
+                <span>{documentKinds.find(({ kind }) => kind === creationKind)?.description}</span>
               </span>
-              <span className="document-palette-group">Delete</span>
+              <span className="document-palette-group">Create</span>
             </button>
-          ) : null}
-          {error ? (
-            <div className="document-palette-error" role="alert">
-              {error}
+          ) : (
+            <div className="document-palette-empty">
+              Type a title or name · Backspace to go back
             </div>
-          ) : null}
-        </div>
-      </section>
-    </div>
+          )
+        ) : activeDocument ? (
+          <button
+            className="document-palette-item document-palette-danger selected"
+            disabled={isCreating}
+            onClick={() =>
+              void (mode === 'complete-interview'
+                ? completeInterviewAndClose()
+                : deleteDocumentAndClose())
+            }
+            ref={(element) => {
+              itemRefs.current[0] = element;
+            }}
+            type="button"
+          >
+            <span className="document-palette-marker">×</span>
+            <span className="document-palette-copy">
+              <strong>
+                {mode === 'complete-interview'
+                  ? isCreating
+                    ? 'Completing…'
+                    : 'Complete Interview'
+                  : isCreating
+                    ? 'Deleting…'
+                    : 'Delete document'}
+              </strong>
+              <span className="deleteLocation">
+                Permanently delete <FilePath label path={activeDocument.path} />
+              </span>
+            </span>
+            <span className="document-palette-group">Delete</span>
+          </button>
+        ) : null}
+        {error ? (
+          <div className="document-palette-error" role="alert">
+            {error}
+          </div>
+        ) : null}
+      </div>
+    </Dialog>
   );
 }

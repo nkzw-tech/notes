@@ -1,6 +1,9 @@
 // @ts-check
 
-const { contextBridge, ipcRenderer } = require('electron');
+const { contextBridge, ipcRenderer, webFrame, webUtils } = require('electron');
+
+// Clear page zoom remembered by Chromium from builds with whole-window zoom.
+if (webFrame?.getZoomLevel()) webFrame.setZoomLevel(0);
 
 const bootstrap = ipcRenderer.sendSync('meetings:bootstrap');
 let systemAccent = bootstrap.systemAccent;
@@ -66,7 +69,51 @@ ipcRenderer.on('meetings:system-accent-changed', (_event, color) => {
   applyAppearance();
 });
 
+const listen = (channel, callback) => {
+  const listener = (_, value) => callback(value);
+  ipcRenderer.on(channel, listener);
+  return () => ipcRenderer.removeListener(channel, listener);
+};
+// Only an OS drop can supply paths. The renderer never receives a general path-to-access API.
+window.addEventListener(
+  'dragover',
+  (event) => {
+    if (event.isTrusted && event.dataTransfer?.types.includes('Files')) event.preventDefault();
+  },
+  true,
+);
+window.addEventListener(
+  'drop',
+  (event) => {
+    if (!event.isTrusted || !event.dataTransfer) return;
+    const folders = Array.from(event.dataTransfer.items)
+      .filter((item) => item.webkitGetAsEntry()?.isDirectory)
+      .map((item) => item.getAsFile())
+      .filter(Boolean)
+      .map((file) => webUtils.getPathForFile(file))
+      .filter(Boolean);
+    if (!folders.length) return;
+    event.preventDefault();
+    event.stopImmediatePropagation();
+    ipcRenderer.send('notes:drop-folders', folders);
+  },
+  true,
+);
+const onFolders = bufferedSubscription('notes:folders', () => 'window');
 const meetings = {
+  attachments: bootstrap.attachments,
+  onFolders,
+  onFolderIndex: (callback) => listen('notes:folder-index', callback),
+  listFolder: (id) => ipcRenderer.invoke('notes:list-folder', id),
+  folderAction: (id, action) => ipcRenderer.invoke('notes:folder-action', id, action),
+  textPath: bootstrap.textPath,
+  tabs: bootstrap.tabs,
+  listTextFiles: () => ipcRenderer.invoke('notes:index'),
+  readText: (path) => ipcRenderer.invoke('notes:read-text', path),
+  saveText: (request) => ipcRenderer.invoke('notes:save-text', request),
+  onTextChange: (callback) => listen('notes:text-changed', callback),
+  onEditorTextSize: (callback) => listen('notes:editor-text-size', callback),
+  onCloseTab: (callback) => listen('notes:close-tab', callback),
   clearGlassAvailable: bootstrap.clearGlassAvailable === true,
   initialWindowAppearance: bootstrap.windowAppearance,
   updateWindowAppearance: (appearance) =>
@@ -77,9 +124,26 @@ const meetings = {
   closeWindowIfOthersOpen: () => ipcRenderer.invoke('meetings:close-window-if-others-open'),
   copyMarkdown: (content) => ipcRenderer.invoke('meetings:copy-markdown', content),
   recoveryDraftKey: bootstrap.recoveryDraftKey,
-  chooseWorkspace: () => ipcRenderer.invoke('meetings:choose-workspace'),
+  explicitWorkspace: bootstrap.explicitWorkspace,
+  project: bootstrap.project,
+  fileName: bootstrap.fileName,
+  openMarkdown: () => ipcRenderer.invoke('meetings:open-markdown'),
+  workspaceNames: bootstrap.workspaceNames,
+  workspaces: bootstrap.workspaces,
+  cloudSettings: bootstrap.appleCloud
+    ? (request) => ipcRenderer.invoke('meetings:preferences', request)
+    : undefined,
+  cloud: bootstrap.appleCloud
+    ? (path, action) => ipcRenderer.invoke('meetings:cloud', path, action)
+    : undefined,
+  share: (path, reveal) => ipcRenderer.invoke('meetings:share', path, reveal),
+  chooseWorkspace: (request) =>
+    request
+      ? ipcRenderer.invoke('meetings:choose-workspace', request)
+      : ipcRenderer.invoke('meetings:choose-workspace'),
   completeInterview: (request) => ipcRenderer.invoke('meetings:complete-interview', request),
   createDocument: (request) => ipcRenderer.invoke('meetings:create-document', request),
+  manageFile: (request) => ipcRenderer.invoke('meetings:manage-file', request),
   deleteDocument: (request) => ipcRenderer.invoke('meetings:delete-document', request),
   formatDocument: (request) => ipcRenderer.invoke('meetings:format-document', request),
   loadWorkspace: () => {

@@ -1,0 +1,52 @@
+.findPanel {
+  position: absolute;
+  inset-inline-end: 12px;
+  top: calc(100% + 6px);
+  z-index: 22;
+  -webkit-app-region: no-drag;
+  background: color-mix(in srgb, var(--nkzw-surface) 83%, transparent);
+  backdrop-filter: blur(24px) saturate(1.35);
+  border: 1px solid var(--nkzw-border);
+  border-radius: calc(17px * var(--nkzw-radius-scale));
+  box-shadow: 0 18px 58px -34px rgb(0 0 0 / 0.72);
+  display: grid;
+  align-items: center;
+  grid-template-columns: minmax(0, 1fr) minmax(50px, auto) repeat(3, 28px);
+  padding: 4px;
+  gap: 4px;
+  width: min(404px, 100% - 24px);
+}
+.findPanel > span[aria-live] {
+  font: 12px/1 var(--nkzw-mono);
+  text-align: center;
+}
+.findPanel .nkzw-button {
+  min-width: 0;
+  width: 28px;
+  height: 28px;
+  padding: 0;
+}
+.findPanel .nkzw-button svg {
+  width: 15px;
+  height: 15px;
+}
+.findMatch {
+  background: light-dark(#ffd85ca6, #ffcb4059);
+}
+.findCurrent {
+  background: #ffb02ef5;
+  color: #181510;
+}
+::highlight(notes-matches) {
+  background-color: light-dark(#ffd85ca6, #ffcb4059);
+}
+::highlight(notes-current) {
+  background-color: #ffb02ef5;
+  color: #181510;
+}
+@media (prefers-reduced-transparency: reduce) {
+  .findPanel {
+    background: var(--nkzw-surface);
+    backdrop-filter: none;
+  }
+}

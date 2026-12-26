@@ -1,9 +1,11 @@
 import { forwardRef, useEffect, useImperativeHandle, useRef, useState } from 'react';
-import type { MeetingDocument, StoredDocument } from './content.ts';
+import { isAttached } from './attached.ts';
+import type { StoredDocument } from './content.ts';
 import { formatDocument, SaveConflictError, restoreDocument, saveDocument } from './documentApi.ts';
 import {
   clearRecoveryDraft,
-  fromStorageContent,
+  matchesStorage,
+  textDraftStorage,
   readRecoveryDraft,
   type RecoveryDraft,
   writeRecoveryDraft,
@@ -11,6 +13,7 @@ import {
 import { captureEditorView, restoreEditorView } from './editorView.ts';
 import {
   PersistentMarkdownEditor,
+  type EditorMode,
   type MarkdownDocument,
   type MarkdownPersistenceAdapter,
   type MarkdownSaveStatus,
@@ -58,11 +61,23 @@ const persistenceAdapter: MarkdownPersistenceAdapter<PersistedMeetingDocument> =
   },
 };
 
+const textAdapter: MarkdownPersistenceAdapter<PersistedMeetingDocument> = {
+  async save({ content, document }) {
+    const result = await window.meetings!.saveText!({
+      baseHash: document.version,
+      content,
+      path: document.path,
+    });
+    return { document: toPersistentDocument(result.document), status: result.status };
+  },
+};
+
 export type SaveStatus = MarkdownSaveStatus;
 
 export type EditableMarkdownHandle = {
+  append: (text: string) => Promise<boolean>;
   applyExternalChange: (document: StoredDocument) => void;
-  flush: () => Promise<boolean>;
+  flush: (options?: { ensureNewline?: boolean }) => Promise<boolean>;
   formatAndSave: () => Promise<boolean>;
   getMarkdown: () => string | null;
   hasUnsavedChanges: () => boolean;
@@ -72,7 +87,11 @@ export type EditableMarkdownHandle = {
 export const EditableMarkdown = forwardRef<
   EditableMarkdownHandle,
   {
-    document: MeetingDocument;
+    cloudReadOnly?: boolean;
+    document: StoredDocument;
+    header?: React.ReactNode;
+    literal?: boolean;
+    mode?: EditorMode;
     onLocalChange: (path: string, content: string) => void;
     onNavigate: (path: string) => void;
     onStatusChange: (status: SaveStatus) => void;
@@ -80,16 +99,29 @@ export const EditableMarkdown = forwardRef<
     resolveLink: (href: string) => string | null;
   }
 >(function EditableMarkdown(
-  { document, onLocalChange, onNavigate, onStatusChange, onStoredChange, resolveLink },
+  {
+    cloudReadOnly,
+    document,
+    header,
+    literal = false,
+    mode,
+    onLocalChange,
+    onNavigate,
+    onStatusChange,
+    onStoredChange,
+    resolveLink,
+  },
   forwardedRef,
 ) {
   // The parent also uses document.content for live sidebar/title previews.
   // It is not a persistence input after opening this keyed editor. Feeding
   // render snapshots back into persistence can roll back an acknowledged save.
   // Disk changes enter exclusively through applyExternalChange instead.
+  const external = literal || isAttached(document.path);
+  const storage = external ? textDraftStorage : undefined;
   const [openedDocument] = useState(() => toPersistentDocument(document));
   const [openedDraft] = useState(() => {
-    const draft = readRecoveryDraft();
+    const draft = readRecoveryDraft(storage);
     return draft?.path === openedDocument.path ? draft : null;
   });
   const editorRef = useRef<PersistentMarkdownEditorHandle<PersistedMeetingDocument>>(null);
@@ -97,11 +129,12 @@ export const EditableMarkdown = forwardRef<
   const storedDocumentRef = useRef<StoredDocument>(openedDocument);
   const [recoveryDraft, setRecoveryDraft] = useState<RecoveryDraft | null>(() => {
     return openedDraft &&
-      openedDraft.content !== fromStorageContent(openedDocument.content) &&
+      !matchesStorage(openedDraft.content, openedDocument.content, literal) &&
       openedDraft.baseHash !== openedDocument.hash
       ? openedDraft
       : null;
   });
+  const [formatError, setFormatError] = useState(false);
   const [recoveryStorageError, setRecoveryStorageError] = useState(false);
 
   const recoveredRef = useRef(false);
@@ -112,8 +145,8 @@ export const EditableMarkdown = forwardRef<
       return;
     }
     recoveredRef.current = true;
-    if (openedDraft.content === fromStorageContent(openedDocument.content)) {
-      clearRecoveryDraft(openedDocument.path);
+    if (matchesStorage(openedDraft.content, openedDocument.content, literal)) {
+      clearRecoveryDraft(openedDocument.path, storage);
       return;
     }
     if (openedDraft.baseHash !== openedDocument.hash) {
@@ -125,7 +158,7 @@ export const EditableMarkdown = forwardRef<
       editor.setMarkdown(openedDraft.content);
       void editor.flush();
     }
-  }, [openedDocument, openedDraft]);
+  }, [literal, storage, openedDocument, openedDraft]);
 
   useEffect(() => {
     // Own lifecycle flushing here. A second beforeunload listener in the
@@ -185,14 +218,24 @@ export const EditableMarkdown = forwardRef<
   useImperativeHandle(
     forwardedRef,
     () => ({
+      async append(text) {
+        const editor = editorRef.current;
+        if (!editor || recoveryDraft || !(await editor.flush())) {
+          return false;
+        }
+        editor.setMarkdown(editor.getMarkdown().trimEnd() + '\n\n' + text);
+        return editor.flush();
+      },
       applyExternalChange(storedDocument) {
         editorRef.current?.applyExternalChange(toPersistentDocument(storedDocument));
       },
-      flush() {
+      flush(options) {
         if (recoveryDraft) {
           return Promise.resolve(false);
         }
-        return formatAndSaveRef.current ?? editorRef.current?.flush() ?? Promise.resolve(true);
+        return (
+          formatAndSaveRef.current ?? editorRef.current?.flush(options) ?? Promise.resolve(true)
+        );
       },
       formatAndSave() {
         if (recoveryDraft) {
@@ -206,6 +249,7 @@ export const EditableMarkdown = forwardRef<
           return formatAndSaveRef.current;
         }
 
+        setFormatError(false);
         const request = (async () => {
           let content = editor.getMarkdown();
 
@@ -221,16 +265,19 @@ export const EditableMarkdown = forwardRef<
               continue;
             }
 
-            const editorContent = formattedContent.endsWith('\n')
-              ? formattedContent.slice(0, -1)
-              : formattedContent;
+            const editorContent =
+              !literal && formattedContent.endsWith('\n')
+                ? formattedContent.slice(0, -1)
+                : formattedContent;
             if (editorContent === currentContent) {
-              return editor.flush();
+              return editor.flush({ ensureNewline: true });
             }
 
-            const contentEditable = globalThis.document.querySelector<HTMLElement>(
-              '.notes-editor-content[contenteditable="true"]',
-            );
+            const contentEditable = literal
+              ? null
+              : globalThis.document.querySelector<HTMLElement>(
+                  '.nkzw-markdown-content[contenteditable="true"]',
+                );
             const scrollContainer = contentEditable?.closest<HTMLElement>('.document-scroll');
             const viewSnapshot =
               contentEditable && scrollContainer
@@ -240,12 +287,16 @@ export const EditableMarkdown = forwardRef<
             if (contentEditable && scrollContainer && viewSnapshot) {
               restoreEditorView(contentEditable, scrollContainer, viewSnapshot);
             }
-            return editor.flush();
+            return editor.flush({ ensureNewline: true });
           }
         })()
-          .catch(() => {
-            onStatusChange('error');
-            return false;
+          .catch(async () => {
+            // A syntax error must never prevent saving a work in progress.
+            const saved = await editor.flush({ ensureNewline: true });
+            if (saved) {
+              setFormatError(true);
+            }
+            return saved;
           })
           .finally(() => {
             formatAndSaveRef.current = null;
@@ -265,6 +316,9 @@ export const EditableMarkdown = forwardRef<
         );
       },
       async restoreDeletedDocument() {
+        if (external) {
+          return false;
+        }
         const editor = editorRef.current;
         if (!editor) {
           return false;
@@ -282,29 +336,11 @@ export const EditableMarkdown = forwardRef<
         }
       },
     }),
-    [document.path, onStatusChange, recoveryDraft],
+    [document.path, onStatusChange, recoveryDraft, literal, external],
   );
 
   return (
-    <div
-      className="document-scroll"
-      onMouseDown={(event) => {
-        if (event.button !== 0 || event.ctrlKey || event.target !== event.currentTarget) {
-          return;
-        }
-        const contentEditable = event.currentTarget.querySelector<HTMLElement>(
-          '.notes-editor-content[contenteditable="true"]',
-        );
-        if (!contentEditable || event.clientY < contentEditable.getBoundingClientRect().bottom) {
-          return;
-        }
-
-        // Handle the blank space before the browser blurs the editor. Touch taps
-        // also produce mousedown, while touch scrolling leaves selection alone.
-        event.preventDefault();
-        editorRef.current?.focusEnd();
-      }}
-    >
+    <div className={literal ? 'textScroll' : 'document-scroll'}>
       {recoveryDraft ? (
         <div className="notes-editor-notice" data-kind="conflict" role="alert">
           <span>
@@ -326,7 +362,7 @@ export const EditableMarkdown = forwardRef<
             </button>
             <button
               onClick={() => {
-                clearRecoveryDraft(document.path);
+                clearRecoveryDraft(document.path, storage);
                 setRecoveryDraft(null);
               }}
               type="button"
@@ -336,56 +372,86 @@ export const EditableMarkdown = forwardRef<
           </div>
         </div>
       ) : null}
+      {formatError && (
+        <div className="notes-editor-notice" role="status">
+          Saved without formatting because Oxfmt couldn’t format this file.
+        </div>
+      )}
       {recoveryStorageError ? (
         <div className="notes-editor-notice" data-kind="error" role="alert">
-          Crash recovery storage is unavailable. Keep Notes open until the save succeeds.
+          Crash recovery storage is unavailable. Keep Idee open until the save succeeds.
         </div>
       ) : null}
+      {header}
       <PersistentMarkdownEditor
-        adapter={persistenceAdapter}
+        adapter={external ? textAdapter : persistenceAdapter}
         document={openedDocument}
         lifecycleFlush={false}
+        mode={mode}
         onDocumentChange={(persistentDocument) => {
           const storedDocument = toStoredDocument(persistentDocument);
           storedDocumentRef.current = storedDocument;
           let editorContent = editorRef.current?.getMarkdown();
           if (editorContent === undefined) {
             // A navigation flush may acknowledge after the editor detaches.
-            const draft = readRecoveryDraft();
+            const draft = readRecoveryDraft(storage);
             if (draft?.path === storedDocument.path) {
               editorContent = draft.content;
             }
           }
           // Keep recovered text until the user resolves it, even if another window saves.
-          if (!recoveryDraft && editorContent === fromStorageContent(storedDocument.content)) {
-            clearRecoveryDraft(storedDocument.path);
+          if (
+            !recoveryDraft &&
+            editorContent !== undefined &&
+            matchesStorage(editorContent, storedDocument.content, literal)
+          ) {
+            clearRecoveryDraft(storedDocument.path, storage);
           } else if (!recoveryDraft && editorContent !== undefined) {
             setRecoveryStorageError(
-              !writeRecoveryDraft({
-                baseHash: storedDocument.hash,
-                content: editorContent,
-                path: storedDocument.path,
-              }),
+              !writeRecoveryDraft(
+                {
+                  baseHash: storedDocument.hash,
+                  content: editorContent,
+                  path: storedDocument.path,
+                },
+                storage,
+              ),
             );
           }
           onStoredChange(storedDocument);
         }}
         onLocalChange={(content) => {
+          setFormatError(false);
           const storedDocument = storedDocumentRef.current;
           setRecoveryStorageError(
-            !writeRecoveryDraft({
-              baseHash: storedDocument.hash,
-              content,
-              path: document.path,
-            }),
+            !writeRecoveryDraft(
+              {
+                baseHash: storedDocument.hash,
+                content,
+                path: document.path,
+              },
+              storage,
+            ),
           );
           onLocalChange(document.path, content);
         }}
         onNavigate={onNavigate}
         onStatusChange={onStatusChange}
-        readOnly={recoveryDraft !== null}
+        readOnly={cloudReadOnly || recoveryDraft !== null}
         ref={editorRef}
         resolveLink={resolveLink}
+        saveCopy={
+          external || window.meetings?.fileName
+            ? undefined
+            : async (content) => {
+                const copy = await restoreDocument({
+                  content: content + '\n',
+                  path: document.path.replace(/\.(md|markdown)$/i, '-copy-' + Date.now() + '.md'),
+                });
+                onStoredChange(copy);
+              }
+        }
+        textFile={literal ? document.path : undefined}
       />
     </div>
   );

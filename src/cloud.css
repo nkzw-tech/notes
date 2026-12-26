@@ -1,0 +1,45 @@
+.ideeCloud {
+  display: flex;
+  align-items: center;
+  gap: var(--nkzw-space-12);
+  flex-wrap: wrap;
+  padding: var(--nkzw-space-12) var(--nkzw-space-16);
+  margin: 0;
+  max-width: min(640px, calc(100% - 32px));
+  background: color-mix(in srgb, var(--nkzw-accent) 7%, var(--nkzw-surface));
+  border: 1px solid color-mix(in srgb, var(--nkzw-accent) 18%, transparent);
+  border-radius: var(--nkzw-panel-radius);
+  font-size: 14px;
+  line-height: 1.5;
+}
+.ideeCloud > svg {
+  color: var(--nkzw-accent);
+  flex: none;
+}
+.ideeCloud > span {
+  flex: 1 1 180px;
+}
+
+.cloudDetails {
+  max-width: min(280px, 100vw - 64px);
+  overflow-wrap: anywhere;
+}
+.cloudWarning,
+.ideeCloud {
+  position: absolute;
+  bottom: calc(var(--nkzw-space-16) + env(safe-area-inset-bottom, 0px));
+  z-index: 4;
+}
+.cloudWarning {
+  right: var(--nkzw-space-16);
+}
+.ideeCloud {
+  left: 50%;
+  transform: translateX(-50%);
+  width: max-content;
+  overflow-wrap: anywhere;
+  box-shadow: 0 4px 20px #0001;
+}
+.main:has(> .deskFoot) :is(.cloudWarning, .ideeCloud) {
+  bottom: calc(60px + env(safe-area-inset-bottom, 0px));
+}

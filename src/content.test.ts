@@ -238,3 +238,20 @@ describe('meeting document metadata', () => {
     expect(after[0]?.group).toBe('People');
   });
 });
+
+test.each([
+  ['# Island route\n\nBody', 'Island route'],
+  ['\n  # Island route ##\n', 'Island route'],
+  ['Island route\n======\n', 'Island route'],
+  ['Packing list\n\n# Day one', 'packing'],
+  ['## Notes\n# Day one', 'packing'],
+  ['    # Example', 'packing'],
+  ['#\nNext line', 'packing'],
+])('only takes the opening H1 for the file title in %j', (content, expected) => {
+  expect(
+    createMeetingDocument(
+      { content, hash: 'draft', mtimeMs: 0, path: 'Trips/packing.md' },
+      noPeople,
+    ).title,
+  ).toBe(expected);
+});

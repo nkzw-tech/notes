@@ -1,4 +1,4 @@
-import { mkdtemp, mkdir, rm, writeFile } from 'node:fs/promises';
+import { mkdtemp, mkdir, rm, writeFile, symlink, readFile, readdir } from 'node:fs/promises';
 import { createRequire } from 'node:module';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -21,6 +21,7 @@ const {
   DocumentConflictError: new (document: StoredDocument) => Error & { document: StoredDocument };
   createWorkspaceDocument: (request: {
     kind: 'doc' | 'interview' | 'person' | 'report';
+    organized?: boolean;
     root: string;
     title: string;
   }) => Promise<StoredDocument>;
@@ -60,6 +61,11 @@ type StoredDocument = {
   path: string;
 };
 
+const {
+  manageFile,
+  readWorkspaceFiles,
+  deleteDocument: removeFile,
+} = require('./document-service.cjs') as typeof import('./document-service.cjs');
 const roots: string[] = [];
 
 const createWorkspace = async () => {
@@ -88,6 +94,230 @@ afterEach(async () => {
 });
 
 describe('Electron document service', () => {
+  test('moves a nested file to the workspace root and never replaces an existing file', async () => {
+    const root = await createWorkspace();
+    const path = 'docs/todo.md';
+    const request = {
+      baseHash: (await readDocument(root, path)).hash,
+      folder: '',
+      path,
+      type: 'move',
+    } as const;
+    await writeFile(join(root, 'todo.md'), 'Unrelated');
+    await expect(manageFile(root, request)).rejects.toThrow('already in use');
+    expect(await readFile(join(root, 'todo.md'), 'utf8')).toBe('Unrelated');
+    await rm(join(root, 'todo.md'));
+    await expect(manageFile(root, request)).resolves.toMatchObject({
+      document: { path: 'todo.md' },
+    });
+    expect(await readFile(join(root, 'todo.md'), 'utf8')).toBe('# ToDo\n');
+    await expect(readFile(join(root, path))).rejects.toMatchObject({ code: 'ENOENT' });
+  });
+
+  test('trashes a confirmed folder once and guards the root, linked paths and unreviewed contents', async () => {
+    const root = await createWorkspace();
+    const path = 'docs/todo.md';
+    const { hash } = await readDocument(root, path);
+    const trashCalls: Array<string> = [];
+    const trash = async (file: string) => {
+      trashCalls.push(file);
+    };
+    const plan = {
+      documents: [{ hash, path }],
+      folder: 'docs',
+      folders: ['docs'],
+      type: 'deleteFolder' as const,
+    };
+    for (const folder of ['', '..', 'docs/..', '.private', '/']) {
+      await expect(
+        manageFile(root, { ...plan, documents: [], folder, folders: [folder] }, trash),
+      ).rejects.toThrow();
+    }
+    await symlink(await createWorkspace(), join(root, 'Alias'), 'junction');
+    await expect(
+      manageFile(root, { ...plan, documents: [], folder: 'Alias', folders: ['Alias'] }, trash),
+    ).rejects.toThrow();
+    for (const name of ['Other.md', 'photo.jpg', '.private', '_template.md']) {
+      await writeFile(join(root, 'docs', name), 'Keep me');
+      await expect(manageFile(root, plan, trash)).rejects.toThrow();
+      await rm(join(root, 'docs', name));
+    }
+    await writeFile(join(root, path), 'Changed since confirmation');
+    await expect(manageFile(root, plan, trash)).rejects.toThrow('folder changed');
+    await writeFile(join(root, path), '# ToDo\n');
+    await mkdir(join(root, 'docs/Empty'));
+    await expect(manageFile(root, plan, trash)).rejects.toThrow('folder changed');
+    plan.folders.push('docs/Empty');
+    await writeFile(join(root, 'other.md'), '[Link](docs/todo.md)');
+    await expect(manageFile(root, plan, trash)).rejects.toThrow('references');
+    await rm(join(root, 'other.md'));
+    expect(trashCalls).toEqual([]);
+    await manageFile(root, plan, trash);
+    expect(trashCalls).toEqual([join(root, 'docs')]);
+    await manageFile(root, plan);
+    expect(await readdir(root)).not.toContain('docs');
+  });
+
+  test('creates empty notes exclusively and keeps empty subfolders in the snapshot', async () => {
+    const root = await createWorkspace();
+    await manageFile(root, { folder: 'docs', name: 'Winter', type: 'folder' });
+    await manageFile(root, { folder: 'docs/Winter', name: 'Plans', type: 'folder' });
+    const folder = 'docs/Winter/Plans';
+    await writeFile(join(root, folder, 'untitled.md'), 'Keep me');
+    const created = await Promise.all([
+      manageFile(root, { folder, type: 'create' }),
+      manageFile(root, { folder, type: 'create' }),
+    ]);
+    expect(created.map((result) => 'document' in result && result.document.path).sort()).toEqual([
+      folder + '/untitled (1).md',
+      folder + '/untitled (2).md',
+    ]);
+    expect(await readFile(join(root, folder, 'untitled.md'), 'utf8')).toBe('Keep me');
+    await manageFile(root, { folder: 'docs', name: 'Empty', type: 'folder' });
+    const snapshot = await readWorkspaceFiles(root);
+    expect(snapshot.folders).toContain('docs/Empty');
+    expect(
+      snapshot.documents.find((doc) => doc.path === folder + '/untitled (1).md')?.content,
+    ).toBe('');
+  });
+
+  test('renames the full filename and moves the same stored note without clobbering a target', async () => {
+    const root = await createWorkspace();
+    const path = 'docs/todo.md';
+    const { hash: baseHash } = await readDocument(root, path);
+    const name = 'Day 1.markdown';
+    await manageFile(root, { baseHash, name, path, type: 'rename' });
+    await expect(readFile(join(root, path))).rejects.toMatchObject({ code: 'ENOENT' });
+    await writeFile(join(root, name), 'Unrelated');
+    const move = { baseHash, folder: '', path: 'docs/' + name, type: 'move' } as const;
+    await expect(manageFile(root, move)).rejects.toThrow('already in use');
+    expect(await readFile(join(root, name), 'utf8')).toBe('Unrelated');
+    await expect(manageFile(root, { ...move, folder: 'meetings' })).resolves.toMatchObject({
+      document: { content: '# ToDo\n', hash: baseHash, path: 'meetings/' + name },
+    });
+    await expect(readFile(join(root, move.path))).rejects.toMatchObject({ code: 'ENOENT' });
+  });
+
+  test('rejects unsafe leaf names, linked folders, non-Markdown files and stale file operations', async () => {
+    const root = await createWorkspace();
+    const path = 'docs/todo.md';
+    const { hash: baseHash } = await readDocument(root, path);
+    for (const name of [
+      '../other.md',
+      'sub/other.md',
+      'sub\\other.md',
+      '/tmp/test.md',
+      'a:b.md',
+      '.hidden.md',
+      '_template.md',
+      'note.txt',
+      'bad\0name.md',
+      '  ',
+    ]) {
+      await expect(manageFile(root, { baseHash, name, path, type: 'rename' })).rejects.toThrow();
+    }
+    const outside = await createWorkspace();
+    await symlink(outside, join(root, 'Alias'), 'junction');
+    for (const folder of ['..', 'docs/..', 'Alias', '.hidden', '/tmp', 'docs\\..']) {
+      await expect(manageFile(root, { folder, type: 'create' })).rejects.toThrow();
+      await expect(manageFile(root, { folder, name: 'Maps', type: 'folder' })).rejects.toThrow();
+      await expect(manageFile(root, { baseHash, folder, path, type: 'move' })).rejects.toThrow();
+    }
+    for (const name of ['../Maps', 'Trips/Maps', '..', '.private', 'node_modules']) {
+      await expect(manageFile(root, { folder: 'docs', name, type: 'folder' })).rejects.toThrow();
+    }
+    await writeFile(join(root, path), 'Changed externally');
+    await expect(
+      manageFile(root, { baseHash, name: 'later.md', path, type: 'rename' }),
+    ).rejects.toThrow('changed on disk');
+    await expect(removeFile({ baseHash, path, root })).rejects.toThrow('changed on disk');
+    expect(await readFile(join(root, path), 'utf8')).toBe('Changed externally');
+  });
+
+  test('discovers existing Markdown recursively and leaves the folder intact', async () => {
+    const root = await mkdtemp(join(tmpdir(), 'fictional-folder-'));
+    roots.push(root);
+    await mkdir(join(root, 'Trips', 'Maps'), { recursive: true });
+    await mkdir(join(root, '.hidden'));
+    await writeFile(join(root, 'Plan.md'), '# Example');
+    await writeFile(join(root, 'Trips', 'Maps', 'Index.MARKDOWN'), '# Map');
+    await writeFile(join(root, '.hidden', 'Skip.md'), '# Skip');
+    await symlink(await createWorkspace(), join(root, 'Linked'), 'junction');
+    const before = await readdir(root);
+    expect((await listDocuments(root)).map(({ path }) => path)).toEqual([
+      'Plan.md',
+      'Trips/Maps/Index.MARKDOWN',
+    ]);
+    await expect(readDocument(root, 'Linked/docs/todo.md')).rejects.toThrow('Linked');
+    expect(await readdir(root)).toEqual(before);
+    await expect(
+      createWorkspaceDocument({ kind: 'doc', root, title: 'New note', organized: false }),
+    ).resolves.toMatchObject({ path: 'new-note.md' });
+    expect(await readdir(root)).toEqual([...before, 'new-note.md'].sort());
+    await expect(
+      createWorkspaceDocument({ kind: 'interview', root, title: 'Example', organized: false }),
+    ).resolves.toMatchObject({ path: 'interviews/01-example.md' });
+    expect(await readdir(join(root, 'interviews'))).toEqual(['01-example.md']);
+    expect(await readdir(root)).not.toContain('config');
+  });
+
+  test('a standalone file session cannot read or overwrite its neighbors', async () => {
+    const { createWorkspaceSession } =
+      require('./workspace-session.cjs') as typeof import('./workspace-session.cjs');
+    const root = await createWorkspace();
+    await writeFile(join(root, 'Plan.md'), '# Example');
+    const session = createWorkspaceSession(root, () => [], 'Plan.md');
+    try {
+      const snapshot = await session.loadWorkspaceSnapshot();
+      expect(snapshot.documents.map((doc) => doc.path)).toEqual(['Plan.md']);
+      const sibling = await readDocument(root, 'docs/todo.md');
+      const request = { baseHash: sibling.hash, content: 'changed', path: sibling.path };
+      await expect(session.saveDocument(request, null)).resolves.toMatchObject({ status: 'error' });
+      expect(session.saveDocumentSync(request, null)).toMatchObject({ status: 'error' });
+      expect(() => session.requireWorkspaceRoot()).toThrow();
+      expect(await readDocument(root, sibling.path)).toEqual(sibling);
+      await expect(
+        session.saveDocument(
+          { ...request, path: 'Plan.md', baseHash: snapshot.documents[0]!.hash },
+          null,
+        ),
+      ).resolves.toMatchObject({ status: 'saved' });
+      expect(await readFile(join(root, 'Plan.md'), 'utf8')).toBe('changed');
+    } finally {
+      session.stopWorkspaceWatchers();
+    }
+  });
+
+  test('organizing moves only reviewed paths and refuses name collisions or linked targets', async () => {
+    const { inspectFolder, organizeFolder } =
+      require('./folder-plan.cjs') as typeof import('./folder-plan.cjs');
+    const root = await mkdtemp(join(tmpdir(), 'fictional-folder-'));
+    roots.push(root);
+    await writeFile(join(root, 'Plan.md'), '# Example');
+    await mkdir(join(root, 'Trips'));
+    await writeFile(join(root, 'Trips', 'Plan.md'), '# Vacation');
+    const { paths } = await inspectFolder(root);
+    const directories = ['docs', 'meetings', 'people'];
+    const moves = paths.map((path) => ({ directory: 'meetings', path }));
+    await expect(organizeFolder(root, paths, { directories, moves })).rejects.toThrow(
+      'already exists',
+    );
+    expect(await readdir(root)).toEqual(['Plan.md', 'Trips']);
+    await symlink(await createWorkspace(), join(root, 'reports'), 'junction');
+    await expect(
+      organizeFolder(root, paths, { directories: ['docs', 'reports'], moves: [] }),
+    ).rejects.toThrow();
+    expect(await readdir(root)).not.toContain('docs');
+    await organizeFolder(root, paths, { directories, moves: moves.slice(0, 1) });
+    expect(await readdir(root)).toEqual(['Trips', 'docs', 'meetings', 'people', 'reports']);
+    expect(await readFile(join(root, 'meetings', 'Plan.md'), 'utf8')).toBe('# Example');
+    expect(await readFile(join(root, 'Trips', 'Plan.md'), 'utf8')).toBe('# Vacation');
+    await expect(
+      organizeFolder(root, paths, { directories, moves: moves.slice(1) }),
+    ).rejects.toThrow('already exists');
+    expect(await readFile(join(root, 'Trips', 'Plan.md'), 'utf8')).toBe('# Vacation');
+  });
+
   test('a synchronous close flush cannot overtake another window autosave', async () => {
     const root = await createWorkspace();
     const original = readDocumentSync(root, 'docs/todo.md');
@@ -219,4 +449,31 @@ describe('Electron document service', () => {
       'Invalid document path',
     );
   });
+});
+
+test('resolves formatting from the nearest project without executing its config', async () => {
+  const root = await createWorkspace();
+  const path = 'docs/todo.md';
+  const content = 'Alpha line\nBeta line\n\n```js\nconst text="example"\n```';
+  const run = () => formatDocumentContent({ root, path, content });
+  expect(await run()).toContain("const text = 'example';");
+  await writeFile(
+    join(root, 'vite.config.ts'),
+    `throw Error("This must never execute");
+ export default defineConfig({fmt:{singleQuote:false,proseWrap:'never'},plugins:[somePlugin()]});`,
+  );
+  expect(await run()).toContain('Alpha line Beta line');
+  expect(await run()).toContain('const text = "example";');
+  await writeFile(
+    join(root, 'docs', '.oxfmtrc.jsonc'),
+    `{// local formatting
+ "singleQuote":true, "overrides":[{"files":["*.md"],"options":{"semi":false}}],}`,
+  );
+  expect(await run()).toContain("const text = 'example'\n");
+  expect(await run()).toContain('Alpha line\nBeta line');
+  await writeFile(
+    join(root, 'docs', '.oxfmtrc.json'),
+    JSON.stringify({ ignorePatterns: ['*.md'] }),
+  );
+  expect(await run()).toBe(content);
 });

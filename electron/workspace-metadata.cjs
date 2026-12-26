@@ -50,6 +50,8 @@ const readWorkspaceMetadataOrDefault = async (root) => {
       peoplePaths: (await readWorkspaceMetadata(root)).peoplePaths,
     };
   } catch (error) {
+    if (error && typeof error === 'object' && 'code' in error && error.code === 'ENOENT')
+      return { metadataError: null, peoplePaths: [] };
     return {
       metadataError: `Failed to load ${WORKSPACE_METADATA_PATH}: ${error instanceof Error ? error.message : String(error)}`,
       peoplePaths: [],

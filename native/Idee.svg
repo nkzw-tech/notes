@@ -1,0 +1,64 @@
+<svg xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink" viewBox="0 0 1024 1024">
+  <defs>
+    <path id="tile" d="M394 100h236c106 0 159 0 217 46a175 175 0 0 1 31 31c46 58 46 111 46 217v236c0 106 0 159-46 217a175 175 0 0 1-31 31c-58 46-111 46-217 46H394c-106 0-159 0-217-46a175 175 0 0 1-31-31c-46-58-46-111-46-217V394c0-106 0-159 46-217a175 175 0 0 1 31-31c58-46 111-46 217-46Z"/>
+    <rect id="cover" x="324" y="240" width="448" height="544" rx="90"/>
+    <path id="ribbon" d="M540 240h124v242l-62-46-62 46Z"/>
+    <linearGradient id="porcelain" x2="0" y2="1">
+      <stop stop-color="#fff"/>
+      <stop offset=".42" stop-color="#f7faff"/>
+      <stop offset="1" stop-color="#dce6f7"/>
+    </linearGradient>
+    <linearGradient id="behind" x1=".16" x2=".55" y2="1">
+      <stop stop-color="#9edfff"/>
+      <stop offset=".55" stop-color="#69acfa"/>
+      <stop offset="1" stop-color="#65a1ff"/>
+    </linearGradient>
+    <linearGradient id="blue" x1=".28" x2=".7" y2="1">
+      <stop stop-color="#349aff"/>
+      <stop offset=".5" stop-color="#1372f6"/>
+      <stop offset="1" stop-color="#154adc"/>
+    </linearGradient>
+    <linearGradient id="edge" x2="0" y2="1">
+      <stop stop-color="#fff" stop-opacity=".66"/>
+      <stop offset=".33" stop-color="#edfaff" stop-opacity=".15"/>
+      <stop offset="1" stop-color="#073582" stop-opacity=".23"/>
+    </linearGradient>
+    <linearGradient id="binding">
+      <stop stop-color="#fff" stop-opacity=".24"/>
+      <stop offset=".16" stop-color="#fff" stop-opacity=".04"/>
+      <stop offset=".65" stop-color="#002589" stop-opacity=".18"/>
+      <stop offset=".8" stop-color="#00278f" stop-opacity=".32"/>
+      <stop offset=".93" stop-color="#fff" stop-opacity=".58"/>
+      <stop offset="1" stop-color="#fff" stop-opacity="0"/>
+    </linearGradient>
+    <linearGradient id="silk" x2="0" y2="1">
+      <stop stop-color="#d4ebff"/>
+      <stop offset=".055" stop-color="#fff"/>
+      <stop offset=".84" stop-color="#fafcff"/>
+      <stop offset="1" stop-color="#dcecff"/>
+    </linearGradient>
+    <filter id="soft" x="-50%" y="-50%" width="200%" height="200%">
+      <feGaussianBlur stdDeviation="22"/>
+    </filter>
+    <filter id="fine" x="-50%" y="-50%" width="200%" height="200%">
+      <feGaussianBlur stdDeviation="6"/>
+    </filter>
+    <clipPath id="front"><use xlink:href="#cover"/></clipPath>
+  </defs>
+  <use xlink:href="#tile" y="14" filter="url(#soft)" opacity=".22" fill="#101a36"/>
+  <use xlink:href="#tile" y="4" filter="url(#fine)" opacity=".15" fill="#15243f"/>
+  <use xlink:href="#tile" fill="url(#porcelain)" stroke="url(#edge)" stroke-width="4"/>
+  <g transform="rotate(-10 512 512)">
+    <rect x="264" y="282" width="456" height="508" rx="96" filter="url(#fine)" fill="#07459c" opacity=".26"/>
+    <rect x="264" y="272" width="456" height="508" rx="96" fill="url(#behind)" stroke="url(#edge)" stroke-width="5"/>
+  </g>
+  <use xlink:href="#cover" y="23" filter="url(#soft)" fill="#0b3584" opacity=".32"/>
+  <use xlink:href="#cover" y="7" filter="url(#fine)" fill="#002474" opacity=".3"/>
+  <use xlink:href="#cover" fill="url(#blue)"/>
+  <g clip-path="url(#front)">
+    <rect x="324" y="240" width="102" height="544" fill="url(#binding)"/>
+    <use xlink:href="#cover" stroke="url(#edge)" stroke-width="10" fill="none"/>
+    <use xlink:href="#ribbon" y="9" filter="url(#fine)" fill="#042375" opacity=".36"/>
+    <use xlink:href="#ribbon" fill="url(#silk)"/>
+  </g>
+</svg>

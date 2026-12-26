@@ -10,6 +10,7 @@ catalog:
 nodeLinker: hoisted
 minimumReleaseAgeExclude:
   - '@nkzw/*'
+  - react-fate@3.6.1
 onlyBuiltDependencies:
   - '@parcel/watcher'
   - electron

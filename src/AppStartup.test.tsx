@@ -18,6 +18,7 @@ vi.mock('./EditableMarkdown.tsx', () => ({
     ref: React.Ref<EditableMarkdownHandle>;
   }) {
     useImperativeHandle(ref, () => ({
+      append: async () => true,
       applyExternalChange,
       flush: async () => true,
       formatAndSave: async () => true,
@@ -38,6 +39,7 @@ vi.mock('./documentApi.ts', async (importOriginal) => ({
 import App from './App.tsx';
 import { loadWorkspace, subscribeToDocumentChanges } from './documentApi.ts';
 import { writeRecoveryDraft } from './draftRecovery.ts';
+import { labelFor, readPreferences } from './Workspace.tsx';
 
 (globalThis as typeof globalThis & { IS_REACT_ACT_ENVIRONMENT: boolean }).IS_REACT_ACT_ENVIRONMENT =
   true;
@@ -82,13 +84,88 @@ test('commits the initial note immediately without another workspace request', a
   expect(loadWorkspace).not.toHaveBeenCalled();
 });
 
+test('editor shortcuts and View menu share a window-local text size without resizing the app', async () => {
+  let adjust!: (step: -1 | 0 | 1) => void;
+  const updateWindowState = vi.fn();
+  vi.stubGlobal('meetings', {
+    initialWindowLayout: {
+      sectionExpanded: {},
+      sidebarCollapsed: false,
+      sidebarWidth: 310,
+      textSizeOffset: 1,
+    },
+    onChooseWorkspaceRequested: vi.fn(),
+    onCloseBlocked: vi.fn(),
+    onEditorTextSize: (listener: typeof adjust) => {
+      adjust = listener;
+      return () => {};
+    },
+    updateWindowState,
+  });
+  try {
+    await render({ initialWorkspace: workspace });
+    const editor = document.querySelector<HTMLElement>('.documentPanes')!;
+    const offset = () => editor.style.getPropertyValue('--text-size-offset');
+    expect(offset()).toBe('1px');
+    for (const [key, expected] of [
+      ['=', '2px'],
+      ['+', '3px'],
+      ['-', '2px'],
+      ['0', '0px'],
+    ]) {
+      const event = new KeyboardEvent('keydown', { cancelable: true, ctrlKey: true, key });
+      await act(async () => {
+        window.dispatchEvent(event);
+      });
+      expect(event.defaultPrevented).toBe(true);
+      expect(offset()).toBe(expected);
+    }
+    await act(async () => adjust(-1));
+    expect(offset()).toBe('-1px');
+    expect(updateWindowState).toHaveBeenLastCalledWith(
+      expect.objectContaining({
+        layout: expect.objectContaining({ textSizeOffset: -1 }),
+      }),
+    );
+    expect(document.querySelector('.toolbar')?.closest('.documentPanes')).toBeNull();
+    expect(document.querySelector('.sidebar')?.closest('.documentPanes')).toBeNull();
+  } finally {
+    vi.unstubAllGlobals();
+  }
+});
+
+test('opens the root readme first in a project without enabling workspace tools', async () => {
+  window.history.replaceState(null, '', '/');
+  vi.stubGlobal('meetings', {
+    onChooseWorkspaceRequested: vi.fn(),
+    onCloseBlocked: vi.fn(),
+    project: true,
+    workspaces: [],
+  });
+  try {
+    await render({
+      initialWorkspace: {
+        ...workspace,
+        documents: [
+          ...workspace.documents,
+          { content: '# Project overview\n', hash: 'overview', mtimeMs: 1, path: 'README.md' },
+        ],
+      },
+    });
+    expect(document.querySelector('[data-editor-path]')?.textContent).toBe('# Project overview\n');
+    expect(readPreferences('/fictional/workspace')).toMatchObject({ organized: false, tools: [] });
+  } finally {
+    vi.unstubAllGlobals();
+  }
+});
+
 test('a new window focuses the document picker without mounting a default note', async () => {
   window.history.replaceState(null, '', '#new');
   await render({ initialWorkspace: workspace });
   expect(document.querySelector('[data-editor-path]')).toBeNull();
   expect(document.querySelector('[aria-current="page"]')).toBeNull();
   const palette = document.querySelector('[role="dialog"]')!;
-  expect(document.activeElement).toBe(palette.querySelector('input'));
+  await vi.waitFor(() => expect(document.activeElement).toBe(palette.querySelector('input')));
   expect(palette.textContent).toContain('Fictional Example');
   expect(palette.textContent).not.toMatch(/Create document|Delete document|Complete Interview/);
   expect(window.location.hash).toBe('#new');
@@ -125,7 +202,9 @@ test('dismissing a new window picker leaves it blank and allows reopening or cre
       .find((button) => button.textContent === 'Open document…')!
       .click();
   });
-  expect(document.activeElement).toBe(document.querySelector('[role="dialog"] input'));
+  await vi.waitFor(() =>
+    expect(document.activeElement).toBe(document.querySelector('[role="dialog"] input')),
+  );
   await act(async () => {
     window.dispatchEvent(new KeyboardEvent('keydown', { bubbles: true, key: 'k', metaKey: true }));
   });
@@ -189,9 +268,9 @@ test('shows orphaned recovery controls immediately', async () => {
 test.each([
   [
     { initialWorkspace: { ...workspace, documents: [], workspacePath: null } },
-    'Choose your notes workspace',
+    'How would you like to use Idee?',
   ],
-  [{ initialWorkspace: { ...workspace, documents: [] } }, 'Create your first document'],
+  [{ initialWorkspace: { ...workspace, documents: [] } }, 'New note'],
   [{ initialLoadError: 'Fictional disk failure' }, 'Could not load notes'],
 ] satisfies Array<[Parameters<typeof App>[0], string]>)(
   'renders startup state without a loading intermediate: %s',
@@ -201,3 +280,173 @@ test.each([
     expect(loadWorkspace).not.toHaveBeenCalled();
   },
 );
+
+test('accent is scoped to a workspace across reloads and windows, regardless of folder name', async () => {
+  const first = { ...workspace, workspacePath: '/fictional/Work' };
+  const key = 'notes.settings:' + first.workspacePath;
+  const { dataset } = document.documentElement;
+  await render({ initialWorkspace: first });
+  expect(dataset.nkzwAccent).toBe('blue');
+  await act(async () =>
+    document.querySelector<HTMLButtonElement>('[aria-label="Settings"]')!.click(),
+  );
+  await act(async () =>
+    [...document.querySelectorAll('button')]
+      .find((button) => button.textContent === 'Workspaces')!
+      .click(),
+  );
+  expect(document.body.textContent).not.toContain('Use for work');
+  await act(async () =>
+    document.querySelector<HTMLInputElement>('input[name="accent"][value="teal"]')!.click(),
+  );
+  expect(dataset.nkzwAccent).toBe('teal');
+  expect(JSON.parse(localStorage.getItem(key)!)).toMatchObject({ accent: 'teal' });
+  expect(localStorage.getItem('notes.accent')).toBeNull();
+  await act(async () => root.render(null));
+  await render({ initialWorkspace: workspace });
+  expect(dataset.nkzwAccent).toBe('blue');
+  await act(async () => root.render(null));
+  await render({ initialWorkspace: first });
+  expect(dataset.nkzwAccent).toBe('teal');
+  localStorage.setItem(key, JSON.stringify({ accent: 'orange' }));
+  await act(async () => {
+    window.dispatchEvent(
+      new StorageEvent('storage', { key: 'notes.settings:' + workspace.workspacePath }),
+    );
+  });
+  expect(dataset.nkzwAccent).toBe('teal');
+  await act(async () => {
+    window.dispatchEvent(new StorageEvent('storage', { key }));
+  });
+  expect(dataset.nkzwAccent).toBe('orange');
+});
+
+test('uses the system folder name for new and saved defaults while keeping custom names', () => {
+  const root = '/fictional/Container/Documents';
+  const key = 'notes.settings:' + root;
+  vi.stubGlobal('meetings', { workspaceNames: { [root]: 'Field journal' } });
+  try {
+    expect(labelFor(root)).toBe('Field journal');
+    localStorage.setItem(key, JSON.stringify({ name: 'Documents' }));
+    expect(readPreferences(root).name).toBe('Field journal');
+    localStorage.setItem(key, JSON.stringify({ name: 'Trips' }));
+    expect(labelFor(root)).toBe('Trips');
+    localStorage.setItem(key, JSON.stringify({ customName: true, name: 'Documents' }));
+    expect(labelFor(root)).toBe('Documents');
+  } finally {
+    vi.unstubAllGlobals();
+  }
+});
+
+test('keeps existing colors and discards retired workspace preferences', () => {
+  const path = '/fictional/Library';
+  localStorage.setItem('notes.accent', 'green');
+  localStorage.setItem(
+    'notes.settings:' + path,
+    JSON.stringify({
+      dates: { 'one.md': '2026-05-10T17:30' },
+      name: 'Field notes',
+      reminders: { 'one.md': 123, 'two.md': 0 },
+      room: 'https://room.example',
+      titles: false,
+      work: true,
+    }),
+  );
+  const prefs = readPreferences(path);
+  expect(prefs).toMatchObject({
+    accent: 'green',
+    name: 'Field notes',
+  });
+  expect(prefs).not.toHaveProperty('room');
+  expect(prefs).not.toHaveProperty('reminders');
+  expect(prefs).not.toHaveProperty('dates');
+  expect(prefs).not.toHaveProperty('work');
+  expect(prefs).not.toHaveProperty('titles');
+  expect(readPreferences('/fictional/New').accent).toBe('blue');
+});
+
+test('reMarkable and PDF tools are opt-in and follow the app profile across windows', async () => {
+  const props = { initialWorkspace: workspace };
+  await render(props);
+  expect(document.querySelector('[aria-label="reMarkable"]')).toBeNull();
+  await act(async () =>
+    document.querySelector<HTMLButtonElement>('[aria-label="Settings"]')!.click(),
+  );
+  const control = [...document.querySelectorAll<HTMLInputElement>('[role="switch"]')].find(
+    (input) => input.closest('label')?.textContent === 'reMarkable and PDF tools',
+  )!;
+  expect(control.checked).toBe(false);
+  await act(async () => control.click());
+  expect(document.querySelector('[aria-label="reMarkable"]')).not.toBeNull();
+  await act(async () => root.render(null));
+  await render({ initialWorkspace: { ...workspace, workspacePath: '/fictional/other' } });
+  expect(document.querySelector('[aria-label="reMarkable"]')).not.toBeNull();
+  await act(async () => {
+    localStorage.removeItem('notes.paperTools');
+    window.dispatchEvent(new StorageEvent('storage', { key: 'notes.paperTools' }));
+  });
+  expect(document.querySelector('[aria-label="reMarkable"]')).toBeNull();
+});
+
+test('setup lets people choose tools independently or start with all of them', async () => {
+  await render({ initialWorkspace: { ...workspace, documents: [], workspacePath: null } });
+  const setup = document.querySelector('.introbox')!;
+  const click = async (text: string) => {
+    const button = [...setup.querySelectorAll('button')].find((item) =>
+      item.textContent?.includes(text),
+    );
+    await act(async () => button!.click());
+  };
+  const selected = () =>
+    [...setup.querySelectorAll('.setup[aria-pressed="true"] .kit strong')].map(
+      (item) => item.textContent,
+    );
+  expect(setup.querySelector('[role="switch"]')).toBeNull();
+  expect(selected()).toEqual(['Notes']);
+  await click('Continue with just notes');
+  await click('Back');
+  await click('Interviews');
+  await click('Direct reports');
+  await click('Interviews');
+  expect(selected()).toEqual(['Notes', 'Direct reports']);
+  await click('Continue with notes and direct reports');
+  await click('Back');
+  expect(selected()).toEqual(['Notes', 'Direct reports']);
+  await click('Continue with all');
+  await click('Back');
+  expect(selected()).toEqual(['Notes', 'Meetings', 'Interviews', 'Direct reports']);
+});
+
+test('a cloud placeholder cannot be edited as an empty note and opens once downloaded', async () => {
+  const cloud = vi.fn(async () => ({ cloud: true, missing: true }));
+  vi.stubGlobal('meetings', {
+    cloud,
+    onChooseWorkspaceRequested: vi.fn(),
+    onCloseBlocked: vi.fn(),
+  });
+  try {
+    const note = workspace.documents[0]!;
+    await render({
+      initialWorkspace: { ...workspace, documents: [{ ...note, content: '', hash: 'cloud-only' }] },
+    });
+    expect(document.querySelector('[data-editor-path]')).toBeNull();
+    const download = [...document.querySelectorAll('button')].find(
+      (b) => b.textContent === 'Download',
+    )!;
+    await act(async () => download.click());
+    expect(cloud).toHaveBeenCalledWith(note.path, 'download');
+    const notify = vi.mocked(subscribeToDocumentChanges).mock.calls.at(-1)![0];
+    await act(async () => notify({ deleted: false, document: note, path: note.path }));
+    expect(document.querySelector('[data-editor-path]')?.textContent).toBe(note.content);
+    await act(async () =>
+      notify({
+        deleted: false,
+        document: { ...note, content: '', hash: 'cloud-only' },
+        path: note.path,
+      }),
+    );
+    expect(applyExternalChange).not.toHaveBeenCalled();
+  } finally {
+    vi.unstubAllGlobals();
+  }
+});

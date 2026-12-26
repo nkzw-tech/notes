@@ -1,4 +1,4 @@
-# Working with this Notes workspace
+# Working with this Idee workspace
 
 Markdown files are the source of truth. Preserve the user's writing and existing document structure unless they ask for a change.
 
@@ -15,7 +15,7 @@ Markdown files are the source of truth. Preserve the user's writing and existing
 
 - Keep each prose paragraph and ordinary list item on one source line. Let the editor handle visual wrapping.
 - Preserve structural newlines for headings, lists, tables, code blocks, and separate metadata fields.
-- Use relative Markdown links between workspace documents. Links to another workspace document open inside Notes.
+- Use relative Markdown links between workspace documents. Links to another workspace document open inside Idee.
 - Preserve recognized metadata labels such as `**Cue:**`, `**Retrieval cue:**`, `**Title:**`, `**Level:**`, `**Person number:**`, and `**Archived:**`.
 
 ## Creating documents

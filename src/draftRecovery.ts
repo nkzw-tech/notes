@@ -22,6 +22,13 @@ const getRecoveryStorage = () => {
   }
 };
 
+// A text file can be edited beside a note. Neither draft can displace the other.
+export const textDraftStorage: RecoveryStorage = {
+  getItem: (key) => localStorage.getItem(key + '.text'),
+  removeItem: (key) => localStorage.removeItem(key + '.text'),
+  setItem: (key, value) => localStorage.setItem(key + '.text', value),
+};
+
 const isRecoveryDraft = (value: unknown): value is RecoveryDraft =>
   typeof value === 'object' &&
   value !== null &&
@@ -97,5 +104,12 @@ export const clearRecoveryDraft = (
   }
 };
 
-export const fromStorageContent = (content: string) =>
-  content.endsWith('\n') ? content.slice(0, -1) : content;
+export const fromStorageContent = (content: string, literal = false) =>
+  !literal && content.endsWith('\n') ? content.slice(0, -1) : content;
+
+export const withFinalNewline = (content: string) =>
+  content.endsWith('\n') ? content : content + '\n';
+
+// The final newline belongs on disk even while the cursor is still on the last line.
+export const matchesStorage = (draft: string, stored: string, literal = false) =>
+  draft === fromStorageContent(stored, literal) || withFinalNewline(draft) === stored;

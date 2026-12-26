@@ -2,210 +2,136 @@ name: build-app
 
 on:
   push:
-    tags:
-      - 'v*'
+    tags: ['idee-v*']
   workflow_dispatch:
     inputs:
       release_tag:
-        description: Existing release tag to attach builds to
+        description: Existing Idee release tag
         required: true
         type: string
       platform:
-        description: Platform to rebuild
+        description: Retry a draft release or rebuild specific assets
         required: true
-        default: windows
+        default: release
         type: choice
-        options:
-          - windows
-          - linux
-          - all
+        options: [release, linux, windows, all]
 
 permissions:
-  contents: write
+  contents: read
 
 concurrency:
-  group: ${{ github.workflow }}-${{ inputs.release_tag || github.ref_name }}
+  group: release-${{ inputs.release_tag || github.ref_name }}
   cancel-in-progress: false
 
 env:
-  FORCE_JAVASCRIPT_ACTIONS_TO_NODE24: true
   TAG_NAME: ${{ inputs.release_tag || github.ref_name }}
 
 jobs:
-  create-release:
-    runs-on: ubuntu-22.04
+  prepare:
+    runs-on: ubuntu-latest
     timeout-minutes: 10
-
+    permissions:
+      contents: write
     steps:
-      - uses: actions/checkout@v4
-
-      - name: Validate Release Version
-        run: |
-          [[ "${TAG_NAME}" =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]]
-          test "${TAG_NAME}" = "v$(node -p "require('./package.json').version")"
-
-      - name: Create Release
-        if: github.event_name == 'push'
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: refs/tags/${{ env.TAG_NAME }}
+          persist-credentials: false
+      - name: Verify tag and prepare the release
         env:
           GH_TOKEN: ${{ github.token }}
+          FULL_RELEASE: ${{ github.event_name == 'push' || inputs.platform == 'release' }}
         run: |
-          gh release view "${TAG_NAME}" >/dev/null 2>&1 \
-            || gh release create "${TAG_NAME}" --draft --generate-notes --title "${TAG_NAME}" --verify-tag
+          [[ "$TAG_NAME" =~ ^idee-v[0-9]+\.[0-9]+\.[0-9]+(-beta\.[0-9]+)?$ ]]
+          version=$(node -p "require('./package.json').version")
+          test "$TAG_NAME" = "idee-v$version"
+          if [[ "$FULL_RELEASE" == true ]]; then
+            if ! gh release view "$TAG_NAME" >/dev/null 2>&1; then
+              flags=()
+              if [[ "$version" == *-beta.* ]]; then flags+=(--prerelease); fi
+              gh release create "$TAG_NAME" --draft --verify-tag --title "Idee $version" "${flags[@]}" \
+                --notes-file docs/release.md
+            fi
+            test "$(gh release view "$TAG_NAME" --json isDraft --jq .isDraft)" = true
+          else
+            gh release view "$TAG_NAME"
+          fi
 
-      - name: Verify Existing Release
-        if: github.event_name == 'workflow_dispatch'
-        env:
-          GH_TOKEN: ${{ github.token }}
-        run: gh release view "${TAG_NAME}"
-
-  build-linux:
-    needs: create-release
-    if: github.event_name == 'push' || inputs.platform == 'linux' || inputs.platform == 'all'
-    runs-on: ubuntu-22.04
-    timeout-minutes: 60
-
+  desktop:
+    needs: prepare
+    permissions:
+      contents: write
+    strategy:
+      fail-fast: false
+      matrix:
+        platform: ${{ fromJSON(inputs.platform == 'linux' && '["linux"]' || inputs.platform == 'windows' && '["windows"]' || '["linux","windows"]') }}
+    runs-on: ${{ matrix.platform == 'linux' && 'ubuntu-24.04' || 'windows-2022' }}
+    timeout-minutes: 40
+    defaults:
+      run:
+        shell: bash
     steps:
-      - uses: actions/checkout@v4
-
-      - name: Use Node.js 24.15.0
-        uses: actions/setup-node@v4
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
-          node-version: 24.15.0
-
-      - name: Install Dependencies
+          ref: refs/tags/${{ env.TAG_NAME }}
+          persist-credentials: false
+      - uses: voidzero-dev/setup-vp@18364cd6654b7cbd8e66ce9e864c858e19681f28 # v1.23.1
+        with:
+          node-version: 24.24.0
+          run-install: true
+      - name: Check source and run tests
+        if: runner.os == 'Linux'
         run: |
-          sudo apt update
-          sudo apt install -y fakeroot rpm
-
-      - name: Install pnpm
-        uses: pnpm/action-setup@v4
-        id: pnpm-install
-        with:
-          run_install: false
-
-      - name: Cache Electron Downloads
-        uses: actions/cache@v4
-        with:
-          path: ${{ runner.temp }}/electron-cache
-          key: ${{ runner.os }}-electron-${{ hashFiles('pnpm-lock.yaml') }}
-          restore-keys: |
-            ${{ runner.os }}-electron-
-
-      - name: Install Node Dependencies
-        run: pnpm install --frozen-lockfile
-
-      - name: Check Source
-        run: pnpm exec vp check
-
-      - name: Build Renderer
-        run: pnpm exec vp build
-
-      - name: Build Linux App
-        timeout-minutes: 45
-        env:
-          DEBUG: electron-forge:*,electron-packager,@electron/get:*
-          ELECTRON_CACHE: ${{ runner.temp }}/electron-cache
-        run: |
-          rm -rf ./out
-
-          pnpm forge:make --platform=linux --arch=x64
-          test -d ./out
-
-      - name: Attach Linux App to Release
+          vp check
+          vpr test
+          sudo apt-get update
+          sudo apt-get install -y fakeroot rpm
+      - run: vpr make:${{ matrix.platform }}
+      - name: Verify and attach installers
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
           shopt -s nullglob
-
-          assets=(
-            out/make/deb/x64/*.deb
-            out/make/rpm/x64/*.rpm
-          )
-
-          if [ "${#assets[@]}" -ne 2 ]; then
-            echo "Expected one DEB and one RPM release asset."
-            find out -type f
-            exit 1
+          if [[ "$RUNNER_OS" == Linux ]]; then
+            assets=(out/make/deb/x64/idee_*.deb out/make/rpm/x64/idee-*.rpm)
+            test "${#assets[@]}" = 2
+            test "$(dpkg-deb -f "${assets[0]}" Package)" = idee
+            test "$(rpm -qp --queryformat '%{NAME}' "${assets[1]}")" = idee
+          else
+            assets=("out/make/zip/win32/x64/Idee-win32-x64-${TAG_NAME#idee-v}.zip")
+            unzip -tq "${assets[0]}" Idee.exe
           fi
+          gh release upload "$TAG_NAME" "${assets[@]}" --clobber
 
-          gh release upload "${TAG_NAME}" "${assets[@]}" --clobber
+  macos:
+    needs: prepare
+    if: github.event_name == 'push' || inputs.platform == 'release'
+    permissions:
+      contents: write
+    uses: ./.github/workflows/build-macos.yml
+    with:
+      release_tag: ${{ inputs.release_tag || github.ref_name }}
 
-  build-windows:
-    needs: create-release
-    if: github.event_name == 'push' || inputs.platform == 'windows' || inputs.platform == 'all'
-    runs-on: windows-2022
-    timeout-minutes: 60
-
+  publish:
+    needs: [desktop, macos]
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
     steps:
-      - uses: actions/checkout@v4
-
-      - name: Use Node.js 24.15.0
-        uses: actions/setup-node@v4
-        with:
-          node-version: 24.15.0
-
-      - name: Install pnpm
-        uses: pnpm/action-setup@v4
-        id: pnpm-install
-        with:
-          run_install: false
-
-      - name: Cache Electron Downloads
-        uses: actions/cache@v4
-        with:
-          path: ${{ runner.temp }}/electron-cache
-          key: ${{ runner.os }}-electron-${{ hashFiles('pnpm-lock.yaml') }}
-          restore-keys: |
-            ${{ runner.os }}-electron-
-
-      - name: Install Node Dependencies
-        run: pnpm install --frozen-lockfile
-
-      - name: Check Source
-        run: pnpm exec vp check
-
-      - name: Build Renderer
-        run: pnpm exec vp build
-
-      - name: Build Windows App
-        shell: bash
-        timeout-minutes: 45
-        env:
-          DEBUG: electron-forge:*,electron-packager,@electron/get:*
-          ELECTRON_CACHE: ${{ runner.temp }}/electron-cache
-        run: |
-          rm -rf ./out
-
-          pnpm forge:make --platform=win32 --arch=x64
-          test -d ./out
-
-      - name: Attach Windows App to Release
-        shell: bash
+      - name: Publish the complete release
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          shopt -s nullglob
-
-          assets=(
-            out/make/zip/win32/x64/*.zip
-          )
-
-          if [ "${#assets[@]}" -eq 0 ]; then
-            echo "No Windows release assets found."
-            find out -type f
-            exit 1
+          release=$(gh release view "$TAG_NAME" -R "$GITHUB_REPOSITORY" --json assets,isDraft)
+          jq -e '.isDraft and ([.assets[] | select(.size > 0)] | length == 4)' <<< "$release"
+          if [[ "$TAG_NAME" == *-beta.* ]]; then
+            gh release edit "$TAG_NAME" -R "$GITHUB_REPOSITORY" --draft=false --prerelease --latest=false
+          else
+            gh release edit "$TAG_NAME" -R "$GITHUB_REPOSITORY" --draft=false --prerelease=false --latest
           fi
 
-          gh release upload "${TAG_NAME}" "${assets[@]}" --clobber
-
-  publish-release:
-    needs: [build-linux, build-windows]
-    if: github.event_name == 'push'
-    runs-on: ubuntu-22.04
-    timeout-minutes: 10
-
-    steps:
-      - name: Publish Release
-        env:
-          GH_TOKEN: ${{ github.token }}
-        run: gh release edit "${TAG_NAME}" --repo "${GITHUB_REPOSITORY}" --draft=false --latest
+  homebrew:
+    needs: publish
+    uses: ./.github/workflows/update-homebrew.yml
+    with:
+      release_tag: ${{ inputs.release_tag || github.ref_name }}

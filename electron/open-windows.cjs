@@ -6,6 +6,9 @@ const { normalizeWindowLayout } = require('./window-layout.cjs');
 const { normalizeWindowState } = require('./window-state.cjs');
 const { normalizeDocumentPath } = require('./document-service.cjs');
 
+const { restoreFolders, attachedTarget } = require('./attached-folders.cjs');
+const { normalizeTabs, validTextPath } = require('./text-files.cjs');
+
 // Retain stable identities and view state for relaunch and crash recovery.
 const readOpenWindows = (configDir) => {
   try {
@@ -18,6 +21,12 @@ const readOpenWindows = (configDir) => {
       .filter((session) => {
         if (
           !session ||
+          (session.fileName !== undefined &&
+            (!session.workspaceRoot ||
+              !session.fileName ||
+              (normalizeDocumentPath(session.fileName) !== session.fileName &&
+                !validTextPath(session.fileName, true)) ||
+              session.fileName.includes('/'))) ||
           typeof session.recoveryId !== 'string' ||
           !/^(primary|[0-9a-f-]{36})$/.test(session.recoveryId) ||
           seen.has(session.recoveryId) ||
@@ -30,12 +39,32 @@ const readOpenWindows = (configDir) => {
         return true;
       })
       .map((session) => {
+        const attachments = restoreFolders(
+          session.attachments,
+          session.fileName ? null : session.workspaceRoot,
+        );
+        const attached = (path) => !!attachedTarget(attachments, path);
         const layout = normalizeWindowLayout(session.layout);
         const bounds = normalizeWindowState(session.bounds);
         const activePath =
           typeof session.activePath === 'string' ? normalizeDocumentPath(session.activePath) : null;
         return {
           recoveryId: session.recoveryId,
+          ...(attachments.length ? { attachments } : {}),
+          ...(session.tabs && (!session.fileName || attachments.length)
+            ? { tabs: normalizeTabs(session.tabs, (p) => attached(p) || p === session.fileName) }
+            : {}),
+          ...(attached(session.textPath)
+            ? { textPath: session.textPath }
+            : validTextPath(session.fileName, true)
+              ? { textPath: session.fileName }
+              : !session.fileName && validTextPath(session.textPath)
+                ? { textPath: session.textPath }
+                : {}),
+          ...(session.fileName ? { fileName: session.fileName } : {}),
+          ...(session.project === true && !session.fileName && session.workspaceRoot
+            ? { project: true }
+            : {}),
           workspaceRoot: session.workspaceRoot,
           ...(layout ? { layout } : {}),
           ...(bounds ? { bounds } : {}),

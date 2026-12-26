@@ -19,3 +19,5 @@ vite.config.ts.timestamp-*
 
 *.tsbuildinfo
 tsconfig.*.tsbuildinfo
+xcuserdata/
+*.xcuserstate

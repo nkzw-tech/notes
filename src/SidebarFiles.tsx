@@ -1,0 +1,754 @@
+import {
+  accents,
+  type Accent,
+  Dialog,
+  Disclosure,
+  DropdownMenu,
+  Select,
+  type TreeItem,
+} from '@nkzw/design';
+import { useRef, useState, type KeyboardEvent, type DragEvent } from 'react';
+import type { MeetingDocument } from './content.ts';
+import type { FolderDeletion } from './documentApi.ts';
+import { FileNameEditor, fileError } from './FileNameEditor.tsx';
+import { fileManagerLabel } from './FilePath.tsx';
+import {
+  CaretRight,
+  Check,
+  FileText,
+  Folder,
+  FolderOpen,
+  FolderPlus,
+  NotePencil,
+  PushPin,
+} from './symbols.ts';
+import { collapsibleGroups, type CollapsibleGroup, type WindowLayout } from './windowLayout.ts';
+import type { Preferences } from './Workspace.tsx';
+
+type FileRow = TreeItem & { mtimeMs: number; pinned: boolean };
+type Navigation = {
+  current: string;
+  onNavigate: (path: string) => void;
+};
+const names = new Intl.Collator(undefined, { numeric: true, sensitivity: 'base' });
+
+function fileRow(doc: MeetingDocument, compact: boolean, pinned: boolean): FileRow {
+  return {
+    detail: compact ? undefined : doc.heading,
+    icon: pinned ? (
+      <PushPin aria-label="Pinned" size={17} weight="fill" />
+    ) : (
+      <FileText aria-hidden size={17} />
+    ),
+    id: doc.path,
+    label: doc.path.slice(doc.path.lastIndexOf('/') + 1),
+    mtimeMs: doc.mtimeMs,
+    pinned,
+  };
+}
+
+type Edit = { folder: string } | { path: string };
+type Menu = { anchor: DOMRect; id: string };
+type Entry = { item: TreeItem; level: number; position: number; size: number };
+const parent = (id: string) => id.slice(0, Math.max(0, id.lastIndexOf('/')));
+const leaf = (id: string) => id.slice(id.lastIndexOf('/') + 1);
+const newFolderKey = (folder: string) => (folder ? folder + '/' : '') + '.new/';
+const toolDirectory = /^(?:people|reports|interviews|meetings|config)(?:\/|$)/;
+
+function folderDescription({ documents, folders }: FolderDeletion) {
+  const items = [];
+  const count = documents.length;
+  if (count) {
+    items.push(count + (count === 1 ? ' note' : ' notes'));
+  }
+  if (folders.length > 1) {
+    items.push(folders.length - 1 + (folders.length === 2 ? ' subfolder' : ' subfolders'));
+  }
+  const folder = items.length ? 'the folder and its ' + items.join(' and ') : 'this empty folder';
+  return window.meetings
+    ? 'This moves ' + folder + ' to the Trash.'
+    : 'This permanently deletes ' + folder + '.';
+}
+
+function folderTree(
+  files: Array<FileRow>,
+  directories: ReadonlyArray<string>,
+  draft: string | null,
+  collapsed: Set<string>,
+) {
+  const roots: Array<TreeItem> = [];
+  const folders = new Map<string, Array<TreeItem>>();
+  const pinned = new Set<string>();
+  function branch(directory: string, pin = false) {
+    let items = roots;
+    let path = '';
+    if (directory) {
+      for (const label of directory.split('/')) {
+        path += label + '/';
+        let children = folders.get(path);
+        if (!children) {
+          children = [];
+          folders.set(path, children);
+          items.push({ children, id: path, label });
+        }
+        if (pin) {
+          pinned.add(path);
+        }
+        items = children;
+      }
+    }
+    return items;
+  }
+  for (const folder of directories) {
+    branch(folder);
+  }
+  if (draft !== null) {
+    branch(draft).push({ children: [], id: newFolderKey(draft), label: 'untitled folder' });
+  }
+  for (const file of files) {
+    branch(parent(file.id), file.pinned).push(file);
+    if (file.pinned) {
+      pinned.add(file.id);
+    }
+  }
+  const entries: Array<Entry> = [];
+  function visit(items: ReadonlyArray<TreeItem>, level: number) {
+    const sorted = [...items].sort(
+      (a, b) =>
+        Number(pinned.has(b.id)) - Number(pinned.has(a.id)) ||
+        Number(!!b.children) - Number(!!a.children) ||
+        names.compare(a.label, b.label),
+    );
+    sorted.forEach((item, index) => {
+      entries.push({ item, level, position: index + 1, size: items.length });
+      if (item.children && !collapsed.has(item.id)) {
+        visit(item.children, level + 1);
+      }
+    });
+  }
+  visit(roots, 1);
+  return entries;
+}
+
+function enabled(group: CollapsibleGroup, tools: Preferences['tools']) {
+  if (group === 'Archive') {
+    return true;
+  }
+  return tools.includes(
+    group === 'Reports' ? 'Direct reports' : group === 'Interviews' ? 'Interviews' : 'Meetings',
+  );
+}
+
+export function SidebarFiles({
+  attached,
+  children,
+  current,
+  documents,
+  edit,
+  folders,
+  onCreate,
+  onCreateFolder,
+  onDelete,
+  onDeleteFolder,
+  onEdit,
+  onFolder,
+  onFolderColor,
+  onNavigate,
+  onRelocate,
+  onToggle,
+  prefs,
+  prepareDeleteFolder,
+  search,
+  sectionExpanded,
+}: Navigation & {
+  attached?: React.ReactNode;
+  children: React.ReactNode;
+  documents: ReadonlyArray<MeetingDocument>;
+  edit: Edit | null;
+  folders: ReadonlyArray<string>;
+  onCreate: (folder: string) => Promise<void>;
+  onCreateFolder: (folder: string) => void;
+  onDelete: (path: string) => Promise<void>;
+  onDeleteFolder: (plan: FolderDeletion) => Promise<void>;
+  onEdit: (edit: Edit | null) => void;
+  onFolder: (folder: string, name: string) => Promise<void>;
+  onFolderColor: (folder: string, color: Accent | null) => void;
+  onRelocate: (path: string, destination: { folder: string } | { name: string }) => Promise<void>;
+  onToggle: (group: CollapsibleGroup, expanded: boolean) => void;
+  prefs: Preferences;
+  prepareDeleteFolder: (folder: string) => Promise<FolderDeletion>;
+  search: string;
+  sectionExpanded: WindowLayout['sectionExpanded'];
+}) {
+  const files: Array<FileRow> = [];
+  const sections = new Map<CollapsibleGroup, Array<FileRow>>();
+  const pins = new Set(prefs.pins);
+  for (const doc of documents) {
+    const { group } = doc;
+    const row = fileRow(doc, prefs.fileDetails === 'compact', pins.has(doc.path));
+    // A folder opened as-is may contain ordinary directories named "reports" or "people".
+    if (prefs.organized !== false && group !== 'Docs') {
+      if (search || enabled(group, prefs.tools)) {
+        const section = sections.get(group) ?? [];
+        section.push(row);
+        sections.set(group, section);
+        continue;
+      }
+      if (prefs.organized) {
+        continue;
+      }
+    }
+    files.push(row);
+  }
+  const recent = prefs.browseBy === 'recent';
+  if (recent) {
+    files.sort(
+      (a, b) =>
+        Number(b.pinned) - Number(a.pinned) || b.mtimeMs - a.mtimeMs || names.compare(a.id, b.id),
+    );
+  }
+  const [collapsed, collapse] = useState(new Set<string>());
+  const [searchFold, foldSearch] = useState({ closed: new Set<string>(), query: '' });
+  const [menu, setMenu] = useState<Menu | null>(null);
+  const [confirmation, confirm] = useState<
+    | { folder: string; path: string }
+    | { folder?: never; hash: string; path: string }
+    | { folder?: never; path: string; plan: FolderDeletion }
+    | null
+  >(null);
+  const [problem, setProblem] = useState<string | null>(null);
+  const [drop, setDrop] = useState<string | null>(null);
+  const [dragging, startDrag] = useState<string | null>(null);
+  const nav = useRef<HTMLElement>(null);
+  const draft = edit && 'folder' in edit ? edit.folder : null;
+  const editing = edit && 'path' in edit ? edit.path : draft !== null ? newFolderKey(draft) : null;
+  const directories = folders.filter((path) => !prefs.organized || !toolDirectory.test(path));
+  const destinations = (path: string) => ['', ...directories].filter((dir) => dir !== parent(path));
+  const closed = search
+    ? searchFold.query === search
+      ? searchFold.closed
+      : new Set<string>()
+    : editing
+      ? new Set([...collapsed].filter((id) => !editing.startsWith(id)))
+      : collapsed;
+  const tree = recent ? [] : folderTree(files, search ? [] : directories, draft, closed);
+  const entry = tree.find((row) => row.item.id === current)?.item.id ?? tree[0]?.item.id;
+  function reveal(path: string) {
+    collapse((previous) => new Set([...previous].filter((id) => !path.startsWith(id))));
+  }
+  const focusRow = (id: string) => {
+    requestAnimationFrame(() => {
+      const row = Array.from(
+        nav.current?.querySelectorAll<HTMLButtonElement>('[data-entry]') ?? [],
+      ).find((row) => row.dataset.entry === id);
+      row?.focus();
+    });
+  };
+  const toggle = (id: string) => {
+    const next = new Set(closed);
+    if (next.has(id)) {
+      next.delete(id);
+    } else {
+      next.add(id);
+    }
+    if (search) {
+      foldSearch({ closed: next, query: search });
+    } else {
+      collapse(next);
+    }
+  };
+  function keydown(e: KeyboardEvent<HTMLButtonElement>, id: string, index: number) {
+    const folder = id.endsWith('/');
+    if (!folder && (e.key === 'Enter' || e.key === 'F2')) {
+      e.preventDefault();
+      setProblem(null);
+      onEdit({ path: id });
+      return;
+    }
+    if (e.key === 'ContextMenu' || (e.shiftKey && e.key === 'F10')) {
+      e.preventDefault();
+      setMenu({ anchor: e.currentTarget.getBoundingClientRect(), id });
+      return;
+    }
+    if (index < 0) {
+      return;
+    }
+    let target = index;
+    switch (e.key) {
+      case 'ArrowDown':
+        target++;
+        break;
+      case 'ArrowUp':
+        target--;
+        break;
+      case 'Home':
+        target = 0;
+        break;
+      case 'End':
+        target = tree.length - 1;
+        break;
+      case 'ArrowLeft':
+        if (folder && !closed.has(id)) {
+          toggle(id);
+        } else {
+          target = tree.findIndex(
+            ({ item }) => item.id === parent(folder ? id.slice(0, -1) : id) + '/',
+          );
+        }
+        break;
+      case 'ArrowRight':
+        if (folder && closed.has(id)) {
+          toggle(id);
+        } else if (tree[index].item.children?.length) {
+          target++;
+        }
+        break;
+      default:
+        return;
+    }
+    e.preventDefault();
+    if (target !== index && tree[target]) {
+      const next = tree[target].item;
+      if (!next.children) {
+        onNavigate(next.id);
+      }
+      nav.current?.querySelectorAll<HTMLButtonElement>('.treeEntry[role=treeitem]')[target].focus();
+    }
+  }
+  function destination(event: DragEvent) {
+    const origin = dragging;
+    if (!origin || (event.target as Element).closest('[data-attachment]')) {
+      return null;
+    }
+    const node = (event.target as Element).closest<HTMLElement>('[data-folder]');
+    const folder = node?.dataset.folder ?? '';
+    const entry = (event.target as Element).closest<HTMLElement>('[data-entry]')?.dataset.entry;
+    if (!node && entry && parent(entry)) {
+      return null;
+    }
+    return folder === parent(origin) ? null : folder;
+  }
+  const run = (action: Promise<void>) => {
+    setProblem(null);
+    void action.catch((error) => setProblem(fileError(error)));
+  };
+  const endDrag = () => {
+    startDrag(null);
+    setDrop(null);
+  };
+  function row({ children, detail, icon, id, label }: TreeItem, index = -1) {
+    const branch = !!children;
+    const folder = id.slice(0, -1);
+    const open = branch && !closed.has(id);
+    const FolderIcon = open ? FolderOpen : Folder;
+    const selected = current === id;
+    const nested = index >= 0;
+    const rename = editing === id;
+    const indent = nested ? 4 + 16 * (tree[index].level - 1) : 8;
+    const closeEdit = () => {
+      reveal(id);
+      onEdit(null);
+      setProblem(null);
+      if (document.activeElement?.classList.contains('fileNameEdit')) {
+        focusRow(id);
+      }
+    };
+    return (
+      <div
+        className="fileEntry"
+        data-drop={(branch && drop === folder) || undefined}
+        data-folder={branch ? folder : undefined}
+        data-menu={menu?.id === id || undefined}
+        key={id}
+        style={{ '--entry-indent': indent + 'px' } as React.CSSProperties}
+      >
+        <button
+          aria-current={!nested && selected ? 'page' : undefined}
+          aria-expanded={branch ? open : undefined}
+          aria-level={nested ? tree[index].level : undefined}
+          aria-posinset={nested ? tree[index].position : undefined}
+          aria-selected={nested && !branch ? selected : undefined}
+          aria-setsize={nested ? tree[index].size : undefined}
+          className={nested ? 'treeEntry' : 'fileRow'}
+          data-entry={id}
+          draggable={!branch && !rename}
+          onClick={(event) => {
+            event.currentTarget.focus();
+            if (branch) {
+              toggle(id);
+            } else {
+              onNavigate(id);
+            }
+          }}
+          onContextMenu={(event) => {
+            event.preventDefault();
+            if (!rename) {
+              setMenu({ anchor: new DOMRect(event.clientX, event.clientY, 0, 0), id });
+            }
+          }}
+          onDragEnd={endDrag}
+          onDragStart={(event) => {
+            if (branch || rename) {
+              event.preventDefault();
+              return;
+            }
+            event.dataTransfer.effectAllowed = 'move';
+            event.dataTransfer.setData('application/x-notes-file', id);
+            startDrag(id);
+          }}
+          onKeyDown={(event) => keydown(event, id, index)}
+          role={nested ? 'treeitem' : undefined}
+          tabIndex={(nested && entry !== id) || rename ? -1 : 0}
+          title={id}
+          type="button"
+        >
+          {nested && (
+            <span className="nkzw-caret">
+              {branch && <CaretRight aria-hidden size={12} weight="bold" />}
+            </span>
+          )}
+          {icon ?? (
+            <FolderIcon
+              aria-hidden
+              className="folderIcon"
+              data-nkzw-accent={prefs.folderColors[folder]}
+              size={19}
+              weight="duotone"
+            />
+          )}
+          <span>{label}</span>
+          {detail && <small>{detail}</small>}
+        </button>
+        {branch && !rename && (
+          <div className="folderActions">
+            <button
+              aria-label={'New folder in ' + folder}
+              onClick={() => onCreateFolder(folder)}
+              tabIndex={entry === id ? 0 : -1}
+              title="New folder"
+              type="button"
+            >
+              <FolderPlus aria-hidden size={16} />
+            </button>
+            <button
+              aria-label={'New note in ' + folder}
+              onClick={() => run(onCreate(folder))}
+              tabIndex={entry === id ? 0 : -1}
+              title="New note"
+              type="button"
+            >
+              <NotePencil aria-hidden size={16} />
+            </button>
+          </div>
+        )}
+        {rename && (
+          <FileNameEditor
+            folder={branch}
+            name={label}
+            onCancel={closeEdit}
+            onCommit={async (name, restoreFocus) => {
+              if (branch) {
+                await onFolder(draft!, name);
+              } else {
+                await onRelocate(id, { name });
+              }
+              reveal(id);
+              onEdit(null);
+              const prefix = branch ? draft! : parent(id);
+              if (restoreFocus) {
+                focusRow((prefix ? prefix + '/' : '') + name + (branch ? '/' : ''));
+              }
+            }}
+            onError={setProblem}
+          />
+        )}
+      </div>
+    );
+  }
+  return (
+    <>
+      <div
+        className="fileBrowser"
+        data-drop={drop === '' || undefined}
+        data-root-target={(!!dragging && !!parent(dragging)) || undefined}
+        onDragLeave={(event) => {
+          if (!event.currentTarget.contains(event.relatedTarget as Node | null)) {
+            setDrop(null);
+          }
+        }}
+        onDragOver={(event) => {
+          const folder = destination(event);
+          setDrop(folder);
+          if (folder !== null) {
+            event.preventDefault();
+            event.dataTransfer.dropEffect = 'move';
+          }
+        }}
+        onDrop={(event) => {
+          const path = dragging;
+          const folder = destination(event);
+          endDrag();
+          if (!path || folder === null) {
+            return;
+          }
+          event.preventDefault();
+          run(onRelocate(path, { folder }).then(() => reveal(folder + '/')));
+        }}
+      >
+        <div className="browserTop">
+          {children}
+          {dragging && parent(dragging) && (
+            <div className="rootDrop">
+              <FolderOpen aria-hidden size={17} weight="duotone" />
+              Move to workspace root
+            </div>
+          )}
+        </div>
+        <nav
+          aria-label="Notes"
+          className="navigation"
+          onContextMenu={(event) => {
+            if (
+              event.defaultPrevented ||
+              (event.target as Element).closest('input,summary,button,[data-attachment]')
+            ) {
+              return;
+            }
+            event.preventDefault();
+            setMenu({ anchor: new DOMRect(event.clientX, event.clientY, 0, 0), id: '/' });
+          }}
+          ref={nav}
+        >
+          {attached}
+          {recent
+            ? files.map((item) => row(item))
+            : tree.length > 0 && (
+                <div aria-label="Files" className="nkzw-tree" role="tree">
+                  {tree.map(({ item }, index) => row(item, index))}
+                </div>
+              )}
+          {collapsibleGroups.map((group) => {
+            const rows = sections.get(group);
+            if (!rows) {
+              return null;
+            }
+            const expanded = sectionExpanded[group] ?? rows.some((item) => item.id === current);
+            return (
+              <Disclosure
+                className="collapsible-section"
+                detail={rows.length}
+                key={group}
+                onToggle={(event) => {
+                  if (!search) {
+                    onToggle(group, event.currentTarget.open);
+                  }
+                }}
+                open={!!search || rows.some((item) => item.id === editing) || expanded || undefined}
+                title={group}
+              >
+                {rows.map((item) => row(item))}
+              </Disclosure>
+            );
+          })}
+          {!attached && !files.length && !tree.length && !sections.size && (
+            <p className="empty-search">{search ? 'No matching notes.' : 'No notes yet.'}</p>
+          )}
+        </nav>
+      </div>
+      {problem && !confirmation && (
+        <div className="fileError" role="alert">
+          {problem}
+          <button aria-label="Dismiss" onClick={() => setProblem(null)} type="button">
+            ×
+          </button>
+        </div>
+      )}
+      {menu && (
+        <DropdownMenu
+          anchor={menu.anchor}
+          label="File actions"
+          onClose={() => setMenu(null)}
+          side={menu.id.endsWith('/') && menu.id !== '/' ? 'right' : 'bottom'}
+        >
+          {menu.id.endsWith('/') ? (
+            <>
+              <DropdownMenu.Item
+                onClick={() => {
+                  setMenu(null);
+                  run(onCreate(menu.id.slice(0, -1)));
+                }}
+              >
+                New note
+              </DropdownMenu.Item>
+              <DropdownMenu.Item
+                onClick={() => {
+                  setMenu(null);
+                  onCreateFolder(menu.id.slice(0, -1));
+                }}
+              >
+                New folder
+              </DropdownMenu.Item>
+              {menu.id !== '/' && (
+                <>
+                  <div className="nkzw-menu-separator" role="separator" />
+                  <div aria-label="Folder color" className="folderColors" role="group">
+                    {[null, ...accents].map((color) => {
+                      const folder = menu.id.slice(0, -1);
+                      const label = color ? color[0].toUpperCase() + color.slice(1) : 'None';
+                      const selected = (prefs.folderColors[folder] ?? null) === color;
+                      return (
+                        <DropdownMenu.Item
+                          key={color ?? 'none'}
+                          onClick={() => {
+                            setMenu(null);
+                            onFolderColor(folder, color);
+                          }}
+                        >
+                          <span
+                            aria-label={selected ? `${label}, selected` : label}
+                            data-nkzw-accent={color ?? undefined}
+                            data-selected={selected || undefined}
+                            role="img"
+                            title={label}
+                          >
+                            {selected && <Check aria-hidden size={16} weight="bold" />}
+                          </span>
+                        </DropdownMenu.Item>
+                      );
+                    })}
+                  </div>
+                  <div className="nkzw-menu-separator" role="separator" />
+                  <DropdownMenu.Item
+                    className="deleteFile"
+                    onClick={() => {
+                      setMenu(null);
+                      setProblem(null);
+                      run(
+                        prepareDeleteFolder(menu.id.slice(0, -1)).then((plan) =>
+                          confirm({ path: plan.folder, plan }),
+                        ),
+                      );
+                    }}
+                  >
+                    Delete folder…
+                  </DropdownMenu.Item>
+                </>
+              )}
+            </>
+          ) : (
+            <>
+              <DropdownMenu.Item
+                onClick={() => {
+                  setMenu(null);
+                  setProblem(null);
+                  onEdit({ path: menu.id });
+                }}
+              >
+                Rename
+              </DropdownMenu.Item>
+              {destinations(menu.id).length > 0 && (
+                <DropdownMenu.Item
+                  onClick={() => {
+                    setMenu(null);
+                    setProblem(null);
+                    confirm({ folder: destinations(menu.id)[0], path: menu.id });
+                  }}
+                >
+                  Move to…
+                </DropdownMenu.Item>
+              )}
+              {window.meetings?.share && !window.meetings.isIOS && (
+                <DropdownMenu.Item
+                  onClick={() => {
+                    setMenu(null);
+                    run(window.meetings!.share!(menu.id, true));
+                  }}
+                >
+                  {fileManagerLabel()}
+                </DropdownMenu.Item>
+              )}
+              <DropdownMenu.Item
+                className="deleteFile"
+                onClick={() => {
+                  setProblem(null);
+                  setMenu(null);
+                  const doc = documents.find((doc) => doc.path === menu.id);
+                  if (doc) {
+                    confirm({ hash: doc.hash, path: menu.id });
+                  }
+                }}
+              >
+                Delete…
+              </DropdownMenu.Item>
+            </>
+          )}
+        </DropdownMenu>
+      )}
+      {confirmation && (
+        <Dialog
+          action={async () => {
+            try {
+              const { folder, path } = confirmation;
+              if ('plan' in confirmation) {
+                await onDeleteFolder(confirmation.plan);
+              } else if (folder === undefined) {
+                if (documents.find((doc) => doc.path === path)?.hash !== confirmation.hash) {
+                  throw new Error('The file changed. Review it before deleting it.');
+                }
+                await onDelete(path);
+              } else {
+                await onRelocate(path, { folder });
+                reveal(folder + '/');
+              }
+            } catch (error) {
+              setProblem(fileError(error));
+              return false;
+            }
+          }}
+          className="noteDialog"
+          confirmLabel={confirmation.folder === undefined ? 'Delete' : 'Move'}
+          description={
+            confirmation.folder !== undefined
+              ? undefined
+              : 'plan' in confirmation
+                ? folderDescription(confirmation.plan)
+                : window.meetings && !window.meetings.isIOS
+                  ? 'This moves the file to the Trash.'
+                  : 'This permanently deletes the file.'
+          }
+          onOpenChange={(open) => {
+            if (!open) {
+              confirm(null);
+              setProblem(null);
+            }
+          }}
+          open
+          size="small"
+          title={
+            confirmation.folder === undefined
+              ? ('plan' in confirmation ? 'Delete folder “' : 'Delete “') +
+                leaf(confirmation.path) +
+                '”?'
+              : 'Move “' + leaf(confirmation.path) + '”'
+          }
+          tone={confirmation.folder === undefined ? 'danger' : 'neutral'}
+        >
+          {confirmation.folder !== undefined && (
+            <Select
+              aria-label="Destination folder"
+              onChange={(folder) => confirm({ ...confirmation, folder })}
+              value={confirmation.folder}
+            >
+              {destinations(confirmation.path).map((folder) => (
+                <option key={folder} value={folder}>
+                  {folder.replaceAll('/', ' › ') || 'Workspace root'}
+                </option>
+              ))}
+            </Select>
+          )}
+          {problem && <div role="alert">{problem}</div>}
+        </Dialog>
+      )}
+    </>
+  );
+}

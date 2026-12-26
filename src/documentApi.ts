@@ -21,19 +21,23 @@ export type DocumentChangeEvent =
 
 export type WorkspaceMetadataChangeEvent =
   | { error: string; metadata?: never }
-  | { error?: string; metadata: WorkspaceMetadata };
+  | { error?: string; metadata: WorkspaceMetadata & { folders?: Array<string> } };
 
 export type WorkspaceSnapshot = WorkspaceMetadata & {
   documents: Array<StoredDocument>;
+  folders?: Array<string>;
   metadataError: string | null;
   workspacePath: string | null;
 };
 
-export type CreateDocumentKind = 'doc' | 'interview' | 'person' | 'report';
+export type CreateDocumentKind = 'doc' | 'meeting' | 'interview' | 'person' | 'report';
 
 export type CreateDocumentRequest = {
   kind: CreateDocumentKind;
+  organized?: boolean;
+  person?: string;
   title: string;
+  when?: string;
 };
 
 export const diffWorkspaceSnapshots = (previous: WorkspaceSnapshot, next: WorkspaceSnapshot) => {
@@ -55,11 +59,15 @@ export const diffWorkspaceSnapshots = (previous: WorkspaceSnapshot, next: Worksp
     documentChanges: changes,
     metadataChanged:
       previous.metadataError !== next.metadataError ||
+      previous.folders?.join('\0') !== next.folders?.join('\0') ||
       previous.peoplePaths.join('\0') !== next.peoplePaths.join('\0'),
   };
 };
 
-export const createPreviewWorkspacePoller = (load: () => Promise<WorkspaceSnapshot>) => {
+export const createPreviewWorkspacePoller = (
+  load: () => Promise<WorkspaceSnapshot>,
+  delay = 1000,
+) => {
   const documentListeners = new Set<(change: DocumentChangeEvent) => void>();
   const metadataListeners = new Set<(change: WorkspaceMetadataChangeEvent) => void>();
   let inFlight = false;
@@ -87,7 +95,7 @@ export const createPreviewWorkspacePoller = (load: () => Promise<WorkspaceSnapsh
       if (difference.metadataChanged) {
         const change: WorkspaceMetadataChangeEvent = {
           ...(next.metadataError ? { error: next.metadataError } : {}),
-          metadata: { peoplePaths: next.peoplePaths },
+          metadata: { folders: next.folders, peoplePaths: next.peoplePaths },
         };
         for (const listener of metadataListeners) {
           listener(change);
@@ -108,10 +116,16 @@ export const createPreviewWorkspacePoller = (load: () => Promise<WorkspaceSnapsh
   const start = () => {
     if (timer === null) {
       void poll();
-      timer = window.setInterval(() => void poll(), 1000);
+      timer = window.setInterval(() => {
+        if (document.visibilityState !== 'hidden') {
+          void poll();
+        }
+      }, delay);
+      document.addEventListener('visibilitychange', poll);
     }
     return () => {
       if (timer !== null && documentListeners.size === 0 && metadataListeners.size === 0) {
+        document.removeEventListener('visibilitychange', poll);
         window.clearInterval(timer);
         timer = null;
         workspace = null;
@@ -244,13 +258,35 @@ export const completeInterview = async (path: string) => {
   return { path: body.path };
 };
 
-export const deleteDocument = async (path: string) => {
+export type FileRequest = import('../electron/document-service.cjs').FileRequest;
+export type FolderDeletion = Extract<FileRequest, { type: 'deleteFolder' }>;
+export type FileResult = { document: StoredDocument } | { folder: string };
+
+export async function manageFile(request: FileRequest): Promise<FileResult> {
+  if (window.meetings?.manageFile) {
+    return window.meetings.manageFile(request);
+  }
   if (window.meetings) {
-    return window.meetings.deleteDocument({ path });
+    throw new Error('Reopen Idee to manage files.');
+  }
+  const response = await fetch('/__meetings/files', {
+    body: JSON.stringify(request),
+    headers: { 'Content-Type': 'application/json' },
+    method: 'POST',
+  });
+  if (!response.ok) {
+    throw new Error(await getResponseError(response));
+  }
+  return response.json();
+}
+
+export const deleteDocument = async (path: string, baseHash?: string) => {
+  if (window.meetings) {
+    return window.meetings.deleteDocument({ baseHash, path });
   }
 
   const response = await fetch(DOCUMENT_ENDPOINT, {
-    body: JSON.stringify({ path }),
+    body: JSON.stringify({ baseHash, path }),
     headers: { 'Content-Type': 'application/json' },
     method: 'DELETE',
   });

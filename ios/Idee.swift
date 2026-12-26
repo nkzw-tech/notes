@@ -1,0 +1,364 @@
+import UIKit
+import UniformTypeIdentifiers
+import UserNotifications
+import WebKit
+
+@main
+final class Application: UIResponder, UIApplicationDelegate {
+  var window: UIWindow?
+  func application(
+    _ application: UIApplication,
+    didFinishLaunchingWithOptions options: [UIApplication.LaunchOptionsKey: Any]? = nil
+  ) -> Bool {
+    // Cancel requests left on this device by earlier versions of Notes.
+    UNUserNotificationCenter.current().removeAllPendingNotificationRequests()
+    window = UIWindow(frame: UIScreen.main.bounds)
+    window?.rootViewController = IdeeController()
+    window?.makeKeyAndVisible()
+    return true
+  }
+}
+
+final class Resources: NSObject, WKURLSchemeHandler {
+  func webView(_ webView: WKWebView, start task: WKURLSchemeTask) {
+    do {
+      guard let url = task.request.url, url.host == "app" else {
+        throw Problem("Invalid resource.")
+      }
+      let dist = Bundle.main.bundleURL.appendingPathComponent("dist")
+      let item = dist.appendingPathComponent(url.path).standardizedFileURL
+      guard item.path.hasPrefix(dist.path + "/") else { throw Problem("Invalid resource.") }
+      let bytes = try Data(contentsOf: item)
+      let mime =
+        [
+          "js": "text/javascript", "css": "text/css", "html": "text/html", "woff2": "font/woff2",
+          "svg": "image/svg+xml",
+        ][item.pathExtension] ?? "application/octet-stream"
+      task.didReceive(
+        URLResponse(
+          url: url, mimeType: mime, expectedContentLength: bytes.count, textEncodingName: nil))
+      task.didReceive(bytes)
+      task.didFinish()
+    } catch { task.didFailWithError(error) }
+  }
+  func webView(_ webView: WKWebView, stop task: WKURLSchemeTask) {}
+}
+typealias Reply = (Any?, String?) -> Void
+
+final class IdeeController: UIViewController, WKScriptMessageHandlerWithReply,
+  UIDocumentPickerDelegate, WKNavigationDelegate, WKUIDelegate
+{
+  var web: WKWebView?
+  let defaults = UserDefaults.standard
+  let queue = DispatchQueue(label: "notes.files")
+  var folder: Folder?
+  var pickerReply: Reply?
+  var pickingMarkdown = false
+  var pickingSettings = false
+  var fileID: String?
+  var currentRoot: String { fileID ?? active }
+  var picked: (id: String, bookmark: Data, paths: [String])?
+  var bookmarks: [String: Data] {
+    defaults.dictionary(forKey: "bookmarks") as? [String: Data] ?? [:]
+  }
+  var active: String { defaults.string(forKey: "active") ?? "" }
+  override func viewDidLoad() {
+    super.viewDidLoad()
+    let configuration = WKWebViewConfiguration()
+    configuration.setURLSchemeHandler(Resources(), forURLScheme: "notes")
+    configuration.userContentController.addScriptMessageHandler(
+      self, contentWorld: .page, name: "notes")
+    let browser = WKWebView(frame: view.bounds, configuration: configuration)
+    browser.autoresizingMask = [.flexibleWidth, .flexibleHeight]
+    browser.navigationDelegate = self
+    browser.uiDelegate = self
+    browser.scrollView.contentInsetAdjustmentBehavior = .never
+    view.addSubview(browser)
+    web = browser
+    browser.load(URLRequest(url: URL(string: "notes://app/index.html")!))
+  }
+  func webView(
+    _ webView: WKWebView, decidePolicyFor action: WKNavigationAction,
+    decisionHandler: @escaping (WKNavigationActionPolicy) -> Void
+  ) {
+    guard let url = action.request.url else {
+      decisionHandler(.cancel)
+      return
+    }
+    if url.scheme == "notes" && url.host == "app" {
+      decisionHandler(.allow)
+      return
+    }
+    if action.navigationType == .linkActivated, ["https", "http"].contains(url.scheme) {
+      UIApplication.shared.open(url)
+    }
+    decisionHandler(.cancel)
+  }
+  func webViewWebContentProcessDidTerminate(_ webView: WKWebView) { webView.reload() }
+  func open(_ id: String) throws {
+    guard let data = bookmarks[id] else { throw Problem("Choose the workspace again.") }
+    var stale = false
+    let url = try URL(
+      resolvingBookmarkData: data, options: [], relativeTo: nil, bookmarkDataIsStale: &stale)
+    let next = try Folder(url)
+    if stale {
+      var updated = bookmarks
+      updated[id] = try url.bookmarkData(options: .minimalBookmark)
+      defaults.set(updated, forKey: "bookmarks")
+    }
+    folder = next
+    fileID = nil
+    defaults.removeObject(forKey: "openFile")
+    defaults.set(id, forKey: "active")
+  }
+  func documentPickerWasCancelled(_ controller: UIDocumentPickerViewController) {
+    pickingSettings = false
+    pickerReply?(["canceled": true], nil)
+    pickerReply = nil
+  }
+  func documentPicker(_ controller: UIDocumentPickerViewController, didPickDocumentsAt urls: [URL])
+  {
+    defer { pickerReply = nil }
+    do {
+      guard let url = urls.first else { throw Problem("Choose a folder.") }
+      if pickingSettings {
+        pickingSettings = false
+        let chosen = try Folder(url)
+        if let root = folder?.url.resolvingSymlinksInPath().path {
+          let path = url.resolvingSymlinksInPath().path
+          guard path != root && !path.hasPrefix(root + "/") else {
+            throw Problem("Choose a private folder outside this workspace.")
+          }
+        }
+        let data = try chosen.url.bookmarkData(options: .minimalBookmark)
+        let key = "settings." + active
+        let reply = pickerReply
+        queue.async {
+          let result = IdeeCloudRequest(chosen.url, "settings:{}")
+          if result["error"] == nil { self.defaults.set(data, forKey: key) }
+          DispatchQueue.main.async { reply?(result, nil) }
+        }
+        return
+      }
+      if pickingMarkdown {
+        let next = try Folder(url, singleFile: true)
+        _ = try next.file(url.lastPathComponent)
+        let bookmark = try next.url.bookmarkData(options: .minimalBookmark)
+        defaults.set(["id": UUID().uuidString, "bookmark": bookmark], forKey: "openFile")
+        pickerReply?(["canceled": false], nil)
+        return
+      }
+      let next = try Folder(url)
+      let all = bookmarks
+      let data = try next.url.bookmarkData(options: .minimalBookmark)
+      let id =
+        all.first(where: { _, value in
+          var stale = false
+          return
+            (try? URL(
+              resolvingBookmarkData: value, options: [], relativeTo: nil,
+              bookmarkDataIsStale: &stale)) == url
+        })?.key ?? UUID().uuidString + "/" + url.lastPathComponent
+      let callback = pickerReply
+      queue.async {
+        do {
+          let preview = try next.preview()
+          DispatchQueue.main.async {
+            self.picked = (id, data, preview.paths)
+            callback?(
+              [
+                "canceled": false, "workspacePath": id, "paths": preview.paths,
+                "displayName": FileManager.default.displayName(atPath: next.url.path),
+                "populated": preview.populated,
+              ], nil)
+          }
+        } catch { DispatchQueue.main.async { callback?(nil, error.localizedDescription) } }
+      }
+    } catch { pickerReply?(nil, error.localizedDescription) }
+  }
+  func share(_ file: URL, temporary: Bool = false) {
+    let sheet = UIActivityViewController(activityItems: [file], applicationActivities: nil)
+    sheet.popoverPresentationController?.sourceView = view
+    sheet.popoverPresentationController?.sourceRect = CGRect(
+      x: view.bounds.midX, y: view.bounds.midY, width: 1, height: 1)
+    if temporary {
+      sheet.completionWithItemsHandler = { _, _, _, _ in
+        try? FileManager.default.removeItem(at: file.deletingLastPathComponent())
+      }
+    }
+    present(sheet, animated: true)
+  }
+  func userContentController(
+    _ controller: WKUserContentController, didReceive message: WKScriptMessage,
+    replyHandler reply: @escaping Reply
+  ) {
+    guard message.frameInfo.isMainFrame, message.frameInfo.request.url?.host == "app",
+      let args = message.body as? Object, let method = args["method"] as? String
+    else {
+      reply(nil, "Invalid request")
+      return
+    }
+    do {
+      switch method {
+      case "bootstrap":
+        folder = nil
+        fileID = nil
+        if let file = defaults.dictionary(forKey: "openFile"), let data = file["bookmark"] as? Data,
+          let id = file["id"] as? String
+        {
+          var stale = false
+          if let url = try? URL(
+            resolvingBookmarkData: data, options: [], relativeTo: nil, bookmarkDataIsStale: &stale),
+            let next = try? Folder(url, singleFile: true)
+          {
+            folder = next
+            fileID = id
+          }
+        }
+        if folder == nil && !active.isEmpty { do { try open(active) } catch { folder = nil } }
+        var config: Object = ["root": currentRoot, "workspaces": Array(bookmarks.keys).sorted()]
+        if let name = folder?.fileName {
+          config["fileName"] = name
+        } else if let folder {
+          config["workspaceNames"] = [currentRoot: FileManager.default.displayName(atPath: folder.url.path)]
+        }
+        reply(config, nil)
+      case "closeFile":
+        defaults.removeObject(forKey: "openFile")
+        reply(true, nil)
+      case "openFile":
+        guard pickerReply == nil else { throw Problem("Finish choosing a file first.") }
+        pickingMarkdown = true
+        pickerReply = reply
+        let types = ["md", "markdown"].compactMap {
+          UTType(filenameExtension: $0, conformingTo: .plainText)
+        }
+        let picker = UIDocumentPickerViewController(forOpeningContentTypes: types, asCopy: false)
+        picker.delegate = self
+        present(picker, animated: true)
+      case "choose":
+        if args["confirm"] as? Bool == true {
+          guard let picked else { throw Problem("Choose the folder again.") }
+          var stale = false
+          let url = try URL(
+            resolvingBookmarkData: picked.bookmark, options: [], relativeTo: nil,
+            bookmarkDataIsStale: &stale)
+          let next = try Folder(url)
+          let saved = try next.url.bookmarkData(options: .minimalBookmark)
+          let plan = args["plan"] as? Object
+          if picked.id == active, let moves = plan?["moves"] as? [Object], !moves.isEmpty {
+            throw Problem("Close this folder before moving its files.")
+          }
+          queue.async {
+            do {
+              if let plan { try next.organize(plan, paths: picked.paths) }
+              DispatchQueue.main.async {
+                var all = self.bookmarks
+                all[picked.id] = saved
+                self.defaults.set(all, forKey: "bookmarks")
+                self.defaults.set(picked.id, forKey: "active")
+                self.folder = next
+                self.picked = nil
+                reply(["workspacePath": picked.id, "canceled": false], nil)
+              }
+            } catch { DispatchQueue.main.async { reply(nil, error.localizedDescription) } }
+          }
+        } else if let id = args["path"] as? String {
+          try open(id)
+          reply(["workspacePath": id, "canceled": false], nil)
+        } else {
+          guard pickerReply == nil else { throw Problem("Finish choosing a folder first.") }
+          pickingMarkdown = false
+          pickerReply = reply
+          let picker = UIDocumentPickerViewController(
+            forOpeningContentTypes: [.folder], asCopy: false)
+          picker.delegate = self
+          if args["cloud"] as? Bool != true {
+            picker.directoryURL =
+              FileManager.default.urls(for: .documentDirectory, in: .userDomainMask).first
+          }
+          present(picker, animated: true)
+        }
+      case "copy":
+        UIPasteboard.general.string = args["content"] as? String
+        reply(true, nil)
+      case "pdf":
+        guard let base64 = args["data"] as? String, let bytes = Data(base64Encoded: base64),
+          let name = args["name"] as? String
+        else { throw Problem("Choose a PDF.") }
+        let dir = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
+        let dest = dir.appendingPathComponent((name as NSString).lastPathComponent)
+        try bytes.write(to: dest, options: .atomic)
+        share(dest, temporary: true)
+        reply(true, nil)
+      case "preferences":
+        guard fileID == nil, folder != nil, let request = args["request"] as? Object else {
+          throw Problem("Choose a workspace first.")
+        }
+        if request["pick"] as? Bool == true {
+          guard pickerReply == nil else { throw Problem("Finish choosing a folder first.") }
+          pickingSettings = true
+          pickerReply = reply
+          let picker = UIDocumentPickerViewController(forOpeningContentTypes: [.folder], asCopy: false)
+          picker.delegate = self
+          present(picker, animated: true)
+        } else {
+          guard let data = defaults.data(forKey: "settings." + active) else {
+            throw Problem("Choose your settings folder again.")
+          }
+          var stale = false
+          let url = try URL(resolvingBookmarkData: data, options: [], relativeTo: nil, bookmarkDataIsStale: &stale)
+          let location = try Folder(url)
+          let payload = try JSONSerialization.data(withJSONObject: request)
+          queue.async {
+            let result = IdeeCloudRequest(location.url, "settings:" + String(decoding: payload, as: UTF8.self))
+            DispatchQueue.main.async { reply(result, nil) }
+          }
+        }
+      case "cloud":
+        guard let folder, let path = args["path"] as? String, let action = args["action"] as? String, ["keep", "download", "refresh", "status"].contains(action)
+        else { throw Problem("Choose a note.") }
+        let item = try folder.file(path)
+        queue.async {
+          let result = IdeeCloudRequest(item, action)
+          DispatchQueue.main.async { reply(result, nil) }
+        }
+      case "share":
+        guard let folder, let path = args["path"] as? String else {
+          throw Problem("Choose a note.")
+        }
+        if path.isEmpty { share(folder.url) } else { share(try folder.file(path)) }
+        reply(true, nil)
+      case "load", "save", "restore", "manage", "create", "delete", "complete":
+        let root = currentRoot
+        guard let folder else {
+          if method == "load" {
+            reply(
+              [
+                "documents": [], "peoplePaths": [], "workspacePath": NSNull(),
+                "metadataError": NSNull(),
+              ], nil)
+          } else {
+            reply(nil, "Choose a folder first.")
+          }
+          return
+        }
+        queue.async {
+          do {
+            var data: Object
+            if method == "load" {
+              data = try folder.snapshot()
+              data["workspacePath"] = root
+            } else {
+              data = try folder.perform(method, args)
+            }
+            let value = data
+            DispatchQueue.main.async { reply(value, nil) }
+          } catch { DispatchQueue.main.async { reply(nil, error.localizedDescription) } }
+        }
+      default: throw Problem("Unknown action.")
+      }
+    } catch { reply(nil, error.localizedDescription) }
+  }
+}

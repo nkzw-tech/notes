@@ -1,7 +1,9 @@
 // @ts-check
 
+const { homedir } = require('node:os');
+const { existsSync, realpathSync } = require('node:fs');
 const { randomUUID } = require('node:crypto');
-const { dirname, join, resolve } = require('node:path');
+const { basename, dirname, join, resolve } = require('node:path');
 const { pathToFileURL } = require('node:url');
 const {
   app,
@@ -13,7 +15,9 @@ const {
   nativeTheme,
   screen,
   shell,
+  ShareMenu,
   systemPreferences,
+  webContents: contents,
 } = require('electron');
 const squirrelStartup = require('electron-squirrel-startup');
 const {
@@ -22,7 +26,9 @@ const {
   deleteInterview,
   formatDocumentContent,
   isWorkspaceRoot,
+  manageFile,
   normalizeDocumentPath,
+  resolveDocumentPath,
   restoreDocument,
 } = require('./document-service.cjs');
 const {
@@ -31,20 +37,46 @@ const {
   writeWindowState,
 } = require('./window-state.cjs');
 const {
-  initializeWorkspace,
   readWorkspacePath,
+  readWorkspacePaths,
   writeWorkspacePath,
 } = require('./workspace-config.cjs');
 
+const { inspectFolder, organizeFolder } = require('./folder-plan.cjs');
+const {
+  attachedTarget,
+  attachFolders,
+  describeFolders,
+  disposeFolder,
+  folderIndex,
+  prefix,
+} = require('./attached-folders.cjs');
 const { createWorkspaceSession } = require('./workspace-session.cjs');
 const { readOpenWindows, writeOpenWindows } = require('./open-windows.cjs');
 const { normalizeWindowLayout } = require('./window-layout.cjs');
 const { defaultWindowAppearance, normalizeWindowAppearance } = require('./window-appearance.cjs');
-const { isClearGlassAvailable, setClearGlass } = require('./liquid-glass.cjs');
+const {
+  cloudRequest,
+  folderDisplayName,
+  isClearGlassAvailable,
+  setClearGlass,
+} = require('./liquid-glass.cjs');
 
+const {
+  readText,
+  saveText,
+  listTextFiles,
+  normalizeTabs,
+  validTextPath,
+  resolveText,
+  formatText,
+} = require('./text-files.cjs');
 const appRoot = dirname(__dirname);
+const backgroundTest = process.env.NOTES_TEST_BACKGROUND === '1';
+if (backgroundTest && process.platform === 'darwin') app.setActivationPolicy('prohibited');
 const closingWindowIds = new Set();
 const windowSessions = new Map();
+const granted = new WeakMap();
 // Window toggles are independent and start off after reopening the app.
 const windowAppearances = new Map();
 const workspaceSessions = new Map();
@@ -80,7 +112,7 @@ const persistOpenWindows = () => {
   try {
     writeOpenWindows([...(quitSessions ?? windowSessions).values()], app.getPath('userData'));
   } catch (error) {
-    console.error('Failed to remember Notes windows:', error);
+    console.error('Failed to remember Idee windows:', error);
   }
 };
 
@@ -101,28 +133,65 @@ const captureWindowBounds = (window) => ({
   isMaximized: window.isMaximized(),
 });
 
-const getWorkspaceSession = (root) => {
-  if (!workspaceSessions.has(root)) {
+const sessionKey = (root, fileName) => (fileName ? join(root, fileName) : root);
+const getWorkspaceSession = (root, fileName = undefined, project = false) => {
+  const key = sessionKey(root, fileName);
+  if (!workspaceSessions.has(key)) {
     workspaceSessions.set(
-      root,
-      createWorkspaceSession(root, () =>
-        BrowserWindow.getAllWindows().filter(
-          (window) =>
-            !window.isDestroyed() &&
-            windowSessions.get(window.webContents.id)?.workspaceRoot === root,
-        ),
+      key,
+      createWorkspaceSession(
+        root,
+        () =>
+          BrowserWindow.getAllWindows().filter((window) => {
+            const session = windowSessions.get(window.webContents.id);
+            return (
+              !window.isDestroyed() &&
+              session?.workspaceRoot === root &&
+              session.fileName === fileName
+            );
+          }),
+        fileName,
+        project,
+        (path) => {
+          for (const [id, current] of windowSessions) {
+            if (
+              current?.workspaceRoot === root &&
+              current.fileName === fileName &&
+              current.textPath &&
+              (!path || path === current.textPath)
+            ) {
+              const target = contents.fromId(id);
+              if (target) sendToWebContents(target, 'notes:text-changed', current.textPath);
+            }
+          }
+        },
       ),
     );
   }
-  return workspaceSessions.get(root);
+  return workspaceSessions.get(key);
 };
+const releaseSession = (session) => {
+  if (!session.fileName && !session.project) return;
+  for (const other of windowSessions.values()) {
+    if (
+      other !== session &&
+      other.workspaceRoot === session.workspaceRoot &&
+      other.fileName === session.fileName
+    )
+      return;
+  }
+  const key = sessionKey(session.workspaceRoot, session.fileName);
+  workspaceSessions.get(key)?.stopWorkspaceWatchers();
+  workspaceSessions.delete(key);
+};
+const pickedFolders = new Map();
 
 const sessionForSender = (sender) => {
   const session = windowSessions.get(sender.id);
   if (!session) {
-    throw new Error('This Notes window is no longer available.');
+    throw new Error('This Idee window is no longer available.');
   }
-  return getWorkspaceSession(session.workspaceRoot);
+  return getWorkspaceSession(session.workspaceRoot, session.fileName, session.project);
 };
 const resolveWorkspaceRoot = () => {
   const workspaceArgumentIndex = process.argv.indexOf('--workspace');
@@ -142,8 +211,8 @@ const resolveWorkspaceRoot = () => {
     if (candidate) {
       const absolutePath = resolve(candidate);
       if (isWorkspaceRoot(absolutePath)) {
-        explicitWorkspaceRoot = absolutePath;
-        return absolutePath;
+        explicitWorkspaceRoot = realpathSync(absolutePath);
+        return explicitWorkspaceRoot;
       }
     }
   }
@@ -156,16 +225,35 @@ const resolveWorkspaceRoot = () => {
   return null;
 };
 
-const chooseWorkspace = async (browserWindow) => {
+const cloud = join(homedir(), 'Library', 'Mobile Documents', 'com~apple~CloudDocs');
+const checkFolder = (root) => {
+  if ([cloud, homedir(), '/'].includes(root))
+    throw new Error('Choose a dedicated folder for Idee.');
+};
+const chooseWorkspace = async (browserWindow, request = {}) => {
+  if (!browserWindow || browserWindow.isDestroyed()) return { canceled: true };
+  const senderId = browserWindow.webContents.id;
+  const picked = request.confirm ? pickedFolders.get(senderId) : null;
+  const selected = picked?.root;
+  if (request.confirm && !selected) throw new Error('Choose the folder again.');
+  const previous = request.path;
+  if (previous && (!readWorkspacePaths().includes(previous) || !existsSync(previous)))
+    throw new Error('This folder is unavailable. Choose the folder again.');
+  if (request.cloud && !existsSync(cloud))
+    throw new Error('Enable iCloud Drive in System Settings or choose a local folder.');
   const options = {
-    buttonLabel: 'Choose Workspace',
-    message: 'Choose a folder containing your Notes workspace',
+    defaultPath: request.cloud ? cloud : undefined,
+    buttonLabel: 'Choose folder',
+    message: 'Choose a folder for your Markdown files',
     properties: ['openDirectory', 'createDirectory'],
-    title: 'Open Notes Workspace',
+    title: 'Choose a folder',
   };
-  const selection = browserWindow
-    ? await dialog.showOpenDialog(browserWindow, options)
-    : await dialog.showOpenDialog(options);
+  const selection =
+    selected || previous
+      ? { canceled: false, filePaths: [selected || previous] }
+      : browserWindow
+        ? await dialog.showOpenDialog(browserWindow, options)
+        : await dialog.showOpenDialog(options);
   if (selection.canceled || !selection.filePaths[0]) {
     return { canceled: true };
   }
@@ -173,9 +261,47 @@ const chooseWorkspace = async (browserWindow) => {
     return { canceled: true };
   }
 
-  const selectedWorkspace = initializeWorkspace(selection.filePaths[0]);
+  const root = realpathSync(selection.filePaths[0]);
+  checkFolder(root);
+  if (request.pick) {
+    const preview = await inspectFolder(root);
+    pickedFolders.set(senderId, { root, paths: preview.paths });
+    return {
+      canceled: false,
+      workspacePath: root,
+      displayName: folderDisplayName(root),
+      ...preview,
+    };
+  }
+  if (selected && selected !== root) throw new Error('Choose the folder again.');
+  if (request.plan) {
+    if (!picked) throw new Error('Choose a folder before organizing it.');
+    if (
+      request.plan.moves.length &&
+      [...windowSessions.values()].some(
+        (session) =>
+          session.workspaceRoot === root ||
+          session.attachments?.some((folder) => folder.root === root),
+      )
+    )
+      throw new Error('Close this folder in Idee before moving its files.');
+    await organizeFolder(root, picked.paths, request.plan);
+  }
+  const selectedWorkspace = root;
+  pickedFolders.delete(senderId);
   writeWorkspacePath(selectedWorkspace);
   const session = windowSessions.get(browserWindow.webContents.id);
+  if (session.workspaceRoot !== selectedWorkspace && session.recoveryId === 'primary')
+    session.recoveryId = randomUUID();
+  releaseSession(session);
+  session.attachments?.forEach(disposeFolder);
+  delete session.attachments;
+  delete session.project;
+  delete session.fileName;
+  delete session.textPath;
+  delete session.tabs;
+  indexed.delete(session);
+  granted.delete(session);
   session.workspaceRoot = selectedWorkspace;
   delete session.activePath;
   workspaceRoot = selectedWorkspace;
@@ -199,17 +325,25 @@ const reportClosingSaveFailure = (webContents, result) => {
     webContents,
     'meetings:close-blocked',
     result.status === 'conflict'
-      ? 'Notes could not close because the file changed on disk. Resolve the conflict to finish closing.'
-      : `Notes could not close because saving failed: ${result.error}`,
+      ? 'Idee could not close because the file changed on disk. Resolve the conflict to finish closing.'
+      : `Idee could not close because saving failed: ${result.error}`,
   );
 };
+
+const editorTextSizeItem = (label, key, step) => ({
+  label,
+  accelerator: 'CommandOrControl+' + key,
+  click: (_item, win) => {
+    if (win instanceof BrowserWindow) win.webContents.send('notes:editor-text-size', step);
+  },
+});
 
 const buildApplicationMenu = () =>
   Menu.buildFromTemplate([
     ...(process.platform === 'darwin'
       ? [
           {
-            label: 'Notes',
+            label: 'Idee',
             submenu: [
               { role: 'about' },
               { type: 'separator' },
@@ -235,12 +369,28 @@ const buildApplicationMenu = () =>
         },
         {
           accelerator: 'CommandOrControl+O',
+          click: (_menuItem, browserWindow) => void pickMarkdown(browserWindow),
+          label: 'Open File…',
+        },
+        {
+          accelerator: 'CommandOrControl+Shift+O',
           click: (_menuItem, browserWindow) => {
             if (browserWindow instanceof BrowserWindow) {
               browserWindow.webContents.send('meetings:choose-workspace-requested');
             }
           },
           label: 'Open Workspace…',
+        },
+        {
+          label: 'Add Folder to Window…',
+          click: async (_menuItem, win) => {
+            if (!win || win.isDestroyed()) return;
+            const { canceled, filePaths } = await dialog.showOpenDialog(win, {
+              title: 'Add folder to window',
+              properties: ['openDirectory', 'multiSelections'],
+            });
+            if (!canceled && !win.isDestroyed()) addToWindow(win.webContents, filePaths);
+          },
         },
         { type: 'separator' },
         { accelerator: 'CommandOrControl+W', role: 'close' },
@@ -261,9 +411,9 @@ const buildApplicationMenu = () =>
           label: 'Toggle Developer Tools',
         },
         { type: 'separator' },
-        { role: 'resetZoom' },
-        { role: 'zoomIn' },
-        { role: 'zoomOut' },
+        editorTextSizeItem('Reset text size', '0', 0),
+        editorTextSizeItem('Increase text size', 'Plus', 1),
+        editorTextSizeItem('Decrease text size', '-', -1),
         { type: 'separator' },
         { role: 'togglefullscreen' },
       ],
@@ -271,6 +421,7 @@ const buildApplicationMenu = () =>
     { role: 'windowMenu' },
   ]);
 
+const inactiveLaunch = new WeakSet();
 const createWindow = ({ sourceWindow, restoredSession, openDocumentPicker = false } = {}) => {
   const sourceSession = sourceWindow && windowSessions.get(sourceWindow.webContents.id);
   const savedState = readWindowState(app.getPath('userData'));
@@ -279,7 +430,10 @@ const createWindow = ({ sourceWindow, restoredSession, openDocumentPicker = fals
     ? { ...restoredSession }
     : {
         recoveryId: randomUUID(),
-        workspaceRoot: sourceSession?.workspaceRoot ?? workspaceRoot,
+        workspaceRoot: sourceSession?.fileName
+          ? workspaceRoot
+          : (sourceSession?.workspaceRoot ?? workspaceRoot),
+        ...(sourceSession?.project ? { project: true } : {}),
         ...(openDocumentPicker ? { activePath: null } : {}),
       };
   session.layout = normalizeWindowLayout(session.layout ?? inheritedLayout);
@@ -306,18 +460,20 @@ const createWindow = ({ sourceWindow, restoredSession, openDocumentPicker = fals
     minHeight: 520,
     minWidth: 320,
     show: false,
-    title: 'Notes',
+    ...(backgroundTest ? { focusable: false, skipTaskbar: true } : {}),
+    title: 'Idee',
     titleBarStyle: useMacVibrancy ? 'hiddenInset' : 'default',
     ...(useMacVibrancy
       ? {
-          // Center the 12px native controls in the 44px renderer title bar.
-          trafficLightPosition: { x: 12, y: 16 },
+          // Center the 12px native controls in the 60px renderer title bar.
+          trafficLightPosition: { x: 12, y: 24 },
           transparent: true,
           vibrancy: 'under-window',
           visualEffectState: 'followWindow',
         }
       : {}),
     webPreferences: {
+      backgroundThrottling: !backgroundTest,
       contextIsolation: true,
       nodeIntegration: false,
       preload: join(__dirname, 'preload.cjs'),
@@ -326,10 +482,12 @@ const createWindow = ({ sourceWindow, restoredSession, openDocumentPicker = fals
     ...(validatedState ? { x: validatedState.x, y: validatedState.y } : { center: true }),
   });
 
-  if (validatedState?.isMaximized) {
+  // Preserve the user's foreground app during a save-aware development restart.
+  if (!ready && process.argv.includes('--background')) inactiveLaunch.add(window);
+  if (!backgroundTest && validatedState?.isMaximized) {
     window.maximize();
   }
-  if (validatedState?.isFullScreen) {
+  if (!backgroundTest && validatedState?.isFullScreen) {
     window.setFullScreen(true);
   }
 
@@ -337,12 +495,14 @@ const createWindow = ({ sourceWindow, restoredSession, openDocumentPicker = fals
   windowAppearances.set(windowWebContentsId, { ...defaultWindowAppearance });
   session.bounds = captureWindowBounds(window);
   windowSessions.set(windowWebContentsId, session);
-  getWorkspaceSession(session.workspaceRoot);
+  getWorkspaceSession(session.workspaceRoot, session.fileName, session.project);
   persistOpenWindows();
   // Show the committed editor (or workspace/error screen) as the first frame.
   // ready-to-show can fire on the empty HTML before renderer initialization.
-  window.webContents.once('did-fail-load', () => window.show());
-  window.webContents.once('render-process-gone', () => window.show());
+  if (!backgroundTest) {
+    window.webContents.once('did-fail-load', () => window.show());
+    window.webContents.once('render-process-gone', () => window.show());
+  }
   const rememberBounds = () => {
     if (!quitSessions) {
       session.bounds = captureWindowBounds(window);
@@ -372,8 +532,11 @@ const createWindow = ({ sourceWindow, restoredSession, openDocumentPicker = fals
     try {
       writeWindowState({ ...session.bounds, layout: session.layout }, app.getPath('userData'));
     } catch (error) {
-      console.error('Failed to remember the last Notes window:', error);
+      console.error('Failed to remember the last Idee window:', error);
     }
+    session.attachments?.forEach(disposeFolder);
+    releaseSession(session);
+    pickedFolders.delete(windowWebContentsId);
     windowSessions.delete(windowWebContentsId);
     windowAppearances.delete(windowWebContentsId);
     persistOpenWindows();
@@ -382,6 +545,22 @@ const createWindow = ({ sourceWindow, restoredSession, openDocumentPicker = fals
   window.webContents.setWindowOpenHandler(({ url }) => {
     void shell.openExternal(url);
     return { action: 'deny' };
+  });
+  window.webContents.on('before-input-event', (event, input) => {
+    if (
+      input.type === 'keyDown' &&
+      (process.platform === 'darwin' ? input.meta : input.control) &&
+      !input.alt &&
+      !input.shift &&
+      input.key.toLowerCase() === 'w' &&
+      (!session.fileName || session.attachments?.length) &&
+      (session.tabs?.length > 1 ||
+        attachedTarget(session.attachments, session.textPath) ||
+        (!session.fileName && session.textPath))
+    ) {
+      event.preventDefault();
+      window.webContents.send('notes:close-tab');
+    }
   });
   window.webContents.on('will-navigate', (event, url) => {
     const target = new URL(url);
@@ -402,7 +581,22 @@ const createWindow = ({ sourceWindow, restoredSession, openDocumentPicker = fals
 
 ipcMain.on('meetings:bootstrap', (event) => {
   const session = windowSessions.get(event.sender.id);
+  const workspaces = readWorkspacePaths();
+  const roots = new Set(workspaces);
+  if (session?.workspaceRoot && !session.fileName) roots.add(session.workspaceRoot);
   event.returnValue = {
+    attachments: describeFolders(session),
+    project: Boolean(session?.project),
+    textPath: session?.textPath,
+    tabs: session?.tabs,
+    explicitWorkspace: Boolean(
+      session?.project ||
+      (explicitWorkspaceRoot && session?.workspaceRoot === explicitWorkspaceRoot),
+    ),
+    fileName: session?.fileName,
+    workspaces,
+    appleCloud: process.platform === 'darwin',
+    workspaceNames: Object.fromEntries([...roots].map((root) => [root, folderDisplayName(root)])),
     layout: session?.layout ?? null,
     windowAppearance: windowAppearances.get(event.sender.id),
     clearGlassAvailable: process.platform === 'darwin' && isClearGlassAvailable(),
@@ -459,11 +653,13 @@ ipcMain.handle('meetings:window-appearance', (event, value) => {
   return appearance;
 });
 ipcMain.on('meetings:renderer-ready', (event) => {
+  if (backgroundTest) return;
   const window = BrowserWindow.getAllWindows().find(
     (window) => window.webContents === event.sender,
   );
   if (window && !window.isDestroyed() && !closingWindowIds.has(event.sender.id)) {
-    window.show();
+    if (inactiveLaunch.delete(window)) window.showInactive();
+    else window.show();
   }
 });
 ipcMain.on('meetings:window-state', (event, state) => {
@@ -480,6 +676,18 @@ ipcMain.on('meetings:window-state', (event, state) => {
     if (path) {
       session.activePath = path;
     }
+  }
+  if ((!session.fileName || session.attachments?.length) && state.tabs) {
+    const attached = (path) => !!attachedTarget(session.attachments, path);
+    session.tabs = normalizeTabs(state.tabs, (p) => attached(p) || p === session.fileName);
+    if (
+      state.textPath &&
+      session.tabs.includes(state.textPath) &&
+      (attached(state.textPath) ||
+        (session.fileName ? state.textPath === session.fileName : validTextPath(state.textPath)))
+    )
+      session.textPath = state.textPath;
+    else delete session.textPath;
   }
   scheduleWindowState();
 });
@@ -511,11 +719,49 @@ ipcMain.handle('meetings:copy-markdown', (event, content) => {
 ipcMain.handle('meetings:load-workspace', (event) =>
   sessionForSender(event.sender).loadWorkspaceSnapshot(),
 );
-ipcMain.handle('meetings:choose-workspace', (event) => {
+ipcMain.handle('meetings:preferences', (event, request) => {
+  const root = sessionForSender(event.sender).requireWorkspaceRoot();
+  const { cloudSettings } = require('./cloud-settings.cjs');
+  return cloudSettings({
+    root,
+    request,
+    storage: app.getPath('userData'),
+    choose: () =>
+      dialog.showOpenDialog(BrowserWindow.fromWebContents(event.sender), {
+        defaultPath: cloud,
+        title: 'Choose a private settings folder',
+        message: 'Use a separate iCloud Drive folder for Idee settings.json.',
+        properties: ['openDirectory', 'createDirectory'],
+      }),
+  });
+});
+ipcMain.handle('meetings:cloud', async (event, path, action) => {
+  const session = sessionForSender(event.sender);
+  const root = session.documentRoot(path);
+  if (!['status', 'download', 'keep', 'refresh'].includes(action))
+    throw Error('Unknown iCloud action.');
+  const { absolutePath } = resolveDocumentPath(root, path);
+  const result = await cloudRequest(absolutePath, action === 'refresh' ? 'status' : action);
+  if (action === 'refresh' && !result.missing && !result.error)
+    session.scheduleDocumentChange(path);
+  return result;
+});
+ipcMain.handle('meetings:share', async (event, path, reveal = false) => {
+  const root = sessionForSender(event.sender).documentRoot(path);
+  const file = path === '' ? root : resolveDocumentPath(root, path).absolutePath;
+  if (realpathSync(file) !== (path === '' ? realpathSync(root) : join(realpathSync(root), path)))
+    throw new Error('Cannot share a linked file.');
+  if (process.platform === 'darwin' && !reveal) {
+    const window = BrowserWindow.fromWebContents(event.sender);
+    if (!window || window.isDestroyed()) throw Error('Reopen the note before sharing.');
+    new ShareMenu({ filePaths: [file] }).popup({ window });
+  } else shell.showItemInFolder(file);
+});
+ipcMain.handle('meetings:choose-workspace', (event, request) => {
   const browserWindow = BrowserWindow.getAllWindows().find(
     (window) => window.webContents === event.sender,
   );
-  return chooseWorkspace(browserWindow);
+  return chooseWorkspace(browserWindow, request);
 });
 ipcMain.handle('meetings:create-document', async (event, request) => {
   const session = sessionForSender(event.sender);
@@ -527,8 +773,26 @@ ipcMain.handle('meetings:create-document', async (event, request) => {
   session.publishSavedDocument(document, event.sender);
   return document;
 });
-ipcMain.handle('meetings:delete-document', (event, request) =>
-  deleteDocument({ ...request, root: sessionForSender(event.sender).requireWorkspaceRoot() }),
+ipcMain.handle('meetings:manage-file', async (event, request) => {
+  const session = sessionForSender(event.sender);
+  const result = await manageFile(session.requireWorkspaceRoot(), request, (path) =>
+    shell.trashItem(path),
+  );
+  if ('document' in result) {
+    session.rememberWrite(result.document);
+    session.publishSavedDocument(result.document, event.sender);
+  } else {
+    session.scheduleWorkspaceMetadataChange();
+  }
+  return result;
+});
+ipcMain.handle('meetings:delete-document', (event, { path, baseHash }) =>
+  deleteDocument({
+    path,
+    baseHash,
+    remove: (file) => shell.trashItem(file),
+    root: sessionForSender(event.sender).requireWorkspaceRoot(),
+  }),
 );
 ipcMain.handle('meetings:complete-interview', (event, request) =>
   deleteInterview({ ...request, root: sessionForSender(event.sender).requireWorkspaceRoot() }),
@@ -553,38 +817,233 @@ ipcMain.on('meetings:save-document-sync', (event, request) => {
         event.sender,
         'meetings:close-blocked',
         result.status === 'conflict'
-          ? 'Notes could not close because the file changed on disk. Resolve the conflict to finish closing.'
-          : `Notes could not close because saving failed: ${result.error}`,
+          ? 'Idee could not close because the file changed on disk. Resolve the conflict to finish closing.'
+          : `Idee could not close because saving failed: ${result.error}`,
       );
     }
   }
   event.returnValue = result;
 });
-ipcMain.handle('meetings:format-document', (event, request) =>
-  formatDocumentContent({
+ipcMain.handle('meetings:format-document', (event, request) => {
+  const session = windowSessions.get(event.sender.id);
+  if (granted.get(session)?.has(request.path)) {
+    const target = attachedTarget(session.attachments, request.path);
+    if (target)
+      return formatText(target.folder.root, { ...request, path: target.path }, 'attachment');
+    return formatText(session.workspaceRoot, request, !!session.fileName);
+  }
+  return formatDocumentContent({
     ...request,
-    root: sessionForSender(event.sender).requireWorkspaceRoot(),
-  }),
-);
+    root: sessionForSender(event.sender).documentRoot(request.path),
+  });
+});
 ipcMain.handle('meetings:restore-document', async (event, request) => {
   const session = sessionForSender(event.sender);
   const document = await restoreDocument({
     ...request,
-    root: session.requireWorkspaceRoot(),
+    root: session.documentRoot(request.path),
   });
   session.rememberWrite(document);
   session.publishSavedDocument(document, event.sender);
   return document;
 });
 
+// Only a native picker or Finder drop grants access outside a workspace. The main
+// process owns the index, so a renderer cannot invent a path to read or save.
+const indexed = new WeakMap();
+const indexProject = async (session) => {
+  if (!session?.workspaceRoot || session.fileName) throw Error('Open a project first.');
+  const root = session.workspaceRoot;
+  const files = await listTextFiles(root);
+  if (session.workspaceRoot !== root) throw Error('The project changed.');
+  indexed.set(session, new Set(files));
+  return files;
+};
+ipcMain.handle('notes:index', (event) => {
+  const session = windowSessions.get(event.sender.id);
+  if (session?.fileName) return validTextPath(session.fileName, true) ? [session.fileName] : [];
+  return indexProject(session);
+});
+ipcMain.handle('notes:read-text', async (event, path) => {
+  const session = windowSessions.get(event.sender.id);
+  if (!session?.workspaceRoot) throw Error('Choose a file first.');
+  const root = session.workspaceRoot;
+  const target = attachedTarget(session.attachments, path);
+  if (target) {
+    const files = await indexFolder(event.sender, session, target.folder);
+    if (!files.has(target.path)) throw Error('File is unavailable or ignored.');
+  } else if (session.fileName) {
+    if (session.fileName !== path) throw Error('Choose that file in the picker.');
+  } else {
+    if (!indexed.has(session)) await indexProject(session);
+    if (!indexed.get(session)?.has(path)) throw Error('File is unavailable or ignored.');
+  }
+  const document = target
+    ? await readText(target.folder.root, target.path, 'attachment')
+    : await readText(root, path, !!session.fileName);
+  if (target && !session.attachments?.includes(target.folder)) throw Error('Folder closed.');
+  if (session.workspaceRoot !== root) throw Error('The project changed.');
+  const opened = granted.get(session) ?? new Set();
+  opened.add(path);
+  granted.set(session, opened);
+  return { ...document, path };
+});
+ipcMain.handle('notes:save-text', async (event, request) => {
+  const session = windowSessions.get(event.sender.id);
+  if (!session || !granted.get(session)?.has(request.path))
+    throw Error('Open the file before saving.');
+  const target = attachedTarget(session.attachments, request.path);
+  const result = target
+    ? await saveText(target.folder.root, { ...request, path: target.path }, 'attachment')
+    : await saveText(session.workspaceRoot, request, !!session.fileName);
+  result.document.path = request.path;
+  reportClosingSaveFailure(event.sender, result);
+  return result;
+});
+
+function addToWindow(sender, paths) {
+  const session = windowSessions.get(sender.id);
+  try {
+    const folders = attachFolders(session, paths, checkFolder);
+    persistOpenWindows();
+    sendToWebContents(sender, 'notes:folders', { folders, reveal: true });
+  } catch (error) {
+    sendToWebContents(sender, 'notes:folders', { error: error.message });
+  }
+}
+ipcMain.on('notes:drop-folders', (event, paths) => addToWindow(event.sender, paths));
+
+const indexFolder = (sender, session, folder) =>
+  folderIndex(folder, (path, refresh) => {
+    if (sender.isDestroyed() || !session.attachments?.includes(folder)) return;
+    if (refresh) sendToWebContents(sender, 'notes:folder-index', folder.id);
+    else if (
+      session.textPath?.startsWith(prefix(folder)) &&
+      (!path || prefix(folder) + path === session.textPath)
+    )
+      sendToWebContents(sender, 'notes:text-changed', session.textPath);
+  });
+
+ipcMain.handle('notes:list-folder', async (event, id) => {
+  const session = windowSessions.get(event.sender.id);
+  const folder = session?.attachments?.find((item) => item.id === id);
+  if (!folder) throw Error('Folder closed.');
+  const files = await indexFolder(event.sender, session, folder);
+  return session.attachments?.includes(folder) ? [...files] : [];
+});
+ipcMain.handle('notes:folder-action', (event, id, action) => {
+  const session = windowSessions.get(event.sender.id);
+  const folder = session?.attachments?.find((item) => item.id === id);
+  if (!folder) return;
+  if (action === 'window') return openPath(folder.root);
+  if (action === 'close') {
+    const belongs = (key) => key?.startsWith(prefix(folder));
+    // The editor flushed before requesting close. Persist the fallback here too,
+    // since the next renderer layout update can arrive after this request.
+    if (belongs(session.textPath)) {
+      if (validTextPath(session.fileName, true)) session.textPath = session.fileName;
+      else delete session.textPath;
+    }
+    session.attachments = session.attachments.filter((item) => item !== folder);
+    session.tabs = session.tabs?.filter((path) => !belongs(path));
+    for (const path of granted.get(session) ?? [])
+      if (belongs(path)) granted.get(session).delete(path);
+    disposeFolder(folder);
+  } else if (action === 'tree' || action === 'open') folder.view = action;
+  else if (action === 'Markdown' || action === 'Document') folder.mode = action;
+  else return;
+  persistOpenWindows();
+  sendToWebContents(event.sender, 'notes:folders', { folders: describeFolders(session) });
+});
+const openPath = (path) => {
+  try {
+    const folder = isWorkspaceRoot(path);
+    const root = realpathSync(folder ? path : dirname(path));
+    const fileName = folder ? undefined : basename(path);
+    if (folder) {
+      checkFolder(root);
+    } else if (validTextPath(fileName, true)) {
+      resolveText(root, fileName, true);
+    } else {
+      const { absolutePath } = resolveDocumentPath(root, fileName);
+      if (!existsSync(absolutePath)) throw new Error('The file is no longer available.');
+    }
+    const existing = BrowserWindow.getAllWindows().find((window) => {
+      const session = windowSessions.get(window.webContents.id);
+      return session?.workspaceRoot === root && session.fileName === fileName;
+    });
+    if (existing) {
+      if (backgroundTest) return;
+      if (existing.isMinimized()) existing.restore();
+      existing.show();
+      existing.focus();
+      return;
+    }
+    createWindow({
+      restoredSession: {
+        workspaceRoot: root,
+        recoveryId: randomUUID(),
+        ...(fileName
+          ? {
+              fileName,
+              ...(validTextPath(fileName, true)
+                ? { textPath: fileName }
+                : { activePath: fileName }),
+            }
+          : {
+              project: !readWorkspacePaths().includes(root),
+            }),
+      },
+    });
+  } catch (error) {
+    if (backgroundTest) throw error;
+    dialog.showErrorBox('Could not open file or folder', error.message);
+  }
+};
+
+const pickMarkdown = async (parent) => {
+  const options = {
+    title: 'Open file',
+    properties: ['openFile', 'multiSelections'],
+  };
+  const result = parent
+    ? await dialog.showOpenDialog(parent, options)
+    : await dialog.showOpenDialog(options);
+  if (!result.canceled) for (const path of result.filePaths) openPath(path);
+};
+ipcMain.handle('meetings:open-markdown', (event) =>
+  pickMarkdown(BrowserWindow.fromWebContents(event.sender)),
+);
+
+const fileArguments = (argv, cwd) =>
+  argv
+    .slice(1)
+    .flatMap((arg, index) =>
+      argv[index] !== '--workspace' && !arg.startsWith('-') && /\.(md|markdown)$/i.test(arg)
+        ? [resolve(cwd, arg)]
+        : [],
+    );
+const pendingFiles = [];
+let ready = false;
+const requestFile = (path) => (ready ? openPath(path) : pendingFiles.push(path));
+
 const lock = !squirrelStartup && app.requestSingleInstanceLock();
 if (squirrelStartup || !lock) {
   app.quit();
 } else {
-  app.setName('Notes');
-  app.on('second-instance', () => {
+  app.setName('Idee');
+  app.on('open-file', (event, path) => {
+    event.preventDefault();
+    requestFile(path);
+  });
+  app.on('second-instance', (_event, argv, cwd) => {
+    const files = fileArguments(argv, cwd);
+    if (files.length) {
+      files.forEach(requestFile);
+      return;
+    }
     const window = BrowserWindow.getAllWindows()[0];
-    if (window) {
+    if (window && !backgroundTest) {
       if (window.isMinimized()) {
         window.restore();
       }
@@ -603,9 +1062,10 @@ if (squirrelStartup || !lock) {
       systemPreferences.on('accent-color-changed', updateSystemAccent);
     }
     const resolvedWorkspaceRoot = resolveWorkspaceRoot();
-    workspaceRoot = resolvedWorkspaceRoot ? initializeWorkspace(resolvedWorkspaceRoot) : '';
+    workspaceRoot = resolvedWorkspaceRoot ?? '';
     Menu.setApplicationMenu(buildApplicationMenu());
     const openWindows = readOpenWindows(app.getPath('userData'));
+    const files = [...pendingFiles, ...fileArguments(process.argv, process.cwd())];
     if (openWindows.length) {
       for (const session of openWindows) {
         createWindow({ restoredSession: session });
@@ -616,9 +1076,11 @@ if (squirrelStartup || !lock) {
       ) {
         createWindow();
       }
-    } else {
+    } else if (!files.length) {
       createWindow({ restoredSession: { recoveryId: 'primary', workspaceRoot } });
     }
+    ready = true;
+    files.forEach(openPath);
   });
   app.on('activate', () => {
     if (BrowserWindow.getAllWindows().length === 0) {

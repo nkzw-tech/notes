@@ -1,0 +1,322 @@
+.documentPanes {
+  --nkzw-code-size: calc(15px + var(--text-size-offset, 0px));
+  --nkzw-source-size: var(--nkzw-code-size);
+  display: contents;
+}
+.documentPanes[data-companion='true'] {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+  grid-template-rows: minmax(0, 1fr);
+  flex: 1;
+  min-height: 0;
+}
+.documentPanes[data-companion='true'] .textPane {
+  border-left: 1px solid var(--nkzw-border);
+}
+.documentPanes[data-companion='true'] .document-scroll {
+  --document-gutter: 24px;
+}
+.textPane,
+.textScroll {
+  display: flex;
+  min-width: 0;
+  min-height: 0;
+  flex: 1;
+  flex-direction: column;
+}
+.textScroll {
+  overflow: auto;
+}
+.textPane .nkzw-code-editor {
+  flex: 1;
+  min-height: 120px;
+  background: transparent;
+}
+.textPane .deskFoot {
+  flex: none;
+  gap: 12px;
+  justify-content: space-between;
+}
+.textPane .fileLocation {
+  min-width: 0;
+  overflow: hidden;
+}
+.textPane .notes-editor-notice {
+  overflow: auto;
+  max-height: 64%;
+  flex-shrink: 0;
+}
+.textPane .notes-editor-notice pre {
+  max-width: 100%;
+  overflow: auto;
+  user-select: text;
+}
+.main:has(.fileTabs, .textPane) {
+  container: desk / inline-size;
+}
+.fileTabs {
+  display: flex;
+  flex: 1;
+  min-width: 0;
+  gap: 4px;
+  overflow-x: auto;
+  overscroll-behavior-x: contain;
+  scrollbar-width: none;
+  -webkit-app-region: no-drag;
+  align-items: center;
+}
+.toolbar:has(.fileTabs) > .grow {
+  display: none;
+}
+.openFiles {
+  display: flex;
+  flex-direction: column;
+  max-height: min(28vh, 280px);
+  overflow: auto;
+  scrollbar-width: thin;
+  margin-inline: -4px;
+}
+.openFilesHeading,
+.projectItem > button:first-child,
+.quickMatches button {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  text-align: start;
+  border: 0;
+  cursor: pointer;
+  color: inherit;
+  font: inherit;
+  background: none;
+  padding: 0;
+  min-width: 0;
+  border-radius: var(--nkzw-radius);
+  user-select: none;
+}
+.openFilesHeading {
+  font-size: 13px;
+  font-weight: 550;
+  color: var(--nkzw-muted);
+  padding: 6px 8px;
+}
+.openFilesHeading[aria-expanded='true'] svg:first-child {
+  transform: rotate(90deg);
+}
+.projectItem {
+  display: flex;
+  flex: none;
+  align-items: center;
+  gap: 2px;
+  border-radius: var(--nkzw-radius);
+  padding-inline-end: 4px;
+  min-width: 0;
+  max-width: 100%;
+  font-size: 14px;
+}
+.projectItem > button:first-child {
+  flex: 1;
+  padding: 6px 6px 6px 24px;
+  min-height: 34px;
+}
+.fileTabs .projectItem {
+  font-size: 13px;
+  max-width: min(100%, 230px);
+}
+.fileTabs .projectItem > button:first-child {
+  padding-inline-start: 10px;
+}
+.fileTabs .projectItem .projectIcon {
+  width: 16px;
+}
+.projectItem .nkzw-button {
+  width: 23px;
+  height: 23px;
+  min-height: 0;
+  min-width: 0;
+  padding: 0;
+  color: var(--nkzw-muted);
+  flex: none;
+}
+.projectItem .nkzw-button svg {
+  width: 14px;
+  height: 14px;
+}
+.projectItem > button:first-child span,
+.projectItem small,
+.quickMatches :is(small, span) {
+  text-overflow: ellipsis;
+  overflow: hidden;
+  white-space: nowrap;
+  min-width: 0;
+}
+.projectItem small {
+  color: var(--nkzw-muted);
+  max-width: 42%;
+}
+.openFilesHeading:hover,
+.projectItem:hover,
+.quickMatches button:hover {
+  background: var(--nkzw-hover);
+}
+.projectItem[data-current='true'],
+.quickMatches button[aria-current='true'] {
+  background: var(--nkzw-nav-selected);
+  color: var(--nkzw-accent);
+}
+.projectIcon {
+  color: var(--nkzw-muted);
+  flex: none;
+}
+.projectIcon[data-language='TypeScript'] {
+  color: var(--nkzw-info);
+}
+.projectIcon[data-language='CSS'] {
+  color: var(--nkzw-purple-text);
+}
+.projectIcon[data-language='JSON'] {
+  color: var(--nkzw-orange-text);
+}
+.sidebar-footer .quickLink {
+  font-size: 13px;
+  gap: 6px;
+  color: var(--nkzw-muted);
+  padding-inline: 6px;
+}
+.quickFiles {
+  width: min(520px, calc(100vw - 32px));
+}
+.quickMatches {
+  height: min(320px, 50vh);
+  min-height: 0;
+  overflow: auto;
+  scrollbar-width: thin;
+  margin-top: 10px;
+}
+.quickMatches button {
+  width: 100%;
+  min-height: 40px;
+  padding: 8px 12px;
+  font-size: 14px;
+  gap: 12px;
+}
+.quickMatches span {
+  font-weight: 500;
+}
+.quickMatches small {
+  margin-left: auto;
+  font-size: 13px;
+  color: var(--nkzw-muted);
+  max-width: 48%;
+  direction: rtl;
+  text-align: right;
+}
+.quickMatches p {
+  color: var(--nkzw-muted);
+  padding: 16px;
+  text-align: center;
+}
+@container desk (max-width:760px) {
+  .toolbar:has(.fileTabs) {
+    flex-wrap: wrap;
+    height: auto;
+    row-gap: 0;
+    padding-block: 8px;
+  }
+  .toolbar:has(.fileTabs) > .grow {
+    display: block;
+  }
+  .toolbar .fileTabs {
+    order: 2;
+    flex: 0 0 100%;
+    padding-top: 6px;
+  }
+  .documentPanes[data-companion='true'] {
+    grid-template-columns: minmax(0, 1fr);
+    grid-template-rows: minmax(0, 1fr) minmax(0, 1fr);
+  }
+  .documentPanes[data-companion='true'] .textPane {
+    border-left: none;
+    border-top: 1px solid var(--nkzw-border);
+  }
+}
+.sidebar-footer {
+  container: foot / inline-size;
+}
+.sidebar-footer .quickLink {
+  white-space: nowrap;
+  flex: none;
+}
+@container foot (max-width:305px) {
+  .sidebar-footer .quickLabel {
+    display: none;
+  }
+  .sidebar-footer .quickLink {
+    gap: 0;
+    width: 30px;
+  }
+}
+@container foot (max-width:192px) {
+  .sidebar-footer .nkzw-button {
+    width: 26px;
+    min-width: 0;
+    padding: 2px;
+  }
+}
+@container desk (max-width:422px) {
+  .toolbar .notePin {
+    display: none;
+  }
+  .toolbar:has(.fileTabs) .nkzw-segments {
+    font-size: 12px;
+    min-width: 0;
+  }
+  .toolbar:has(.fileTabs) .nkzw-segments label {
+    padding-inline: 5px;
+  }
+}
+@container desk (max-width:360px) {
+  .toolbar:has(.fileTabs) .nkzw-segments {
+    max-width: 155px;
+    font-size: 11px;
+  }
+}
+
+[data-attachment] {
+  margin-block-end: 8px;
+}
+.attachedHead {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+}
+.attachedHead .openFilesHeading {
+  flex: 1;
+  font-size: 14px;
+  color: inherit;
+  padding-inline: 4px;
+  min-height: 34px;
+}
+.attachedHead .openFilesHeading svg {
+  flex: none;
+  color: var(--nkzw-muted);
+}
+.navigation [data-attachment] .nkzw-tree button[aria-expanded] > svg {
+  color: var(--nkzw-muted);
+}
+.attachedHead .openFilesHeading span {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.attachedHead .openFilesHeading:hover {
+  background: var(--nkzw-hover);
+}
+[data-attachment] > :is(.nkzw-tree, .fileRow, .openFilesHeading) {
+  margin-inline-start: 16px;
+  width: calc(100% - 16px);
+}
+.navigation [data-attachment] .nkzw-tree button {
+  min-height: 32px;
+  font-size: 14px;
+  gap: 6px;
+}

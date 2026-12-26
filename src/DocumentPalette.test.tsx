@@ -10,6 +10,7 @@ import { DocumentPalette } from './DocumentPalette.tsx';
   true;
 
 const roots: Array<Root> = [];
+const dialog = () => document.querySelector('[role="dialog"].document-palette')!;
 
 afterEach(async () => {
   for (const root of roots.splice(0)) {
@@ -67,18 +68,18 @@ describe('DocumentPalette creation flow', () => {
       });
 
       const findButton = (label: string) =>
-        [...container.querySelectorAll('button')].find((button) =>
+        [...dialog().querySelectorAll('button')].find((button) =>
           button.textContent?.includes(label),
         );
 
       await act(async () => findButton('Create document')?.click());
-      expect(container.textContent).toContain('Regular doc');
-      expect(container.textContent).toContain('Interview');
-      expect(container.textContent).toContain('Report');
-      expect(container.textContent).toContain('Person');
+      expect(dialog().textContent).toContain('Regular doc');
+      expect(dialog().textContent).toContain('Interview');
+      expect(dialog().textContent).toContain('Report');
+      expect(dialog().textContent).toContain('Person');
 
       await act(async () => findButton('Interview')?.click());
-      const input = container.querySelector('input')!;
+      const input = dialog().querySelector('input')!;
       await act(async () => {
         const setValue = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value')?.set;
         setValue?.call(input, 'Ada Example');
@@ -125,11 +126,11 @@ describe('DocumentPalette creation flow', () => {
     });
 
     const findCompleteButton = () =>
-      [...container.querySelectorAll('button')].find((button) =>
+      [...dialog().querySelectorAll('button')].find((button) =>
         button.textContent?.includes('Complete Interview'),
       );
     await act(async () => findCompleteButton()?.click());
-    expect(container.textContent).toContain('Permanently delete interviews/15-candidate-name.md');
+    expect(dialog().textContent).toContain('Permanently delete interviews/15-candidate-name.md');
 
     await act(async () => findCompleteButton()?.click());
     expect(onCompleteInterview).toHaveBeenCalledWith('interviews/15-candidate-name.md');
@@ -167,12 +168,12 @@ describe('DocumentPalette creation flow', () => {
     });
 
     const findDeleteButton = () =>
-      [...container.querySelectorAll('button')].find((button) =>
+      [...dialog().querySelectorAll('button')].find((button) =>
         button.textContent?.includes('Delete document'),
       );
 
     await act(async () => findDeleteButton()?.click());
-    expect(container.textContent).toContain('Permanently delete docs/design-notes.md');
+    expect(dialog().textContent).toContain('Permanently delete docs/design-notes.md');
     expect(onDeleteDocument).not.toHaveBeenCalled();
 
     await act(async () => findDeleteButton()?.click());

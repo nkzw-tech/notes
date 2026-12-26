@@ -1,13 +1,23 @@
 // @ts-check
 
 const { createHash, randomUUID } = require('node:crypto');
-const { link, mkdir, open, readFile, readdir, rename, stat, unlink } = require('node:fs/promises');
+const {
+  lstat,
+  link,
+  mkdir,
+  open,
+  readFile,
+  readdir,
+  rename,
+  stat,
+  unlink,
+} = require('node:fs/promises');
 const { dirname, resolve } = require('node:path');
 
 const LEGACY_AGENTS_PATH = 'AGENTS.md';
 const WORKSPACE_SETTINGS_PATH = 'config/workspace.json';
 const MAX_DOCUMENT_BYTES = 2 * 1024 * 1024;
-const CREATION_KINDS = new Set(['doc', 'interview', 'person', 'report']);
+const CREATION_KINDS = new Set(['doc', 'meeting', 'interview', 'person', 'report']);
 let pendingCreation = Promise.resolve();
 
 /** @param {string} content */
@@ -106,12 +116,24 @@ const parseWorkspaceSettings = (content) => {
 /** @param {{nextInterviewNumber: number; nextPersonNumber: number}} settings */
 const serializeWorkspaceSettings = (settings) => `${JSON.stringify(settings, null, 2)}\n`;
 
+const optional = async (operation) => {
+  try {
+    return await operation;
+  } catch (error) {
+    if (error.code !== 'ENOENT') throw error;
+    return null;
+  }
+};
+const entriesIn = async (root, name) =>
+  (await optional(readdir(resolve(root, name), { withFileTypes: true }))) ?? [];
+const readTemplate = async (root, path) =>
+  (await optional(readFile(resolve(root, path), 'utf8'))) ??
+  readFile(resolve(__dirname, '..', 'workspace-starter', path), 'utf8');
+
 /** @param {string} root @param {'interview' | 'person'} counter */
 const readExistingMaximum = async (root, counter) => {
   if (counter === 'interview') {
-    const entries = await readdir(resolve(root, 'interviews'), {
-      withFileTypes: true,
-    });
+    const entries = await entriesIn(root, 'interviews');
     return entries.reduce((maximum, entry) => {
       const number = entry.isFile() ? Number(entry.name.match(/^(\d+)-/)?.[1] ?? 0) : 0;
       return Math.max(maximum, number);
@@ -119,8 +141,8 @@ const readExistingMaximum = async (root, counter) => {
   }
 
   const [peopleEntries, reportEntries] = await Promise.all([
-    readdir(resolve(root, 'people'), { withFileTypes: true }),
-    readdir(resolve(root, 'reports'), { withFileTypes: true }),
+    entriesIn(root, 'people'),
+    entriesIn(root, 'reports'),
   ]);
   let maximum = peopleEntries.reduce((current, entry) => {
     const number = entry.isFile() ? Number(entry.name.match(/^(\d+)-/)?.[1] ?? 0) : 0;
@@ -220,7 +242,10 @@ const readInterviewQuestions = async (root) => {
     if (/** @type {NodeJS.ErrnoException} */ (error).code !== 'ENOENT') {
       throw error;
     }
-    return readFile(resolve(root, 'docs', 'behavioral.md'), 'utf8');
+    return (
+      (await optional(readFile(resolve(root, 'docs', 'behavioral.md'), 'utf8'))) ??
+      readTemplate(root, 'interviews/_behavioral.md')
+    );
   }
 };
 
@@ -271,9 +296,16 @@ const readStoredDocument = async (root, path) => {
 };
 
 /**
- * @param {{kind: 'doc' | 'interview' | 'person' | 'report'; root: string; title: string}} request
+ * @param {{kind: 'doc' | 'meeting' | 'interview' | 'person' | 'report'; root: string; title: string; organized?:boolean; person?:string; when?:string}} request
  */
-const createWorkspaceDocumentUnlocked = async ({ kind, root, title: rawTitle }) => {
+const createWorkspaceDocumentUnlocked = async ({
+  kind,
+  root,
+  title: rawTitle,
+  person,
+  when,
+  organized,
+}) => {
   if (!CREATION_KINDS.has(kind)) {
     throw new Error(`Invalid document kind: ${kind}`);
   }
@@ -281,37 +313,85 @@ const createWorkspaceDocumentUnlocked = async ({ kind, root, title: rawTitle }) 
   const slug = slugifyTitle(title);
   const counter =
     kind === 'interview' ? 'interview' : kind === 'person' || kind === 'report' ? 'person' : null;
-  const counterState = counter ? await readWorkspaceSettingsState(root) : null;
+  const directory = {
+    doc: 'docs',
+    person: 'people',
+    report: 'reports',
+    interview: 'interviews',
+    meeting: 'meetings',
+  }[kind];
+  const folder = resolve(root, directory);
+  const useRoot =
+    kind === 'doc' &&
+    (organized === false || (organized === undefined && !(await optional(lstat(folder)))));
+  if (!useRoot) {
+    for (const name of new Set([
+      directory,
+      ...(counter
+        ? [
+            'config',
+            'people',
+            'reports',
+            'docs',
+            'AGENTS.md',
+            WORKSPACE_SETTINGS_PATH,
+            directory + '/_template.md',
+            'interviews/_behavioral.md',
+            'docs/behavioral.md',
+          ]
+        : []),
+    ])) {
+      if ((await optional(lstat(resolve(root, name))))?.isSymbolicLink())
+        throw new Error('Linked workspace paths cannot be used.');
+    }
+    await mkdir(folder, { recursive: true });
+  }
+  const legacy =
+    counter &&
+    ((await optional(lstat(resolve(root, WORKSPACE_SETTINGS_PATH)))) ||
+      (organized === undefined && (await optional(lstat(resolve(root, LEGACY_AGENTS_PATH))))));
+  const counterState = legacy ? await readWorkspaceSettingsState(root) : null;
   const counterKey = counter === 'interview' ? 'nextInterviewNumber' : 'nextPersonNumber';
   const number = counter
-    ? Math.max(counterState.settings[counterKey], (await readExistingMaximum(root, counter)) + 1)
+    ? Math.max(
+        counterState?.settings[counterKey] ?? 1,
+        (await readExistingMaximum(root, counter)) + 1,
+      )
     : null;
 
   let path;
   let content;
   if (kind === 'doc') {
-    path = `docs/${slug}.md`;
+    path = useRoot ? (slug === 'agents' ? 'agents-note.md' : slug + '.md') : `docs/${slug}.md`;
     content = `# ${title}\n`;
+  } else if (kind === 'meeting') {
+    path = 'meetings/' + slug + '.md';
+    content = '# ' + title + '\n\n## Agenda\n\n- \n\n## Follow-ups\n\n- [ ] \n';
   } else if (kind === 'interview') {
     path = `interviews/${String(number).padStart(2, '0')}-${slug}.md`;
     const [template, behavioral] = await Promise.all([
-      readFile(resolve(root, 'interviews', '_template.md'), 'utf8'),
+      readTemplate(root, 'interviews/_template.md'),
       readInterviewQuestions(root),
     ]);
     content = `${replaceHeading(template, `# ${number}. ${title}`).trimEnd()}\n\n${behavioral}`;
   } else if (kind === 'person') {
     path = `people/${String(number).padStart(2, '0')}-${slug}.md`;
-    const template = await readFile(resolve(root, 'people', '_template.md'), 'utf8');
+    const template = await readTemplate(root, 'people/_template.md');
     content = replaceHeading(template, `# ${number}. ${title}`);
   } else {
     path = `reports/${slug}.md`;
-    const template = await readFile(resolve(root, 'reports', '_template.md'), 'utf8');
+    const template = await readTemplate(root, 'reports/_template.md');
     content = replaceHeading(template, `# ${title}`).replace(
       /(^\*\*Person number:\*\*[ \t]*)\d+([ \t]*$)/m,
       `$1${number}$2`,
     );
   }
 
+  const details = [];
+  if (person?.trim()) details.push('**With:** ' + normalizeTitle(person));
+  if (when && /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}$/.test(when))
+    details.push('**When:** ' + when.replace('T', ' '));
+  if (details.length) content = content.replace('\n', () => '\n\n' + details.join('\n\n') + '\n');
   if (Buffer.byteLength(content, 'utf8') > MAX_DOCUMENT_BYTES) {
     throw new Error('Created document exceeds the 2 MB limit.');
   }
@@ -349,7 +429,7 @@ const createWorkspaceDocumentUnlocked = async ({ kind, root, title: rawTitle }) 
 };
 
 /**
- * @param {{kind: 'doc' | 'interview' | 'person' | 'report'; root: string; title: string}} request
+ * @param {{kind: 'doc' | 'meeting' | 'interview' | 'person' | 'report'; root: string; title: string; organized?:boolean; person?:string; when?:string}} request
  */
 const createWorkspaceDocument = async (request) => {
   const previousCreation = pendingCreation;

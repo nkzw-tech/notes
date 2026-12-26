@@ -1,10 +1,10 @@
-# Contributing to Notes
+# Contributing to Idee
 
 ## AI assistance notice
 
 > [!IMPORTANT]
 >
-> If you use any kind of AI assistance to contribute to Notes, disclose it in the pull request.
+> If you use any kind of AI assistance to contribute to Idee, disclose it in the pull request.
 
 Include the extent of the assistance, such as research, documentation, tests, or code generation. Disclose AI-generated pull request responses as well. Trivial tab completion limited to a keyword or short phrase does not need disclosure.
 
@@ -14,7 +14,7 @@ Thanks to [Ghostty's contribution guidelines](https://github.com/ghostty-org/gho
 
 ## Requirements
 
-Notes uses Node.js 23 or newer and pnpm 12. The native application requires a platform supported by Electron.
+Idee uses Node.js 23 or newer and pnpm 12. The native application requires a platform supported by Electron.
 
 ## Development
 

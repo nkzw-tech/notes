@@ -3,6 +3,7 @@
 #import <objc/runtime.h>
 #include <node_api.h>
 #include <cstring>
+#include <string>
 
 // Only the main process passes handles obtained from BrowserWindow. No native
 // pointer or view manipulation is exposed to the renderer.
@@ -143,6 +144,8 @@ static napi_value fail(napi_env env, const char* message) {
   return nullptr;
 }
 
+#import "CloudBridge.h"
+
 static napi_value isSupported(napi_env env, napi_callback_info info) {
   bool supported = false;
   if (@available(macOS 26.0, *)) supported = true;
@@ -169,7 +172,7 @@ static NSWindow* windowFromHandle(napi_env env, napi_value value) {
   }
   NSView* view = (__bridge NSView*)pointer;
   NSWindow* window = view.window;
-  if (!window) fail(env, "The Notes window is no longer available.");
+  if (!window) fail(env, "The Idee window is no longer available.");
   return window;
 }
 
@@ -275,8 +278,31 @@ static napi_value inspect(napi_env env, napi_callback_info info) {
   return result;
 }
 
+// Finder can give an iCloud app's Documents directory a different visible name.
+static napi_value folderDisplayName(napi_env env, napi_callback_info info) {
+  @autoreleasepool {
+    size_t argc = 1, length = 0;
+    napi_value path, result;
+    if (napi_get_cb_info(env, info, &argc, &path, nullptr, nullptr) != napi_ok || argc != 1 ||
+        napi_get_value_string_utf8(env, path, nullptr, 0, &length) != napi_ok) {
+      return fail(env, "Expected a folder path.");
+    }
+    std::string buffer(length + 1, '\0');
+    if (napi_get_value_string_utf8(env, path, buffer.data(), buffer.size(), &length) != napi_ok) {
+      return fail(env, "Could not read the folder path.");
+    }
+    NSString* folder = [NSString stringWithUTF8String:buffer.c_str()];
+    NSString* name = [NSFileManager.defaultManager displayNameAtPath:folder];
+    napi_create_string_utf8(env, name.UTF8String ?: "", NAPI_AUTO_LENGTH, &result);
+    return result;
+  }
+}
+
 static napi_value initialize(napi_env env, napi_value exports) {
   const napi_property_descriptor properties[] = {
+    {"cloudRequest", nullptr, cloudRequest, nullptr, nullptr, nullptr, napi_default, nullptr},
+    {"checkCloudWrite", nullptr, checkCloudWrite, nullptr, nullptr, nullptr, napi_default, nullptr},
+    {"folderDisplayName", nullptr, folderDisplayName, nullptr, nullptr, nullptr, napi_default, nullptr},
     {"isSupported", nullptr, isSupported, nullptr, nullptr, nullptr, napi_default, nullptr},
     {"setEnabled", nullptr, setEnabled, nullptr, nullptr, nullptr, napi_default, nullptr},
     {"inspect", nullptr, inspect, nullptr, nullptr, nullptr, napi_default, nullptr},

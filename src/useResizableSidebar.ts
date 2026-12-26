@@ -1,15 +1,8 @@
-import { useCallback, useState, type PointerEvent as ReactPointerEvent } from 'react';
+import { useCallback, type PointerEvent as ReactPointerEvent } from 'react';
 import { clampSidebarWidth } from './sidebarWidth.ts';
 
-type UseResizableSidebarOptions = {
-  onWidthCommit?: (width: number) => void;
-  readWidth: () => number;
-};
-
-export function useResizableSidebar({ onWidthCommit, readWidth }: UseResizableSidebarOptions) {
-  const [sidebarWidth, setSidebarWidth] = useState(readWidth);
-
-  const resizeSidebar = useCallback(
+export function useResizableSidebar(setSidebarWidth: (width: number) => void) {
+  return useCallback(
     (event: ReactPointerEvent<HTMLDivElement>) => {
       if (event.button !== 0) {
         return;
@@ -33,8 +26,8 @@ export function useResizableSidebar({ onWidthCommit, readWidth }: UseResizableSi
           handle.releasePointerCapture(event.pointerId);
         }
         handle.removeEventListener('pointermove', handleMove);
-        handle.removeEventListener('pointerup', handleEnd);
-        handle.removeEventListener('pointercancel', handleEnd);
+        handle.removeEventListener('pointerup', cleanup);
+        handle.removeEventListener('pointercancel', cleanup);
         handle.classList.remove('dragging');
         document.body.style.cursor = '';
       };
@@ -43,20 +36,10 @@ export function useResizableSidebar({ onWidthCommit, readWidth }: UseResizableSi
         setSidebarWidth(clampSidebarWidth(moveEvent.clientX - shellRect.left));
       };
 
-      const handleEnd = () => {
-        cleanup();
-        setSidebarWidth((width) => {
-          onWidthCommit?.(width);
-          return width;
-        });
-      };
-
       handle.addEventListener('pointermove', handleMove);
-      handle.addEventListener('pointerup', handleEnd);
-      handle.addEventListener('pointercancel', handleEnd);
+      handle.addEventListener('pointerup', cleanup);
+      handle.addEventListener('pointercancel', cleanup);
     },
-    [onWidthCommit],
+    [setSidebarWidth],
   );
-
-  return { resizeSidebar, sidebarWidth };
 }

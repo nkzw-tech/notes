@@ -8,7 +8,6 @@ import type { Plugin, ViteDevServer } from 'vite-plus';
 import { defineConfig } from 'vite-plus';
 import {
   createDocumentMiddleware,
-  DOCUMENT_DIRECTORIES,
   listDocuments,
   normalizeDocumentPath,
   readDocument,
@@ -86,10 +85,7 @@ const documentServicePlugin = (): Plugin => {
     relative(workspaceRoot, absolutePath).replaceAll('\\', '/') === WORKSPACE_METADATA_PATH;
 
   const attachWatcher = (server: ViteDevServer) => {
-    server.watcher.add([
-      ...[...DOCUMENT_DIRECTORIES].map((directory) => resolve(workspaceRoot, directory)),
-      resolve(workspaceRoot, WORKSPACE_METADATA_PATH),
-    ]);
+    server.watcher.add(workspaceRoot);
 
     let metadataGeneration = 0;
 
@@ -261,6 +257,31 @@ export default defineConfig({
     options: { typeAware: true, typeCheck: true },
     overrides: [{ env: { node: true }, files: ['forge.config.cjs'] }],
   },
+  // Keep Apollo’s conditional stylesheet imports in Vite and prebundle the editor
+  // dependencies together so every extension sees one ProseMirror instance.
+  optimizeDeps: {
+    exclude: ['@nkzw/design', '@nkzw/design-editor'],
+    include: [
+      '@tiptap/react',
+      '@tiptap/core',
+      '@tiptap/extension-code-block',
+      '@tiptap/extension-image',
+      '@tiptap/extension-list',
+      '@tiptap/extension-table',
+      '@tiptap/pm/model',
+      '@tiptap/pm/state',
+      '@tiptap/pm/view',
+      '@tiptap/starter-kit',
+      'debug',
+      'format',
+      'mdast-util-from-markdown',
+      'mdast-util-to-markdown',
+      'mdast-util-gfm',
+      '@base-ui/react/*',
+      'use-sync-external-store/shim',
+      'use-sync-external-store/shim/with-selector',
+    ],
+  },
   plugins: [react(), babel({ presets: [reactCompilerPreset()] }), documentServicePlugin()],
   run: {
     tasks: {
@@ -277,5 +298,6 @@ export default defineConfig({
       'src/**/*.test.{ts,tsx}',
     ],
     maxWorkers: Math.max(1, Math.min(4, Math.floor(availableParallelism() / 6))),
+    setupFiles: ['./src/testSetup.ts'],
   },
 });

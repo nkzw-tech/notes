@@ -35,6 +35,7 @@ export type MeetingDocument = StoredDocument & {
     | 'Reports'
     | 'Meetings Overview'
     | 'Upcoming Meetings';
+  heading?: string;
   id: string;
   number: number | null;
   title: string;
@@ -76,11 +77,21 @@ const decodeSidebarLine = (value: string) =>
     .replace(/\\\s*$/, '')
     .trim();
 
-const getTitle = (content: string, path: string) => {
-  const rawHeading = content.match(/^#\s+(.+)$/m)?.[1];
-  const heading = rawHeading ? decodeSidebarText(rawHeading).trim() : null;
-  return heading ?? path.replace(/\.md$/, '').split('/').at(-1) ?? path;
+export const openingTitle = (content: string) => {
+  const first = content.replace(/^\uFEFF?(?:[ \t]*\r?\n)*/, '');
+  const heading =
+    first.match(/^ {0,3}#[ \t]+([^\r\n]+)/)?.[1]?.replace(/[ \t]+#+[ \t]*$/, '') ??
+    first.match(
+      /^ {0,3}(?![ #>\t]|[-+*]\s|\d+[.)]\s|\u0060\u0060\u0060|~~~)([^\r\n]+)\r?\n {0,3}=+[ \t]*(?:\r?\n|$)/,
+    )?.[1];
+  return heading ? decodeSidebarText(heading).trim() || null : null;
 };
+
+const fileTitle = (path: string) =>
+  path
+    .replace(/\.(md|markdown)$/i, '')
+    .split('/')
+    .at(-1) ?? path;
 
 const getCue = (content: string) => {
   const cue = content.match(/^\*\*(?:Retrieval cue|Cue):\*\*\s*(.+)$/m)?.[1];
@@ -148,6 +159,7 @@ export const createMeetingDocument = (
   peoplePaths: ReadonlySet<string>,
 ): MeetingDocument => {
   const archived = isArchived(document.content);
+  const heading = openingTitle(document.content) ?? undefined;
   const group = getGroup(document.path, archived, peoplePaths.has(document.path));
   const cue = document.path.startsWith('reports/')
     ? getReportCue(document.content)
@@ -158,9 +170,10 @@ export const createMeetingDocument = (
     archived,
     cue: group === 'Upcoming Meetings' ? getUpcomingCue(cue) : cue,
     group,
-    id: document.path.replace(/\.md$/, ''),
+    heading,
+    id: document.path.replace(/\.(md|markdown)$/i, ''),
     number: getNumber(document.path),
-    title: getTitle(document.content, document.path),
+    title: heading ?? fileTitle(document.path),
   };
 };
 
@@ -211,7 +224,7 @@ export const replaceDocument = (
 
 export const resolveMarkdownPath = (currentPath: string, href: string) => {
   const withoutHash = href.split('#')[0];
-  if (!withoutHash?.endsWith('.md')) {
+  if (!withoutHash || !/\.(md|markdown)$/i.test(withoutHash)) {
     return null;
   }
 

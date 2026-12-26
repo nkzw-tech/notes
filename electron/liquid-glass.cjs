@@ -1,5 +1,7 @@
 // @ts-check
 
+const { basename } = require('node:path');
+
 let binding;
 let loadError;
 
@@ -18,6 +20,8 @@ const getBinding = () => {
   return binding;
 };
 
+const folderDisplayName = (path) => getBinding()?.folderDisplayName?.(path) || basename(path);
+
 const isClearGlassAvailable = () => Boolean(getBinding()?.isSupported());
 
 const setClearGlass = (window, enabled) => {
@@ -26,7 +30,7 @@ const setClearGlass = (window, enabled) => {
     if (enabled) {
       throw new Error(
         loadError
-          ? 'Clear Liquid Glass could not load. Rebuild the Notes app to enable it.'
+          ? 'Clear Liquid Glass could not load. Rebuild the Idee app to enable it.'
           : 'Clear Liquid Glass requires macOS 26 or later.',
       );
     }
@@ -35,4 +39,19 @@ const setClearGlass = (window, enabled) => {
   native.setEnabled(window.getNativeWindowHandle(), enabled);
 };
 
-module.exports = { isClearGlassAvailable, setClearGlass };
+async function cloudRequest(path, action = 'status') {
+  const native = getBinding();
+  if (!native?.cloudRequest) {
+    if (action !== 'status') throw Error('iCloud is unavailable on this device.');
+    return {};
+  }
+  return JSON.parse(await native.cloudRequest(path, action));
+}
+const checkCloudWrite = (path) => getBinding()?.checkCloudWrite?.(path);
+module.exports = {
+  cloudRequest,
+  checkCloudWrite,
+  folderDisplayName,
+  isClearGlassAvailable,
+  setClearGlass,
+};

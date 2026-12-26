@@ -33,6 +33,11 @@ const storage = {
 
 beforeEach(() => {
   storage.clear();
+  // ProseMirror measures the selection after focus changes. jsdom has no range layout.
+  Object.assign(Range.prototype, {
+    getBoundingClientRect: () => new DOMRect(),
+    getClientRects: () => [],
+  });
   Object.defineProperty(document, 'elementFromPoint', {
     configurable: true,
     value: () => null,
@@ -82,56 +87,41 @@ describe('EditableMarkdown blank space', () => {
         />,
       ),
     );
-    const editor = container.querySelector<HTMLElement>('.notes-editor-content')!;
+    const editor = container.querySelector<HTMLElement>('.nkzw-markdown-content')!;
     vi.spyOn(editor, 'getBoundingClientRect').mockReturnValue(new DOMRect(20, 20, 400, 200));
     return { editor, scroll: container.querySelector<HTMLElement>('.document-scroll')! };
   };
 
   test.each(['First paragraph\n\nLast paragraph\n', ''])(
-    'clicking below the document focuses its end without editing: %j',
+    'allows native selection to start anywhere on the canvas without editing: %j',
     async (content) => {
       const { editor, scroll } = await renderEditor(content);
-      const selection = window.getSelection()!;
-      await act(async () => {
-        editor.focus();
-        selection.selectAllChildren(editor);
-        selection.collapseToStart();
-      });
-      const click = new MouseEvent('mousedown', {
-        bubbles: true,
-        cancelable: true,
-        clientY: 250,
-      });
-      await act(async () => scroll.dispatchEvent(click));
-      expect(click.defaultPrevented).toBe(true);
-      expect(document.activeElement).toBe(editor);
-      expect(selection.isCollapsed).toBe(true);
-      const remaining = document.createRange();
-      remaining.selectNodeContents(editor);
-      remaining.setStart(selection.anchorNode!, selection.anchorOffset);
-      expect(remaining.toString()).toBe('');
+      for (const [clientX, clientY] of [
+        [100, 5],
+        [5, 100],
+        [450, 100],
+        [100, 250],
+      ]) {
+        for (const target of [scroll, editor]) {
+          const down = new MouseEvent('mousedown', {
+            bubbles: true,
+            cancelable: true,
+            clientX,
+            clientY,
+          });
+          await act(async () => target.dispatchEvent(down));
+          expect(down.defaultPrevented).toBe(false);
+        }
+      }
       expect(api.saveDocument).not.toHaveBeenCalled();
       expect(window.localStorage.getItem(RECOVERY_DRAFT_KEY)).toBeNull();
     },
   );
 
-  test('restores focus from another control after a click below the document', async () => {
-    const { editor, scroll } = await renderEditor();
-    const button = document.createElement('button');
-    document.body.append(button);
-    button.focus();
-    await act(async () => {
-      scroll.dispatchEvent(new MouseEvent('mousedown', { bubbles: true, clientY: 250 }));
-    });
-    expect(document.activeElement).toBe(editor);
-    expect(window.getSelection()!.isCollapsed).toBe(true);
-  });
-
-  test('leaves text clicks, side margins, context clicks, and read-only documents alone', async () => {
+  test('leaves text clicks, context clicks, and read-only documents alone', async () => {
     const { editor, scroll } = await renderEditor();
     for (const [target, options] of [
       [editor.firstElementChild!, { clientY: 250 }],
-      [scroll, { clientY: 100 }],
       [scroll, { button: 2, clientY: 250 }],
       [scroll, { clientY: 250, ctrlKey: true }],
     ] satisfies Array<[Element, MouseEventInit]>) {
@@ -197,7 +187,7 @@ describe('EditableMarkdown recovery integration', () => {
       path: diskDocument.path,
     });
     expect(container.querySelector('[data-kind="conflict"]')).toBeNull();
-    expect(container.querySelector('.notes-editor-content')?.textContent).toBe(
+    expect(container.querySelector('.nkzw-markdown-content')?.textContent).toBe(
       'Text from the interrupted session',
     );
     expect(ref.current!.hasUnsavedChanges()).toBe(false);
@@ -248,7 +238,7 @@ describe('EditableMarkdown recovery integration', () => {
     });
 
     expect(container.textContent).toContain('Unsaved text from the previous session was recovered');
-    expect(container.querySelector('.notes-editor-content')?.getAttribute('contenteditable')).toBe(
+    expect(container.querySelector('.nkzw-markdown-content')?.getAttribute('contenteditable')).toBe(
       'false',
     );
 

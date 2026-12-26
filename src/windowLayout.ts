@@ -15,6 +15,7 @@ export type WindowLayout = {
   sectionExpanded: Partial<Record<CollapsibleGroup, boolean>>;
   sidebarCollapsed: boolean;
   sidebarWidth: number;
+  textSizeOffset?: number;
 };
 
 const sectionStorageKey = (group: CollapsibleGroup) =>
@@ -48,9 +49,13 @@ export const readWindowLayout = (): WindowLayout => {
   return { sectionExpanded, sidebarCollapsed, sidebarWidth };
 };
 
-export const persistWindowLayout = (layout: WindowLayout, activePath?: string | null) => {
+export const persistWindowLayout = (
+  layout: WindowLayout,
+  activePath?: string | null,
+  files?: { tabs: Array<string>; textPath: string | null },
+) => {
   if (window.meetings?.updateWindowState) {
-    window.meetings.updateWindowState({ activePath, layout });
+    window.meetings.updateWindowState({ activePath, layout, ...files });
     return;
   }
   // Browser previews keep their existing local preferences.
