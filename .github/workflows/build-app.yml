@@ -87,6 +87,19 @@ jobs:
           sudo apt-get update
           sudo apt-get install -y fakeroot rpm
       - run: vpr make:${{ matrix.platform }}
+      - name: Verify the Windows archive
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: |
+          $version = $env:TAG_NAME -replace '^idee-v', ''
+          $archive = "out/make/zip/win32/x64/Idee-win32-x64-$version.zip"
+          $folder = Join-Path $env:RUNNER_TEMP 'verify'
+          Expand-Archive -LiteralPath $archive -DestinationPath $folder
+          foreach ($file in 'Idee.exe', 'resources/app/dist/index.html', 'resources/app/electron/main.cjs') {
+            if (!(Test-Path -LiteralPath (Join-Path $folder $file) -PathType Leaf)) {
+              throw "Missing $file in $archive"
+            }
+          }
       - name: Verify and attach installers
         env:
           GH_TOKEN: ${{ github.token }}
@@ -99,8 +112,7 @@ jobs:
             test "$(rpm -qp --queryformat '%{NAME}' "${assets[1]}")" = idee
           else
             assets=("out/make/zip/win32/x64/Idee-win32-x64-${TAG_NAME#idee-v}.zip")
-            unzip -tq "${assets[0]}" Idee.exe
-          fi
+            fi
           gh release upload "$TAG_NAME" "${assets[@]}" --clobber
 
   macos:
