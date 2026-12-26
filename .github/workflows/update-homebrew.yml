@@ -55,10 +55,10 @@ jobs:
                 version "0.0.0"
                 sha256 "0000000000000000000000000000000000000000000000000000000000000000"
 
-                url "https://github.com/nkzw-tech/notes/releases/download/idee-v#{version}/Idee-darwin-arm64-#{version}.zip"
+                url "https://github.com/nkzw-tech/idee/releases/download/idee-v#{version}/Idee-darwin-arm64-#{version}.zip"
                 name "Idee"
                 desc "Local-first Markdown and text editor"
-                homepage "https://github.com/nkzw-tech/notes"
+                homepage "https://github.com/nkzw-tech/idee"
 
                 livecheck do
                   url :url
@@ -74,7 +74,7 @@ jobs:
               end
             CASK
           end
-          cask = File.read(path)
+          cask = File.read(path).gsub('github.com/nkzw-tech/notes', 'github.com/nkzw-tech/idee')
           version_line = /^  version "([0-9]+\.[0-9]+\.[0-9]+(?:-beta\.[0-9]+)?)"$/
           sha_line = /^  sha256 "[a-f0-9]{64}"$/
           abort 'Unexpected cask format' unless cask.scan(version_line).one? && cask.scan(sha_line).one?

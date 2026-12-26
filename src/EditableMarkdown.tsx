@@ -1,13 +1,20 @@
 import { forwardRef, useEffect, useImperativeHandle, useRef, useState } from 'react';
 import { isAttached } from './attached.ts';
 import type { StoredDocument } from './content.ts';
-import { formatDocument, SaveConflictError, restoreDocument, saveDocument } from './documentApi.ts';
+import {
+  formatDocument,
+  manageFile,
+  SaveConflictError,
+  restoreDocument,
+  saveDocument,
+} from './documentApi.ts';
 import {
   clearRecoveryDraft,
   matchesStorage,
   textDraftStorage,
   readRecoveryDraft,
   type RecoveryDraft,
+  withFinalNewline,
   writeRecoveryDraft,
 } from './draftRecovery.ts';
 import { captureEditorView, restoreEditorView } from './editorView.ts';
@@ -37,6 +44,16 @@ const toStoredDocument = (document: PersistedMeetingDocument): StoredDocument =>
 
 const persistenceAdapter: MarkdownPersistenceAdapter<PersistedMeetingDocument> = {
   async save({ content, document, keepalive }) {
+    if (!document.path) {
+      const result = await manageFile({ content, folder: '', type: 'create' });
+      if (!('document' in result)) {
+        throw new Error('Could not create the note.');
+      }
+      return {
+        document: toPersistentDocument(result.document),
+        status: result.document.content === content ? 'saved' : 'conflict',
+      };
+    }
     try {
       return {
         document: toPersistentDocument(
@@ -129,7 +146,7 @@ export const EditableMarkdown = forwardRef<
   const storedDocumentRef = useRef<StoredDocument>(openedDocument);
   const [recoveryDraft, setRecoveryDraft] = useState<RecoveryDraft | null>(() => {
     return openedDraft &&
-      !matchesStorage(openedDraft.content, openedDocument.content, literal) &&
+      !matchesStorage(openedDraft.content, openedDocument.content) &&
       openedDraft.baseHash !== openedDocument.hash
       ? openedDraft
       : null;
@@ -145,7 +162,7 @@ export const EditableMarkdown = forwardRef<
       return;
     }
     recoveredRef.current = true;
-    if (matchesStorage(openedDraft.content, openedDocument.content, literal)) {
+    if (matchesStorage(openedDraft.content, openedDocument.content)) {
       clearRecoveryDraft(openedDocument.path, storage);
       return;
     }
@@ -158,7 +175,7 @@ export const EditableMarkdown = forwardRef<
       editor.setMarkdown(openedDraft.content);
       void editor.flush();
     }
-  }, [literal, storage, openedDocument, openedDraft]);
+  }, [storage, openedDocument, openedDraft]);
 
   useEffect(() => {
     // Own lifecycle flushing here. A second beforeunload listener in the
@@ -252,11 +269,20 @@ export const EditableMarkdown = forwardRef<
         setFormatError(false);
         const request = (async () => {
           let content = editor.getMarkdown();
+          if (!storedDocumentRef.current.path) {
+            if (!editor.hasUnsavedChanges()) {
+              return true;
+            }
+            if (!(await editor.flush())) {
+              return false;
+            }
+            content = editor.getMarkdown();
+          }
 
           while (true) {
             const formattedContent = await formatDocument({
               content,
-              path: document.path,
+              path: storedDocumentRef.current.path,
             });
             const currentContent = editor.getMarkdown();
 
@@ -265,11 +291,8 @@ export const EditableMarkdown = forwardRef<
               continue;
             }
 
-            const editorContent =
-              !literal && formattedContent.endsWith('\n')
-                ? formattedContent.slice(0, -1)
-                : formattedContent;
-            if (editorContent === currentContent) {
+            const editorContent = withFinalNewline(formattedContent);
+            if (editorContent === withFinalNewline(currentContent)) {
               return editor.flush({ ensureNewline: true });
             }
 
@@ -325,7 +348,7 @@ export const EditableMarkdown = forwardRef<
         }
         try {
           const restored = await restoreDocument({
-            content: `${editor.getMarkdown()}\n`,
+            content: withFinalNewline(editor.getMarkdown()),
             path: document.path,
           });
           editor.applyExternalChange(toPersistentDocument(restored));
@@ -390,12 +413,13 @@ export const EditableMarkdown = forwardRef<
         mode={mode}
         onDocumentChange={(persistentDocument) => {
           const storedDocument = toStoredDocument(persistentDocument);
+          const previousPath = storedDocumentRef.current.path;
           storedDocumentRef.current = storedDocument;
           let editorContent = editorRef.current?.getMarkdown();
           if (editorContent === undefined) {
             // A navigation flush may acknowledge after the editor detaches.
             const draft = readRecoveryDraft(storage);
-            if (draft?.path === storedDocument.path) {
+            if (draft?.path === previousPath) {
               editorContent = draft.content;
             }
           }
@@ -403,9 +427,9 @@ export const EditableMarkdown = forwardRef<
           if (
             !recoveryDraft &&
             editorContent !== undefined &&
-            matchesStorage(editorContent, storedDocument.content, literal)
+            matchesStorage(editorContent, storedDocument.content)
           ) {
-            clearRecoveryDraft(storedDocument.path, storage);
+            clearRecoveryDraft(previousPath, storage);
           } else if (!recoveryDraft && editorContent !== undefined) {
             setRecoveryStorageError(
               !writeRecoveryDraft(
@@ -423,17 +447,21 @@ export const EditableMarkdown = forwardRef<
         onLocalChange={(content) => {
           setFormatError(false);
           const storedDocument = storedDocumentRef.current;
+          if (!storedDocument.path && !content) {
+            clearRecoveryDraft('', storage);
+            return;
+          }
           setRecoveryStorageError(
             !writeRecoveryDraft(
               {
                 baseHash: storedDocument.hash,
                 content,
-                path: document.path,
+                path: storedDocument.path,
               },
               storage,
             ),
           );
-          onLocalChange(document.path, content);
+          onLocalChange(storedDocument.path, content);
         }}
         onNavigate={onNavigate}
         onStatusChange={onStatusChange}
@@ -445,7 +473,7 @@ export const EditableMarkdown = forwardRef<
             ? undefined
             : async (content) => {
                 const copy = await restoreDocument({
-                  content: content + '\n',
+                  content: withFinalNewline(content),
                   path: document.path.replace(/\.(md|markdown)$/i, '-copy-' + Date.now() + '.md'),
                 });
                 onStoredChange(copy);

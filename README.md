@@ -4,7 +4,7 @@ Idee is a local-first Markdown and text editor built with [Apollo](https://desig
 
 ## Install the beta
 
-[Download Idee for Mac, Windows or Linux](https://github.com/nkzw-tech/notes/releases). Choose the latest release named Idee.
+[Download Idee for Mac, Windows or Linux](https://github.com/nkzw-tech/idee/releases). Choose the latest release named Idee.
 
 - **Mac with Apple Silicon** — On macOS 13 or newer, unzip the Mac download and drag `Idee.app` into Applications.
 - **Windows x64** — Extract the ZIP and open `Idee.exe`.
@@ -28,6 +28,8 @@ Open **Schedule** or **People** to group notes by time or person. New entries ke
 
 Use <kbd>⌘</kbd><kbd>P</kbd> to search and switch between files. Use <kbd>⌘</kbd><kbd>K</kbd> to open the command palette. With text selected in either editor, it opens the link editor instead. Paste a URL over selected text to link it directly. With text selected, <kbd>⌘</kbd><kbd>Shift</kbd><kbd>B</kbd> toggles a blockquote. With no selection it toggles the sidebar. On Windows/Linux, use <kbd>Ctrl</kbd> instead of <kbd>⌘</kbd>.
 
+In Markdown source, Tab indents a list item or selected lines and Shift+Tab outdents them. Press Escape followed by Tab to move focus out of the editor.
+
 Use ⌘F to search the active editor and Enter or Shift+Enter to jump between matches. Press Escape to return to the editor. In Markdown source and code, ⌘⌥F opens find and replace. Use ⌘⇧F to focus the sidebar search.
 
 On desktop, use ⌘+ and ⌘− to adjust editor text in the current window. Press ⌘0 to restore the default size. Use Ctrl on Windows and Linux.
@@ -38,9 +40,9 @@ Idee autosaves after 100 ms of inactivity without formatting. Saves add a missin
 
 Use <kbd>⌘</kbd><kbd>Shift</kbd><kbd>C</kbd> to copy the entire active note as Markdown, including unsaved edits. Ordinary <kbd>⌘</kbd><kbd>C</kbd> still copies the selection.
 
-Open another window with **File → New Window** or <kbd>⌘</kbd><kbd>N</kbd> (<kbd>Ctrl</kbd><kbd>N</kbd> on Windows/Linux) to view notes side by side. New windows start blank with the document picker focused: type to search and press Enter to open a note, or Escape to leave the window blank. Each window navigates independently, and saved edits update other windows on the same workspace. Concurrent edits require resolving a conflict before saving. Each window keeps its own crash recovery draft.
+Open another window with **File → New Window** or <kbd>⌘</kbd><kbd>N</kbd> (<kbd>Ctrl</kbd><kbd>N</kbd> on Windows/Linux) to view notes side by side. New windows and the space left after closing the last tab start with a blank editor. Start typing to save a note as `untitled.md` in the workspace root. If that name is taken, Idee uses `untitled (1).md`, then `untitled (2).md` and so on. Open an existing file with <kbd>⌘</kbd><kbd>P</kbd> or <kbd>Ctrl</kbd><kbd>P</kbd>. Each window navigates independently, and saved edits update other windows on the same workspace. Concurrent edits require resolving a conflict before saving. Each window keeps its own crash recovery draft.
 
-New windows inherit the focused window's sidebar layout. Quitting the app restores all open windows on the next launch, including their notes, sidebar visibility and width, expanded sections, and window positions. Closing a window with <kbd>⌘</kbd><kbd>W</kbd> removes it from that session. If you close every window, the next window uses the last closed window's layout.
+New windows inherit the focused window’s editor mode and sidebar layout. Switch between Document, Markdown and Split independently in each window. Quitting the app restores all open windows on the next launch, including their notes, editor mode, sidebar visibility and width, expanded sections, and window positions. Closing a window with <kbd>⌘</kbd><kbd>W</kbd> removes it from that session. If you close every window, the next window uses the last closed window’s editor mode and layout.
 
 ## Workspaces
 
@@ -51,6 +53,25 @@ Choose your tools, then pick a folder on your device or in iCloud Drive. Idee fi
 - **Choose another folder** leaves the selection untouched.
 
 Idee finds visible `.md` and `.markdown` files in the folder and its subfolders. It skips hidden paths, symbolic links, `node_modules`, template filenames starting with `_` and the root `AGENTS.md`. Opening a folder adds no templates or configuration. Creating a tool-specific note can create its corresponding folder on demand.
+
+### Group notes by tool
+
+In **Settings → Tools**, enable the tools you use and turn on **Group notes by tool**. This changes the sidebar without moving files. Turn it off to browse all files by folder. Folders for disabled tools stay in the tree.
+
+| Folder             | Tool           | Sidebar section   |
+| ------------------ | -------------- | ----------------- |
+| `people/`          | Meetings       | People            |
+| `people/upcoming/` | Meetings       | Upcoming Meetings |
+| `people/archive/`  | Meetings       | Archive           |
+| `meetings/`        | Meetings       | Meetings Overview |
+| `interviews/`      | Interviews     | Interviews        |
+| `reports/`         | Direct reports | Reports           |
+
+Keep ordinary notes at the root, in `docs/` or in any other folder. Move an upcoming one-on-one into `people/` after meeting. A person note with an `**Archived:** YYYY-MM-DD` field also appears in Archive.
+
+New notes use the title for the filename. No counter or registry is required. To customize the built-in templates, add an optional `_template.md` with a first-line heading in `people/`, `interviews/` or `reports/`. Put custom interview questions in `interviews/_behavioral.md`.
+
+### Open files and folders
 
 Use **File → Open File…** (⌘O or Ctrl+O) to edit individual Markdown, text or code files in their own windows. On iPhone, use **Settings → Workspaces → Open Markdown file** to choose a file in Files. Use **File → Open Workspace…** (⌘⇧O or Ctrl+Shift+O) to switch folders on desktop. Idee remembers folder paths in `~/.config/nkzw-notes/config.json`.
 
@@ -67,7 +88,7 @@ From the terminal, each folder opens in its own window. Opening it again brings 
 
 To work in the same window, drag one or more folders into Idee or choose **File → Add Folder to Window…**. Each folder has its own sidebar tree. Use its menu to show only open files, change how Markdown opens, open a separate window or close the folder. Closing a folder saves pending edits and removes its tabs without deleting any files. These folders belong to the window and stay out of your workspace list. A Git repository can still be a regular notes workspace.
 
-On desktop, use **Quick open** (⌘P or Ctrl+P) to find a file across the window by name, path or workspace note title. The sidebar keeps the Markdown tree and lists other open files separately. Switch tabs with Ctrl+Tab, close a tab with ⌘W or Ctrl+W, or use the back arrow to return to your note. You can also keep the note beside the code.
+On desktop, use **Quick open** (⌘P or Ctrl+P) to find a file across the window by name, path or workspace note title. Opening a file from the sidebar or Quick open adds a tab to the toolbar. Reopening the same file selects its tab. The sidebar keeps the Markdown tree and lists other open files separately. Switch tabs with Ctrl+Tab and close a tab with ⌘W or Ctrl+W. You can also keep the note beside the code.
 
 Quick open skips ignored and hidden project files. Use the file picker to open one directly. Idee edits UTF-8 and BOM-marked UTF-16 text files up to 8 MiB. Code and plain text retain their original line-ending convention and encoding.
 
@@ -92,7 +113,7 @@ Idee edits Markdown files in place. Local folders stay local. iCloud Drive handl
 
 - Choose **Download** for a cloud-only note or **Settings → Workspaces → Download remaining notes** when there are more. To prevent eviction, use Keep Downloaded in Finder or Files where available.
 - If two edits overlap, choose **Compare changes** to merge them or keep both copies. If Apple reports unresolved iCloud versions, **Keep all versions** preserves the current note and saves each available alternate alongside it before resolving that version. Other people with access to the folder can see those copies.
-- For optional preference sync, enable **Settings → Workspaces → Sync preferences** on each device and select the same separate, private iCloud Drive folder. Use a different folder for each set of preferences. Idee stores the accent, sidebar layout, editor mode and enabled tools in `Idee settings.json`. Names, file paths, pins, covers and recovery drafts stay local. If both devices change settings, choose which version to use. Switching sync off leaves the file in place.
+- For optional preference sync, enable **Settings → Workspaces → Sync preferences** on each device and select the same separate, private iCloud Drive folder. Use a different folder for each set of preferences. Idee stores the accent, sidebar layout and enabled tools in `Idee settings.json`. Names, file paths, pins, covers and recovery drafts stay local. If both devices change settings, choose which version to use. Switching sync off leaves the file in place.
 
 ## reMarkable
 

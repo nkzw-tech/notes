@@ -158,6 +158,22 @@ describe('Electron document service', () => {
     expect(await readdir(root)).not.toContain('docs');
   });
 
+  test('creates independent first edits in the root without overwriting an existing note', async () => {
+    const root = await createWorkspace();
+    await writeFile(join(root, 'untitled.md'), 'Existing');
+    const paths = await Promise.all(
+      ['First\n', 'Second\n'].map(async (content) => {
+        const result = await manageFile(root, { content, folder: '', type: 'create' });
+        if (!('document' in result)) throw Error('Expected a note');
+        expect(result.document.content).toBe(content);
+        expect(await readDocument(root, result.document.path)).toEqual(result.document);
+        return result.document.path;
+      }),
+    );
+    expect(paths.sort()).toEqual(['untitled (1).md', 'untitled (2).md']);
+    expect(await readFile(join(root, 'untitled.md'), 'utf8')).toBe('Existing');
+  });
+
   test('creates empty notes exclusively and keeps empty subfolders in the snapshot', async () => {
     const root = await createWorkspace();
     await manageFile(root, { folder: 'docs', name: 'Winter', type: 'folder' });
@@ -256,8 +272,8 @@ describe('Electron document service', () => {
     expect(await readdir(root)).toEqual([...before, 'new-note.md'].sort());
     await expect(
       createWorkspaceDocument({ kind: 'interview', root, title: 'Example', organized: false }),
-    ).resolves.toMatchObject({ path: 'interviews/01-example.md' });
-    expect(await readdir(join(root, 'interviews'))).toEqual(['01-example.md']);
+    ).resolves.toMatchObject({ path: 'interviews/example.md' });
+    expect(await readdir(join(root, 'interviews'))).toEqual(['example.md']);
     expect(await readdir(root)).not.toContain('config');
   });
 
@@ -385,6 +401,16 @@ describe('Electron document service', () => {
     ).resolves.toBe('# ToDo\n\n- First item\n\nText with spaces\n');
   });
 
+  test('keeps compact Markdown bullets on save without changing literal examples', async () => {
+    const root = await createWorkspace();
+    const list = '* One\n* Two\n  * Nested\n* Three\n';
+    const code = '\n```text\n*   Literal\n- Literal\n```\n';
+    const content = list + code + '\n+ Another   list\n+ Last\n';
+    await expect(formatDocumentContent({ content, path: 'docs/todo.md', root })).resolves.toBe(
+      list + code + '\n+ Another list\n+ Last\n',
+    );
+  });
+
   test('serializes concurrent packaged-app writes so only one stale base can commit', async () => {
     const root = await createWorkspace();
     const original = await readDocument(root, 'docs/todo.md');
@@ -422,13 +448,13 @@ describe('Electron document service', () => {
     });
   });
 
-  test('creates a numbered document through the packaged service', async () => {
+  test('ignores counters in workspace instructions when creating a note', async () => {
     const root = await createWorkspace();
     await expect(
       createWorkspaceDocument({ kind: 'person', root, title: 'Jane Doe' }),
     ).resolves.toMatchObject({
-      content: '# 34. Jane Doe\n',
-      path: 'people/34-jane-doe.md',
+      content: '# Jane Doe\n',
+      path: 'people/jane-doe.md',
     });
   });
 

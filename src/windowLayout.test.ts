@@ -3,7 +3,10 @@
 import { afterEach, beforeEach, expect, test, vi } from 'vite-plus/test';
 import { persistWindowLayout, readWindowLayout, type WindowLayout } from './windowLayout.ts';
 
-beforeEach(() => window.localStorage.clear());
+beforeEach(() => {
+  window.localStorage.clear();
+  window.sessionStorage.clear();
+});
 afterEach(() => {
   delete window.meetings;
   vi.restoreAllMocks();
@@ -58,4 +61,23 @@ test('unavailable browser storage falls back to usable defaults', () => {
     sidebarCollapsed: false,
     sidebarWidth: 310,
   });
+});
+
+test('an existing workspace mode seeds only windows without their own mode', () => {
+  const root = '/fictional/notes';
+  localStorage.setItem('notes.settings:' + root, JSON.stringify({ mode: 'Markdown' }));
+  expect(readWindowLayout(root).editorMode).toBe('Markdown');
+  window.meetings = {
+    initialWindowLayout: { ...hiddenLayout, editorMode: 'Split' },
+    updateWindowState: vi.fn(),
+  } as unknown as Window['meetings'];
+  expect(readWindowLayout(root).editorMode).toBe('Split');
+});
+
+test('a browser tab remembers its editor mode when another tab changes the default', () => {
+  persistWindowLayout({ ...hiddenLayout, editorMode: 'Markdown' });
+  localStorage.setItem('notes.editorMode', 'Document');
+  expect(readWindowLayout().editorMode).toBe('Markdown');
+  sessionStorage.clear();
+  expect(readWindowLayout().editorMode).toBe('Document');
 });

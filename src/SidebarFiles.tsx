@@ -8,7 +8,7 @@ import {
   type TreeItem,
 } from '@nkzw/design';
 import { useRef, useState, type KeyboardEvent, type DragEvent } from 'react';
-import type { MeetingDocument } from './content.ts';
+import { getGroup, type MeetingDocument } from './content.ts';
 import type { FolderDeletion } from './documentApi.ts';
 import { FileNameEditor, fileError } from './FileNameEditor.tsx';
 import { fileManagerLabel } from './FilePath.tsx';
@@ -25,21 +25,17 @@ import {
 import { collapsibleGroups, type CollapsibleGroup, type WindowLayout } from './windowLayout.ts';
 import type { Preferences } from './Workspace.tsx';
 
-type FileRow = TreeItem & { mtimeMs: number; pinned: boolean };
+type FileRow = TreeItem & { empty: boolean; mtimeMs: number; pinned: boolean };
 type Navigation = {
   current: string;
   onNavigate: (path: string) => void;
 };
 const names = new Intl.Collator(undefined, { numeric: true, sensitivity: 'base' });
 
-function fileRow(doc: MeetingDocument, compact: boolean, pinned: boolean): FileRow {
+function fileRow(doc: MeetingDocument, pinned: boolean): FileRow {
   return {
-    detail: compact ? undefined : doc.heading,
-    icon: pinned ? (
-      <PushPin aria-label="Pinned" size={17} weight="fill" />
-    ) : (
-      <FileText aria-hidden size={17} />
-    ),
+    detail: doc.heading,
+    empty: !/\S/.test(doc.content),
     id: doc.path,
     label: doc.path.slice(doc.path.lastIndexOf('/') + 1),
     mtimeMs: doc.mtimeMs,
@@ -53,7 +49,6 @@ type Entry = { item: TreeItem; level: number; position: number; size: number };
 const parent = (id: string) => id.slice(0, Math.max(0, id.lastIndexOf('/')));
 const leaf = (id: string) => id.slice(id.lastIndexOf('/') + 1);
 const newFolderKey = (folder: string) => (folder ? folder + '/' : '') + '.new/';
-const toolDirectory = /^(?:people|reports|interviews|meetings|config)(?:\/|$)/;
 
 function folderDescription({ documents, folders }: FolderDeletion) {
   const items = [];
@@ -74,7 +69,7 @@ function folderTree(
   files: Array<FileRow>,
   directories: ReadonlyArray<string>,
   draft: string | null,
-  collapsed: Set<string>,
+  isOpen: (id: string) => boolean,
 ) {
   const roots: Array<TreeItem> = [];
   const folders = new Map<string, Array<TreeItem>>();
@@ -94,6 +89,9 @@ function folderTree(
         if (pin) {
           pinned.add(path);
         }
+        if (!isOpen(path)) {
+          return;
+        }
         items = children;
       }
     }
@@ -103,10 +101,10 @@ function folderTree(
     branch(folder);
   }
   if (draft !== null) {
-    branch(draft).push({ children: [], id: newFolderKey(draft), label: 'untitled folder' });
+    branch(draft)?.push({ children: [], id: newFolderKey(draft), label: 'untitled folder' });
   }
   for (const file of files) {
-    branch(parent(file.id), file.pinned).push(file);
+    branch(parent(file.id), file.pinned)?.push(file);
     if (file.pinned) {
       pinned.add(file.id);
     }
@@ -121,7 +119,7 @@ function folderTree(
     );
     sorted.forEach((item, index) => {
       entries.push({ item, level, position: index + 1, size: items.length });
-      if (item.children && !collapsed.has(item.id)) {
+      if (item.children?.length) {
         visit(item.children, level + 1);
       }
     });
@@ -131,9 +129,6 @@ function folderTree(
 }
 
 function enabled(group: CollapsibleGroup, tools: Preferences['tools']) {
-  if (group === 'Archive') {
-    return true;
-  }
   return tools.includes(
     group === 'Reports' ? 'Direct reports' : group === 'Interviews' ? 'Interviews' : 'Meetings',
   );
@@ -185,18 +180,12 @@ export function SidebarFiles({
   const pins = new Set(prefs.pins);
   for (const doc of documents) {
     const { group } = doc;
-    const row = fileRow(doc, prefs.fileDetails === 'compact', pins.has(doc.path));
-    // A folder opened as-is may contain ordinary directories named "reports" or "people".
-    if (prefs.organized !== false && group !== 'Docs') {
-      if (search || enabled(group, prefs.tools)) {
-        const section = sections.get(group) ?? [];
-        section.push(row);
-        sections.set(group, section);
-        continue;
-      }
-      if (prefs.organized) {
-        continue;
-      }
+    const row = fileRow(doc, pins.has(doc.path));
+    if (prefs.organized && group !== 'Docs' && enabled(group, prefs.tools)) {
+      const section = sections.get(group) ?? [];
+      section.push(row);
+      sections.set(group, section);
+      continue;
     }
     files.push(row);
   }
@@ -207,7 +196,7 @@ export function SidebarFiles({
         Number(b.pinned) - Number(a.pinned) || b.mtimeMs - a.mtimeMs || names.compare(a.id, b.id),
     );
   }
-  const [collapsed, collapse] = useState(new Set<string>());
+  const [openFolders, setOpenFolders] = useState(new Set<string>());
   const [searchFold, foldSearch] = useState({ closed: new Set<string>(), query: '' });
   const [menu, setMenu] = useState<Menu | null>(null);
   const [confirmation, confirm] = useState<
@@ -222,19 +211,27 @@ export function SidebarFiles({
   const nav = useRef<HTMLElement>(null);
   const draft = edit && 'folder' in edit ? edit.folder : null;
   const editing = edit && 'path' in edit ? edit.path : draft !== null ? newFolderKey(draft) : null;
-  const directories = folders.filter((path) => !prefs.organized || !toolDirectory.test(path));
+  const directories = prefs.organized
+    ? folders.filter((path) => {
+        const group = getGroup(path + '/');
+        return group === 'Docs' || !enabled(group, prefs.tools);
+      })
+    : folders;
   const destinations = (path: string) => ['', ...directories].filter((dir) => dir !== parent(path));
-  const closed = search
-    ? searchFold.query === search
-      ? searchFold.closed
-      : new Set<string>()
-    : editing
-      ? new Set([...collapsed].filter((id) => !editing.startsWith(id)))
-      : collapsed;
-  const tree = recent ? [] : folderTree(files, search ? [] : directories, draft, closed);
+  const isOpen = (id: string) =>
+    search
+      ? searchFold.query !== search || !searchFold.closed.has(id)
+      : openFolders.has(id) || !!editing?.startsWith(id);
+  const tree = recent ? [] : folderTree(files, search ? [] : directories, draft, isOpen);
   const entry = tree.find((row) => row.item.id === current)?.item.id ?? tree[0]?.item.id;
   function reveal(path: string) {
-    collapse((previous) => new Set([...previous].filter((id) => !path.startsWith(id))));
+    setOpenFolders((previous) => {
+      const next = new Set(previous);
+      for (let i = path.indexOf('/'); i > 0; i = path.indexOf('/', i + 1)) {
+        next.add(path.slice(0, i + 1));
+      }
+      return next;
+    });
   }
   const focusRow = (id: string) => {
     requestAnimationFrame(() => {
@@ -245,7 +242,9 @@ export function SidebarFiles({
     });
   };
   const toggle = (id: string) => {
-    const next = new Set(closed);
+    const next = new Set(
+      search ? (searchFold.query === search ? searchFold.closed : []) : openFolders,
+    );
     if (next.has(id)) {
       next.delete(id);
     } else {
@@ -254,7 +253,7 @@ export function SidebarFiles({
     if (search) {
       foldSearch({ closed: next, query: search });
     } else {
-      collapse(next);
+      setOpenFolders(next);
     }
   };
   function keydown(e: KeyboardEvent<HTMLButtonElement>, id: string, index: number) {
@@ -288,7 +287,7 @@ export function SidebarFiles({
         target = tree.length - 1;
         break;
       case 'ArrowLeft':
-        if (folder && !closed.has(id)) {
+        if (folder && isOpen(id)) {
           toggle(id);
         } else {
           target = tree.findIndex(
@@ -297,7 +296,7 @@ export function SidebarFiles({
         }
         break;
       case 'ArrowRight':
-        if (folder && closed.has(id)) {
+        if (folder && !isOpen(id)) {
           toggle(id);
         } else if (tree[index].item.children?.length) {
           target++;
@@ -336,10 +335,11 @@ export function SidebarFiles({
     startDrag(null);
     setDrop(null);
   };
-  function row({ children, detail, icon, id, label }: TreeItem, index = -1) {
+  function row({ children, detail, empty, id, label }: TreeItem & { empty?: boolean }, index = -1) {
     const branch = !!children;
+    const showTitle = !branch && prefs.fileDetails === 'title';
     const folder = id.slice(0, -1);
-    const open = branch && !closed.has(id);
+    const open = branch && isOpen(id);
     const FolderIcon = open ? FolderOpen : Folder;
     const selected = current === id;
     const nested = index >= 0;
@@ -356,6 +356,7 @@ export function SidebarFiles({
     return (
       <div
         className="fileEntry"
+        data-details={showTitle || undefined}
         data-drop={(branch && drop === folder) || undefined}
         data-folder={branch ? folder : undefined}
         data-menu={menu?.id === id || undefined}
@@ -407,7 +408,7 @@ export function SidebarFiles({
               {branch && <CaretRight aria-hidden size={12} weight="bold" />}
             </span>
           )}
-          {icon ?? (
+          {branch ? (
             <FolderIcon
               aria-hidden
               className="folderIcon"
@@ -415,9 +416,28 @@ export function SidebarFiles({
               size={19}
               weight="duotone"
             />
+          ) : pins.has(id) ? (
+            <PushPin
+              aria-label="Pinned"
+              size="var(--entry-icon)"
+              weight={showTitle ? 'duotone' : 'fill'}
+            />
+          ) : (
+            <FileText
+              aria-hidden
+              size="var(--entry-icon)"
+              weight={showTitle ? 'light' : 'regular'}
+            />
           )}
           <span>{label}</span>
-          {detail && <small>{detail}</small>}
+          {showTitle && (
+            <small
+              aria-hidden={!detail || undefined}
+              className={detail ? undefined : 'filePlaceholder'}
+            >
+              {detail ?? (empty ? 'Draft' : 'No title')}
+            </small>
+          )}
         </button>
         {branch && !rename && (
           <div className="folderActions">

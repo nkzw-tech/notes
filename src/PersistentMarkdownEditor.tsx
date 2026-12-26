@@ -12,7 +12,7 @@ import {
   type Ref,
 } from 'react';
 import { ConflictReview } from './ConflictReview.tsx';
-import { fromStorageContent, matchesStorage, withFinalNewline } from './draftRecovery.ts';
+import { matchesStorage, withFinalNewline } from './draftRecovery.ts';
 const CodeEditor = lazy(async () => ({
   default: (await import('@nkzw/design-editor/code')).CodeEditor,
 }));
@@ -82,7 +82,7 @@ export function PersistentMarkdownEditor<Document extends MarkdownDocument>({
   saveCopy,
   textFile,
 }: Props<Document>) {
-  const [initialContent] = useState(() => fromStorageContent(openedDocument.content, !!textFile));
+  const [initialContent] = useState(() => (openedDocument.id ? openedDocument.content : ''));
   const [value, replaceContent] = useState(initialContent);
   const editor = useRef<MarkdownEditorHandle>(null);
   const [base, rememberBase] = useState(initialContent);
@@ -150,8 +150,7 @@ export function PersistentMarkdownEditor<Document extends MarkdownDocument>({
   const knownText = (stored: string) => {
     const session = sessionRef.current;
     return [session.latest, session.saved, session.inFlightContent].find(
-      (candidate): candidate is string =>
-        candidate !== null && matchesStorage(candidate, stored, !!textFile),
+      (candidate): candidate is string => candidate !== null && matchesStorage(candidate, stored),
     );
   };
 
@@ -165,6 +164,18 @@ export function PersistentMarkdownEditor<Document extends MarkdownDocument>({
           session.latest === session.saved &&
           (!ensureNewline || session.document.content.endsWith('\n'))
         ) {
+          // Reflect the saved newline on explicit save. Autosave must leave the
+          // live buffer alone while the user is typing at the end of the file.
+          if (
+            ensureNewline &&
+            (textFile || mode !== 'Document') &&
+            session.document.id &&
+            !session.latest.endsWith('\n') &&
+            withFinalNewline(session.latest) === session.document.content
+          ) {
+            session.latest = session.saved = session.document.content;
+            replaceContent(session.latest);
+          }
           session.keepalive = false;
           setStatus('saved');
           return true;
@@ -250,7 +261,7 @@ export function PersistentMarkdownEditor<Document extends MarkdownDocument>({
       if (document.version === session.document.version && !session.conflict) {
         return;
       }
-      const content = fromStorageContent(document.content, !!textFile);
+      const content = document.content;
       const known = knownText(document.content);
       if (known !== undefined) {
         clearConflict();
@@ -338,6 +349,7 @@ export function PersistentMarkdownEditor<Document extends MarkdownDocument>({
       }
     },
     onChange: recordChange,
+    placeholder: openedDocument.id === '' ? 'Start writing…' : undefined,
     readOnly: readOnly || !!conflict,
     value,
     variant: 'plain' as const,
@@ -349,13 +361,13 @@ export function PersistentMarkdownEditor<Document extends MarkdownDocument>({
           <span>The file on disk changed while you were editing.</span>
           <ConflictReview
             base={base}
-            disk={fromStorageContent(conflict.content, !!textFile)}
+            disk={conflict.content}
             key={conflict.version}
             mine={value}
             onResolve={(merged) => {
               clearConflict();
               setError(null);
-              acceptDisk(conflict, fromStorageContent(conflict.content, !!textFile));
+              acceptDisk(conflict, conflict.content);
               recordChange(merged);
               void flush();
             }}
@@ -364,7 +376,7 @@ export function PersistentMarkdownEditor<Document extends MarkdownDocument>({
           <div>
             <button
               onClick={() => {
-                const content = fromStorageContent(conflict.content, !!textFile);
+                const content = conflict.content;
                 sessionRef.current.latest = content;
                 replaceContent(content);
                 clearConflict();
@@ -380,7 +392,7 @@ export function PersistentMarkdownEditor<Document extends MarkdownDocument>({
               onClick={() => {
                 clearConflict();
                 setError(null);
-                acceptDisk(conflict, fromStorageContent(conflict.content, !!textFile));
+                acceptDisk(conflict, conflict.content);
                 void flush();
               }}
               type="button"
@@ -429,11 +441,19 @@ export function PersistentMarkdownEditor<Document extends MarkdownDocument>({
             }
           }}
         >
-          {mode !== 'Markdown' && <MarkdownEditor {...props} ref={editor} toolbar={false} />}
+          {mode !== 'Markdown' && (
+            <MarkdownEditor
+              {...props}
+              autoFocus={openedDocument.id === ''}
+              ref={editor}
+              toolbar={false}
+            />
+          )}
           {mode !== 'Document' && (
             <MarkdownSource
               {...props}
               ariaLabel={mode === 'Split' ? 'Markdown source' : 'Note'}
+              autoFocus={openedDocument.id === '' && mode === 'Markdown'}
               headingMarkers="inline"
               ref={mode === 'Markdown' ? editor : undefined}
             />

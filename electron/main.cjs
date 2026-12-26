@@ -364,7 +364,7 @@ const buildApplicationMenu = () =>
         {
           accelerator: 'CommandOrControl+N',
           click: (_menuItem, browserWindow) =>
-            createWindow({ sourceWindow: browserWindow, openDocumentPicker: true }),
+            createWindow({ sourceWindow: browserWindow, startBlank: true }),
           label: 'New Window',
         },
         {
@@ -422,7 +422,7 @@ const buildApplicationMenu = () =>
   ]);
 
 const inactiveLaunch = new WeakSet();
-const createWindow = ({ sourceWindow, restoredSession, openDocumentPicker = false } = {}) => {
+const createWindow = ({ sourceWindow, restoredSession, startBlank = false } = {}) => {
   const sourceSession = sourceWindow && windowSessions.get(sourceWindow.webContents.id);
   const savedState = readWindowState(app.getPath('userData'));
   const inheritedLayout = sourceSession?.layout ?? savedState?.layout;
@@ -434,7 +434,7 @@ const createWindow = ({ sourceWindow, restoredSession, openDocumentPicker = fals
           ? workspaceRoot
           : (sourceSession?.workspaceRoot ?? workspaceRoot),
         ...(sourceSession?.project ? { project: true } : {}),
-        ...(openDocumentPicker ? { activePath: null } : {}),
+        ...(startBlank ? { activePath: null } : {}),
       };
   session.layout = normalizeWindowLayout(session.layout ?? inheritedLayout);
   if (quitSessions) {
@@ -554,7 +554,7 @@ const createWindow = ({ sourceWindow, restoredSession, openDocumentPicker = fals
       !input.shift &&
       input.key.toLowerCase() === 'w' &&
       (!session.fileName || session.attachments?.length) &&
-      (session.tabs?.length > 1 ||
+      (session.tabs?.length > 0 ||
         attachedTarget(session.attachments, session.textPath) ||
         (!session.fileName && session.textPath))
     ) {
@@ -935,7 +935,8 @@ ipcMain.handle('notes:folder-action', (event, id, action) => {
   const session = windowSessions.get(event.sender.id);
   const folder = session?.attachments?.find((item) => item.id === id);
   if (!folder) return;
-  if (action === 'window') return openPath(folder.root);
+  if (action === 'window')
+    return openPath(folder.root, BrowserWindow.fromWebContents(event.sender));
   if (action === 'close') {
     const belongs = (key) => key?.startsWith(prefix(folder));
     // The editor flushed before requesting close. Persist the fallback here too,
@@ -955,7 +956,7 @@ ipcMain.handle('notes:folder-action', (event, id, action) => {
   persistOpenWindows();
   sendToWebContents(event.sender, 'notes:folders', { folders: describeFolders(session) });
 });
-const openPath = (path) => {
+const openPath = (path, sourceWindow = BrowserWindow.getFocusedWindow()) => {
   try {
     const folder = isWorkspaceRoot(path);
     const root = realpathSync(folder ? path : dirname(path));
@@ -980,6 +981,7 @@ const openPath = (path) => {
       return;
     }
     createWindow({
+      sourceWindow,
       restoredSession: {
         workspaceRoot: root,
         recoveryId: randomUUID(),
@@ -1009,7 +1011,7 @@ const pickMarkdown = async (parent) => {
   const result = parent
     ? await dialog.showOpenDialog(parent, options)
     : await dialog.showOpenDialog(options);
-  if (!result.canceled) for (const path of result.filePaths) openPath(path);
+  if (!result.canceled) for (const path of result.filePaths) openPath(path, parent);
 };
 ipcMain.handle('meetings:open-markdown', (event) =>
   pickMarkdown(BrowserWindow.fromWebContents(event.sender)),
@@ -1080,7 +1082,7 @@ if (squirrelStartup || !lock) {
       createWindow({ restoredSession: { recoveryId: 'primary', workspaceRoot } });
     }
     ready = true;
-    files.forEach(openPath);
+    files.forEach((path) => openPath(path));
   });
   app.on('activate', () => {
     if (BrowserWindow.getAllWindows().length === 0) {

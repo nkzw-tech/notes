@@ -1,2 +1,5 @@
 # Keep formatter input identical on macOS, Linux, and Windows.
 * text=auto eol=lf
+
+# Unified diffs prefix unchanged lines with a space before any source tabs.
+patches/*.patch whitespace=-space-before-tab

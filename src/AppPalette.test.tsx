@@ -34,7 +34,7 @@ vi.mock('./documentApi.ts', async (importOriginal) => ({
   deleteDocument: vi.fn(),
   loadWorkspace: vi.fn().mockResolvedValue({
     documents: [
-      { content: '# ToDo\n', hash: 'todo', mtimeMs: 1, path: 'docs/todo.md' },
+      { content: '# ToDo\n', hash: 'todo', mtimeMs: 1, path: 'docs/agenda.md' },
       { content: '# Design Notes\n', hash: 'design', mtimeMs: 1, path: 'docs/design.md' },
       {
         content: '# 1. Ada Example\n',
@@ -43,8 +43,6 @@ vi.mock('./documentApi.ts', async (importOriginal) => ({
         path: 'interviews/01-ada-example.md',
       },
     ],
-    metadataError: null,
-    peoplePaths: [],
     workspacePath: '/fictional/workspace',
   }),
   subscribeToDocumentChanges: vi.fn(),
@@ -61,7 +59,11 @@ let root: Root;
 beforeEach(async () => {
   HTMLElement.prototype.scrollIntoView = vi.fn();
   localStorage.clear();
-  window.history.replaceState(null, '', '#/docs/todo.md');
+  localStorage.setItem(
+    'notes.settings:/fictional/workspace',
+    JSON.stringify({ organized: true, tools: ['Interviews'] }),
+  );
+  window.history.replaceState(null, '', '#/docs/agenda.md');
   flush.mockResolvedValue(true);
   getMarkdown.mockReturnValue('# Unsaved *draft*');
   const container = document.createElement('div');
@@ -116,7 +118,7 @@ test.each(['metaKey', 'ctrlKey'])(
     expect(shortcut.defaultPrevented).toBe(true);
     expect(copyMarkdown).toHaveBeenCalledExactlyOnceWith('# Unsaved *draft*');
     expect(flush).not.toHaveBeenCalled();
-    expect(window.location.hash).toBe('#/docs/todo.md');
+    expect(window.location.hash).toBe('#/docs/agenda.md');
 
     expect((await press('c', { [modifier]: true })).defaultPrevented).toBe(false);
     expect(copyMarkdown).toHaveBeenCalledTimes(1);
@@ -346,9 +348,12 @@ test.each(
     await act(async () => pending.resolve({ path }));
     expect(readRecoveryDraft()).toBeNull();
     expect(closeWindowIfOthersOpen).toHaveBeenCalledTimes(closesWindow === undefined ? 0 : 1);
-    expect(window.location.hash).toBe(closesWindow ? `#/${path}` : '#/docs/todo.md');
+    expect(window.location.hash).toBe(closesWindow ? `#/${path}` : '#/docs/agenda.md');
     expect(palette()).toBeNull();
     if (!closesWindow) {
+      await act(async () =>
+        document.querySelector<HTMLButtonElement>('[data-entry="docs/"]')!.click(),
+      );
       expect(
         document.querySelector('.navigation [role=treeitem][aria-selected=true]')!.textContent,
       ).toContain('ToDo');
@@ -378,3 +383,45 @@ test.each(['save', 'delete'])('a failed %s keeps the document and window open', 
   expect(readRecoveryDraft()?.path).toBe(path);
   expect(palette()!.textContent).toContain(failure === 'save' ? 'save issue' : 'Deletion failed');
 });
+
+test.each(['p', 'k'])(
+  'Cmd+%s ranks a nested Markdown filename above project path matches',
+  async (key) => {
+    const listTextFiles = vi.fn(async () => ['fate/3.ts', 'lib/formatJSON.ts']);
+    window.meetings = {
+      listTextFiles,
+      onChooseWorkspaceRequested: vi.fn(),
+      onCloseBlocked: vi.fn(),
+      project: true,
+    } as unknown as Window['meetings'];
+    const target = 'docs/posts/fate-3.0.md';
+    const documents = [
+      { content: '# Tasks', hash: 'todo', mtimeMs: 1, path: 'docs/agenda.md' },
+      { content: '# Release notes', hash: 'release', mtimeMs: 1, path: target },
+    ];
+    await act(async () =>
+      root.render(
+        <App
+          initialWorkspace={{
+            documents,
+            workspacePath: '/fictional/project',
+          }}
+          key="project"
+        />,
+      ),
+    );
+    await press(key, { metaKey: true });
+    expect(paletteInput().className).toBe('document-palette-input');
+    expect(palette()!.textContent?.includes('Create document')).toBe(key === 'k');
+    await search('fmtjs');
+    expect(palette()!.querySelector('.selected')?.textContent).toContain('formatJSON.ts');
+    await search('fate 3');
+    expect(listTextFiles).toHaveBeenCalledTimes(1);
+    expect(palette()!.querySelector('.selected strong')?.textContent).toBe('fate-3.0.md');
+    expect(palette()!.querySelector('.selected .pathLabel')?.getAttribute('title')).toBe(target);
+    await press('Enter');
+    expect(window.location.hash).toBe('#/' + target);
+    expect(palette()).toBeNull();
+    expect(flush).toHaveBeenCalledOnce();
+  },
+);

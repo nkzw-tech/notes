@@ -1,10 +1,5 @@
 import type { IncomingMessage, ServerResponse } from 'node:http';
 import { createRequire } from 'node:module';
-import {
-  readWorkspaceMetadataOrDefault,
-  reconcileWorkspaceMetadataPaths,
-} from './workspace-metadata.ts';
-
 const require = createRequire(import.meta.url);
 
 export const WORKSPACE_ENDPOINT = '/__meetings/workspace';
@@ -25,24 +20,6 @@ export type StoredDocument = {
 
 export type CreateDocumentKind = 'doc' | 'meeting' | 'interview' | 'person' | 'report';
 
-const creationService = require('./electron/document-creation.cjs') as {
-  createWorkspaceDocument: (request: {
-    kind: CreateDocumentKind;
-    person?: string;
-    root: string;
-    title: string;
-    when?: string;
-  }) => Promise<StoredDocument>;
-};
-
-export const createWorkspaceDocument = (request: {
-  kind: CreateDocumentKind;
-  person?: string;
-  root: string;
-  title: string;
-  when?: string;
-}) => creationService.createWorkspaceDocument(request);
-
 export type DocumentChangeEvent =
   | {
       deleted: true;
@@ -56,6 +33,7 @@ export type DocumentChangeEvent =
 
 // Both desktop and local preview use the same path policy and atomic writer.
 export const {
+  createWorkspaceDocument,
   deleteDocument,
   deleteInterview,
   DocumentConflictError,
@@ -67,22 +45,13 @@ export const {
   readWorkspaceFiles,
   resolveDocumentPath,
   restoreDocument,
+  scanWorkspace,
   writeDocument,
 } = require('./electron/document-service.cjs') as typeof import('./electron/document-service.cjs');
 
 export type DocumentConflictError = InstanceType<typeof DocumentConflictError>;
 
-export const loadWorkspace = async (root: string) => {
-  const [{ documents, folders }, metadata] = await Promise.all([
-    readWorkspaceFiles(root),
-    readWorkspaceMetadataOrDefault(root),
-  ]);
-  return {
-    documents,
-    folders,
-    ...reconcileWorkspaceMetadataPaths(metadata, new Set(documents.map(({ path }) => path))),
-  };
-};
+export const loadWorkspace = readWorkspaceFiles;
 
 const sendJson = (response: ServerResponse, statusCode: number, value: unknown) => {
   response.statusCode = statusCode;
@@ -254,6 +223,7 @@ export const createDocumentMiddleware = ({
         }
         const document = await createWorkspaceDocument({
           kind: body.kind as CreateDocumentKind,
+          organized: 'organized' in body && body.organized === true,
           person: 'person' in body && typeof body.person === 'string' ? body.person : undefined,
           root,
           title: body.title,

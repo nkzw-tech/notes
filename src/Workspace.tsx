@@ -12,7 +12,6 @@ import { Landscape, Mark } from './Art.tsx';
 import type { Cover } from './Covers.tsx';
 import type { CreateDocumentKind } from './documentApi.ts';
 import { FilePath } from './FilePath.tsx';
-import type { EditorMode } from './PersistentMarkdownEditor.tsx';
 import {
   CalendarBlank as IconCalendarBlank,
   CaretLeft as IconCaretLeft,
@@ -35,9 +34,8 @@ export type Preferences = {
   customName?: boolean;
   fileDetails: 'title' | 'compact';
   folderColors: Record<string, Accent>;
-  mode: EditorMode;
   name: string;
-  organized?: boolean;
+  organized: boolean;
   pins: Array<string>;
   tools: Array<Tool>;
 };
@@ -47,8 +45,8 @@ const initial: Preferences = {
   covers: {},
   fileDetails: 'title',
   folderColors: {},
-  mode: 'Document',
   name: '',
+  organized: false,
   pins: [],
   tools: [],
 };
@@ -62,6 +60,7 @@ export function readPreferences(root: string) {
     if (stored) {
       const {
         dates: _dates,
+        mode: _mode,
         reminders: _reminders,
         room: _room,
         titles: _titles,
@@ -78,18 +77,13 @@ export function readPreferences(root: string) {
         accent: accents.find((color) => color === saved) ?? initial.accent,
         customName,
         name: (!customName && displayName) || settings.name || '',
+        organized: settings.organized === true,
       } satisfies Preferences;
     }
   } catch {
     /* Retain access to existing folders when preference storage is unavailable. */
   }
-  if (window.meetings?.project && !window.meetings.workspaces?.includes(root)) {
-    return { ...initial, organized: false };
-  }
-  return {
-    ...initial,
-    tools: root === 'preview' ? [] : [...modules],
-  };
+  return initial;
 }
 export function writePreferences(root: string, next: Preferences) {
   localStorage.setItem('notes.settings:' + root, JSON.stringify(next));

@@ -51,10 +51,7 @@ const createWorkspace = async () => {
     writeFile(join(root, 'people', '01-person.md'), '# Person\n'),
     writeFile(join(root, 'people', '_template.md'), '# Full Name\n\n**Role/team:**  \n'),
     writeFile(join(root, 'reports', 'report.md'), '# Report\n'),
-    writeFile(
-      join(root, 'reports', '_template.md'),
-      '# Full Name\n\n**Person number:** 21\n**Title:**  \n',
-    ),
+    writeFile(join(root, 'reports', '_template.md'), '# Full Name\n\n**Title:**  \n'),
   ]);
   return root;
 };
@@ -221,10 +218,13 @@ describe('document storage', () => {
     });
   });
 
-  test('creates template-backed documents and advances permanent counters', async () => {
+  test('creates from Markdown templates without reading or writing workspace counters', async () => {
     const root = await createWorkspace();
+    await writeFile(join(root, 'config/workspace.json'), 'unrelated');
+    await writeFile(join(root, 'interviews/_behavioral.md'), '# Questions\n');
     const doc = await createWorkspaceDocument({
       kind: 'doc',
+      organized: true,
       root,
       title: 'Architecture Notes',
     });
@@ -239,8 +239,8 @@ describe('document storage', () => {
       title: 'Jane Doe',
     });
     expect(person).toMatchObject({
-      content: expect.stringContaining('# 34. Jane Doe'),
-      path: 'people/34-jane-doe.md',
+      content: expect.stringContaining('# Jane Doe'),
+      path: 'people/jane-doe.md',
     });
 
     const report = await createWorkspaceDocument({
@@ -249,7 +249,7 @@ describe('document storage', () => {
       title: 'Alex Smith',
     });
     expect(report).toMatchObject({
-      content: expect.stringContaining('**Person number:** 35'),
+      content: expect.stringContaining('**Title:**'),
       path: 'reports/alex-smith.md',
     });
 
@@ -259,22 +259,18 @@ describe('document storage', () => {
       title: 'Candidate Name',
     });
     expect(interview).toMatchObject({
-      content: '# 15. Candidate Name\n\n# Behavioral\n\nQuestion?\n',
-      path: 'interviews/15-candidate-name.md',
+      content: '# Candidate Name\n\n# Questions\n',
+      path: 'interviews/candidate-name.md',
     });
 
-    await expect(
-      readFile(join(root, 'config', 'workspace.json'), 'utf8').then(JSON.parse),
-    ).resolves.toEqual({
-      nextInterviewNumber: 16,
-      nextPersonNumber: 36,
-    });
+    expect(await readFile(join(root, 'config/workspace.json'), 'utf8')).toBe('unrelated');
     await expect(readFile(join(root, 'AGENTS.md'), 'utf8')).resolves.toBe(
       '- **Next person number:** 34\n- **Next interview number:** 15\n',
     );
     await expect(
       createWorkspaceDocument({
         kind: 'doc',
+        organized: true,
         root,
         title: 'Architecture Notes',
       }),
@@ -316,7 +312,7 @@ describe('document storage', () => {
 });
 
 describe('document middleware', () => {
-  test('loads documents and workspace grouping together at runtime', async () => {
+  test('loads Markdown and folders without a people registry', async () => {
     const root = await createWorkspace();
     const origin = await startDocumentServer(root);
     const response = await fetch(`${origin}/__meetings/workspace`);
@@ -324,22 +320,20 @@ describe('document middleware', () => {
     expect(response.status).toBe(200);
     await expect(response.json()).resolves.toMatchObject({
       documents: expect.arrayContaining([expect.objectContaining({ path: 'people/01-person.md' })]),
-      metadataError: null,
-      peoplePaths: ['people/01-person.md'],
+      folders: expect.arrayContaining(['people']),
     });
   });
 
-  test('keeps notes accessible when optional grouping metadata is missing', async () => {
+  test('ignores unrelated JSON in the config folder', async () => {
     const root = await createWorkspace();
-    await rm(join(root, 'config', 'people.json'));
+    await writeFile(join(root, 'config/people.json'), 'unrelated');
     const origin = await startDocumentServer(root);
     const response = await fetch(`${origin}/__meetings/workspace`);
 
     expect(response.status).toBe(200);
     await expect(response.json()).resolves.toMatchObject({
       documents: expect.arrayContaining([expect.objectContaining({ path: 'docs/todo.md' })]),
-      metadataError: null,
-      peoplePaths: [],
+      folders: expect.arrayContaining(['config']),
     });
   });
 
@@ -427,7 +421,7 @@ describe('document middleware', () => {
 
     expect(response.status).toBe(201);
     await expect(response.json()).resolves.toMatchObject({
-      document: { content: '# Design Notes\n', path: 'docs/design-notes.md' },
+      document: { content: '# Design Notes\n', path: 'design-notes.md' },
     });
   });
 

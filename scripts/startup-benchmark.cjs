@@ -7,7 +7,6 @@ const { join, resolve } = require('node:path');
 const { performance } = require('node:perf_hooks');
 const { app, ipcMain, Menu } = require('electron');
 const appRoot = resolve(process.argv[4] ?? join(__dirname, '..'));
-const { initializeWorkspace } = require(join(appRoot, 'electron/workspace-config.cjs'));
 const service = require(join(appRoot, 'electron/document-service.cjs'));
 
 const documentCount = Number(process.argv[2] ?? 500);
@@ -18,8 +17,11 @@ const directory = mkdtempSync(join(tmpdir(), 'notes-startup-'));
 const workspace = join(directory, 'workspace');
 mkdirSync(workspace);
 mkdirSync(join(directory, 'user-data'));
-initializeWorkspace(workspace);
-writeFileSync(join(workspace, 'docs/todo.md'), '# Fictional startup benchmark\n\nReady to edit.\n');
+mkdirSync(join(workspace, 'docs'));
+writeFileSync(
+  join(workspace, 'docs/agenda.md'),
+  '# Fictional startup benchmark\n\nReady to edit.\n',
+);
 for (let index = 1; index < documentCount; index++) {
   writeFileSync(
     join(workspace, `docs/example-${index}.md`),
@@ -60,21 +62,14 @@ app.on('browser-window-created', (_event, window) => {
       .executeJavaScript(`new Promise((resolve) => {
       let loadingSeen = false;
       let firstEditorAt = null;
-      let picked = false;
       const inspect = () => {
-        // New windows start in the document picker. Select the same note.
-        if (!picked && location.hash === '#new') {
-          const button = [...document.querySelectorAll('[role="dialog"] button')]
-            .find(item => item.textContent.includes('Fictional startup benchmark'));
-          if (button) {
-            picked = true;
-            button.click();
-          }
-        }
         loadingSeen ||= Boolean(document.querySelector('.editor-loading')) ||
           document.querySelector('.app-state h1')?.textContent === 'Loading notes';
         const editor = document.querySelector('.nkzw-markdown-content[contenteditable=true]');
-        if (!editor?.textContent.includes('Fictional startup benchmark')) return;
+        if (!editor) return;
+        if (location.hash === '#new') {
+          if (editor.textContent || document.querySelector('[role="dialog"]')) return;
+        } else if (!editor.textContent.includes('Fictional startup benchmark')) return;
         firstEditorAt = performance.now();
         observer.disconnect();
         const paint = () => {

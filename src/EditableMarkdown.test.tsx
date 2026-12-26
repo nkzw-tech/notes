@@ -75,10 +75,12 @@ describe('EditableMarkdown blank space', () => {
     await act(async () =>
       root.render(
         <EditableMarkdown
-          document={createMeetingDocument(
-            { content, hash: 'disk-hash', mtimeMs: 1, path: 'docs/example.md' },
-            new Set(),
-          )}
+          document={createMeetingDocument({
+            content,
+            hash: 'disk-hash',
+            mtimeMs: 1,
+            path: 'docs/example.md',
+          })}
           onLocalChange={vi.fn()}
           onNavigate={vi.fn()}
           onStatusChange={vi.fn()}
@@ -170,7 +172,7 @@ describe('EditableMarkdown recovery integration', () => {
     await act(async () =>
       root.render(
         <EditableMarkdown
-          document={createMeetingDocument(diskDocument, new Set())}
+          document={createMeetingDocument(diskDocument)}
           onLocalChange={vi.fn()}
           onNavigate={vi.fn()}
           onStatusChange={vi.fn()}
@@ -226,7 +228,7 @@ describe('EditableMarkdown recovery integration', () => {
     await act(async () => {
       root.render(
         <EditableMarkdown
-          document={createMeetingDocument(diskDocument, new Set())}
+          document={createMeetingDocument(diskDocument)}
           onLocalChange={vi.fn()}
           onNavigate={vi.fn()}
           onStatusChange={vi.fn()}

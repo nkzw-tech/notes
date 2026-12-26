@@ -2,15 +2,17 @@ import { Dialog } from '@nkzw/design';
 import {
   useCallback,
   useEffect,
+  useMemo,
   useRef,
   useState,
   type KeyboardEvent as ReactKeyboardEvent,
 } from 'react';
+import { displayPath, prefix, type AttachedFolder } from './attached.ts';
 import type { MeetingDocument } from './content.ts';
 import type { CreateDocumentKind, CreateDocumentRequest } from './documentApi.ts';
-import { filterPaletteDocuments, getPaletteDocumentTitle } from './documentPalette.ts';
 import { FilePath } from './FilePath.tsx';
-import { FileText } from './symbols.ts';
+import { basename, fuzzyMatcher, palettePaths, rankedPaths } from './paletteSearch.ts';
+import { FileIcon, type Navigation } from './ProjectFiles.tsx';
 import { defaultWindowAppearance, type WindowAppearance } from './windowAppearance.ts';
 
 type PaletteMode = 'browse' | 'complete-interview' | 'delete-document' | 'kind' | 'name';
@@ -22,25 +24,25 @@ const documentKinds: ReadonlyArray<{
   marker: string;
 }> = [
   {
-    description: 'Create a Markdown file in Docs',
+    description: 'Create a Markdown file',
     kind: 'doc',
     label: 'Regular doc',
     marker: 'D',
   },
   {
-    description: 'Use the next interview number and append the questionnaire',
+    description: 'Start with the interview questionnaire',
     kind: 'interview',
     label: 'Interview',
     marker: 'I',
   },
   {
-    description: 'Create an unnumbered direct-report profile',
+    description: 'Create a direct report profile',
     kind: 'report',
     label: 'Report',
     marker: 'R',
   },
   {
-    description: 'Use the next person number and add to Upcoming Meetings',
+    description: 'Start a one-on-one note in People',
     kind: 'person',
     label: 'Person',
     marker: 'P',
@@ -60,6 +62,45 @@ const getNamePlaceholder = (kind: CreateDocumentKind | null) =>
       ? 'Candidate name…'
       : 'Full name…';
 
+function useProjectFiles(folders?: Array<AttachedFolder>) {
+  const [files, setFiles] = useState<Array<string>>();
+  const [error, setError] = useState('');
+  useEffect(() => {
+    if (!folders) {
+      return;
+    }
+    let alive = true;
+    void Promise.all([
+      window.meetings!.listTextFiles!().catch((error) => {
+        if (!folders.length) {
+          throw error;
+        }
+        return [];
+      }),
+      ...folders.map(async (folder) => {
+        const paths = await window.meetings!.listFolder!(folder.id).catch(() => []);
+        return paths.map((path) => prefix(folder) + path);
+      }),
+    ]).then(
+      (paths) => {
+        if (alive) {
+          setFiles(paths.flat());
+        }
+      },
+      () => {
+        if (alive) {
+          setFiles([]);
+          setError('Could not list project files.');
+        }
+      },
+    );
+    return () => {
+      alive = false;
+    };
+  }, [folders]);
+  return { error, files };
+}
+
 export function DocumentPalette({
   activeDocument,
   documents,
@@ -72,6 +113,7 @@ export function DocumentPalette({
   onNavigate,
   onToggleAlwaysOnTop,
   onToggleTransparency,
+  project,
   windowAppearance = defaultWindowAppearance,
 }: {
   activeDocument: MeetingDocument | undefined;
@@ -85,6 +127,7 @@ export function DocumentPalette({
   onNavigate: (path: string) => void;
   onToggleAlwaysOnTop?: () => Promise<void>;
   onToggleTransparency?: () => Promise<void>;
+  project?: Navigation;
   windowAppearance?: WindowAppearance;
 }) {
   const [creationKind, setCreationKind] = useState<CreateDocumentKind | null>(null);
@@ -95,14 +138,27 @@ export function DocumentPalette({
   const [selectedIndex, setSelectedIndex] = useState(0);
   const input = useRef<HTMLInputElement>(null);
   const itemRefs = useRef<Array<HTMLButtonElement | null>>([]);
-  const filteredDocuments = filterPaletteDocuments(documents, query);
+  const projectWindow = window.meetings?.project;
+  const { error: indexError, files } = useProjectFiles(project?.folders);
+  const byPath = useMemo(() => new Map(documents.map((doc) => [doc.path, doc])), [documents]);
+  const paths = useMemo(
+    () => palettePaths(documents, filesOnly ? project?.tabs : undefined, files),
+    [documents, filesOnly, project?.tabs, files],
+  );
+  const results = useMemo(
+    () => rankedPaths(paths, query, byPath, project?.folders),
+    [paths, query, byPath, project?.folders],
+  );
+  const matches = fuzzyMatcher(query);
   const normalizedQuery = query.trim().toLocaleLowerCase();
   const showCreateAction =
     !filesOnly &&
     mode === 'browse' &&
-    (!normalizedQuery || 'create document new'.includes(normalizedQuery));
+    (!normalizedQuery || Number.isFinite(matches('create document new')));
   const destructiveMode =
-    activeDocument?.group === 'Interviews' ? 'complete-interview' : 'delete-document';
+    activeDocument?.group === 'Interviews' && (!kinds || kinds.includes('interview'))
+      ? 'complete-interview'
+      : 'delete-document';
   const destructiveSearchText =
     destructiveMode === 'complete-interview'
       ? 'complete interview delete'
@@ -111,7 +167,7 @@ export function DocumentPalette({
     Boolean(activeDocument) &&
     !filesOnly &&
     mode === 'browse' &&
-    (!normalizedQuery || destructiveSearchText.includes(normalizedQuery));
+    (!normalizedQuery || Number.isFinite(matches(destructiveSearchText)));
   const windowActionStart = Number(showCreateAction) + Number(showDestructiveAction);
   const windowActions = [
     ...(onToggleTransparency
@@ -142,7 +198,7 @@ export function DocumentPalette({
     ({ label, search }) =>
       !filesOnly &&
       mode === 'browse' &&
-      (!normalizedQuery || `${label} ${search}`.toLocaleLowerCase().includes(normalizedQuery)),
+      (!normalizedQuery || Number.isFinite(matches(label)) || search.includes(normalizedQuery)),
   );
   const browseActionCount = windowActionStart + windowActions.length;
   const filteredKinds = documentKinds
@@ -153,7 +209,7 @@ export function DocumentPalette({
     );
   const itemCount =
     mode === 'browse'
-      ? filteredDocuments.length + browseActionCount
+      ? results.length + browseActionCount
       : mode === 'kind'
         ? filteredKinds.length
         : mode === 'name' && !query.trim()
@@ -201,11 +257,15 @@ export function DocumentPalette({
   }, []);
 
   const navigateAndClose = useCallback(
-    (document: MeetingDocument) => {
+    (path: string) => {
       onClose();
-      onNavigate(document.path);
+      if (project && (filesOnly || !byPath.has(path))) {
+        project.open(path);
+      } else {
+        onNavigate(path);
+      }
     },
-    [onClose, onNavigate],
+    [byPath, filesOnly, onClose, onNavigate, project],
   );
 
   const chooseKind = useCallback(
@@ -285,9 +345,9 @@ export function DocumentPalette({
           void runWindowAction(windowAction.run);
           return;
         }
-        const document = filteredDocuments[index - browseActionCount];
-        if (document) {
-          navigateAndClose(document);
+        const path = results[index - browseActionCount];
+        if (path) {
+          navigateAndClose(path);
         }
         return;
       }
@@ -313,7 +373,7 @@ export function DocumentPalette({
       createAndClose,
       deleteDocumentAndClose,
       destructiveMode,
-      filteredDocuments,
+      results,
       filteredKinds,
       mode,
       navigateAndClose,
@@ -332,6 +392,9 @@ export function DocumentPalette({
 
   const handleKeyDown = useCallback(
     (event: ReactKeyboardEvent<HTMLInputElement>) => {
+      if (event.nativeEvent.isComposing) {
+        return;
+      }
       if (event.key === 'Backspace' && query === '' && mode !== 'browse') {
         event.preventDefault();
         if (mode === 'name') {
@@ -373,13 +436,15 @@ export function DocumentPalette({
 
   const placeholder =
     mode === 'browse'
-      ? 'Search people and documents…'
+      ? filesOnly
+        ? 'Find a file…'
+        : 'Search commands and files…'
       : mode === 'kind'
         ? 'Choose a document type…'
         : mode === 'name'
           ? getNamePlaceholder(creationKind)
           : activeDocument
-            ? `${mode === 'complete-interview' ? 'Complete' : 'Delete'} ${getPaletteDocumentTitle(activeDocument)}?`
+            ? `${mode === 'complete-interview' ? 'Complete' : 'Delete'} ${activeDocument.title}?`
             : '';
 
   return (
@@ -484,13 +549,15 @@ export function DocumentPalette({
                 </button>
               );
             })}
-            {filteredDocuments.map((document, documentIndex) => {
+            {results.map((path, documentIndex) => {
+              const document = byPath.get(path);
+              const location = displayPath(path, project?.folders ?? []);
               const index = documentIndex + browseActionCount;
               return (
                 <button
                   className={`document-palette-item${index === clampedIndex ? ' selected' : ''}`}
-                  key={document.id}
-                  onClick={() => navigateAndClose(document)}
+                  key={path}
+                  onClick={() => navigateAndClose(path)}
                   onPointerEnter={() => setSelectedIndex(index)}
                   ref={(element) => {
                     itemRefs.current[index] = element;
@@ -498,23 +565,36 @@ export function DocumentPalette({
                   type="button"
                 >
                   <span className="document-palette-marker">
-                    <FileText size={16} />
+                    <FileIcon path={path} />
                   </span>
                   <span className="document-palette-copy">
-                    <strong>{getPaletteDocumentTitle(document)}</strong>
-                    {document.cue ? (
+                    <strong>{document && !projectWindow ? document.title : basename(path)}</strong>
+                    {document?.cue && !projectWindow ? (
                       <span>{document.cue}</span>
                     ) : (
-                      <FilePath label path={document.path} />
+                      <FilePath label path={location} />
                     )}
                   </span>
-                  <span className="document-palette-group">{document.group}</span>
+                  {document && !projectWindow && (
+                    <span className="document-palette-group">{document.group}</span>
+                  )}
                 </button>
               );
             })}
-            {itemCount === 0 ? (
-              <div className="document-palette-empty">No matching documents</div>
-            ) : null}
+            {indexError && (
+              <div className="document-palette-error" role="alert">
+                {indexError}
+              </div>
+            )}
+            {itemCount === 0 && !indexError && (
+              <div className="document-palette-empty" role="status">
+                {project
+                  ? files
+                    ? 'No matching files'
+                    : 'Looking for files…'
+                  : 'No matching documents'}
+              </div>
+            )}
           </>
         ) : mode === 'kind' ? (
           <>

@@ -59,15 +59,12 @@ describe('desktop close coordination', () => {
       await act(async () =>
         root.render(
           <EditableMarkdown
-            document={createMeetingDocument(
-              {
-                content: 'Disk text\n',
-                hash: 'disk',
-                mtimeMs: 1,
-                path: 'docs/example.md',
-              },
-              new Set(),
-            )}
+            document={createMeetingDocument({
+              content: 'Disk text\n',
+              hash: 'disk',
+              mtimeMs: 1,
+              path: 'docs/example.md',
+            })}
             onLocalChange={vi.fn()}
             onNavigate={vi.fn()}
             onStatusChange={vi.fn()}
@@ -103,15 +100,12 @@ describe('desktop close coordination', () => {
     await act(async () => {
       root.render(
         <EditableMarkdown
-          document={createMeetingDocument(
-            {
-              content: 'Disk text\n',
-              hash: 'disk',
-              mtimeMs: 1,
-              path: 'docs/todo.md',
-            },
-            new Set(),
-          )}
+          document={createMeetingDocument({
+            content: 'Disk text\n',
+            hash: 'disk',
+            mtimeMs: 1,
+            path: 'docs/todo.md',
+          })}
           onLocalChange={vi.fn()}
           onNavigate={vi.fn()}
           onStatusChange={vi.fn()}

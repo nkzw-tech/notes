@@ -47,8 +47,6 @@ import App from './App.tsx';
   true;
 const workspace: WorkspaceSnapshot = {
   documents: [{ content: '# Fictional ToDo\n', hash: 'todo', mtimeMs: 1, path: 'docs/todo.md' }],
-  metadataError: null,
-  peoplePaths: [],
   workspacePath: '/fictional/workspace',
 };
 let root: Root;
@@ -181,6 +179,102 @@ test('explicit save honors the device preference and updates from other windows'
   expect(formatAndSave).toHaveBeenCalledOnce();
 });
 
+test.each([undefined, true, false])(
+  'shows tool folders only in a workspace opened as-is (organized: %s)',
+  async (organized) => {
+    if (organized !== undefined) {
+      localStorage.setItem(
+        'notes.settings:/fictional/workspace',
+        JSON.stringify({
+          organized,
+          tools: ['Meetings', 'Interviews', 'Direct reports'],
+        }),
+      );
+    }
+    const managed = ['interviews', 'meetings', 'people', 'reports'];
+    const paths = ['interviews/round.md', 'people/example.md', 'reports/summary.md'];
+    const documents = [
+      ...workspace.documents,
+      ...paths.map((path) => ({ content: '# Example\n', hash: path, mtimeMs: 2, path })),
+    ];
+    await act(async () =>
+      root.render(
+        <App
+          initialWorkspace={{
+            ...workspace,
+            documents,
+            folders: [
+              ...managed,
+              'config/internal',
+              'people/history',
+              'docs',
+              'reports-old',
+              'Empty',
+            ],
+          }}
+        />,
+      ),
+    );
+    const tree = document.querySelector('[role=tree]')!;
+    const entries = [...tree.querySelectorAll<HTMLElement>('[data-entry]')].map(
+      (node) => node.dataset.entry,
+    );
+    expect(entries).toEqual(expect.arrayContaining(['config/', 'docs/', 'reports-old/', 'Empty/']));
+    for (const folder of managed) {
+      expect(entries.includes(folder + '/')).toBe(!organized);
+    }
+    const sections = [
+      ...document.querySelectorAll<HTMLElement>('.collapsible-section [data-entry]'),
+    ];
+    expect(sections.map((node) => node.dataset.entry).sort()).toEqual(!organized ? [] : paths);
+  },
+);
+
+test('grouping by tool only replaces folders for enabled sections and leaves files in place', async () => {
+  const key = 'notes.settings:/fictional/workspace';
+  localStorage.setItem(key, JSON.stringify({ tools: ['Meetings'] }));
+  const documents = ['people/profile.md', 'people/upcoming/chat.md', 'reports/summary.md'].map(
+    (path) => ({
+      content: '# Fictional note',
+      hash: path,
+      mtimeMs: 1,
+      path,
+    }),
+  );
+  await act(async () =>
+    root.render(
+      <App
+        initialWorkspace={{
+          ...workspace,
+          documents,
+          folders: ['people', 'people/upcoming', 'reports'],
+        }}
+      />,
+    ),
+  );
+  const tree = document.querySelector('[role=tree]')!;
+  expect(tree.querySelector('[data-entry="people/"]')).toBeTruthy();
+  await act(async () =>
+    document.querySelector<HTMLButtonElement>('[aria-label="Settings"]')!.click(),
+  );
+  const toggle = [...document.querySelectorAll<HTMLInputElement>('[role="switch"]')].find(
+    (input) => input.closest('label')?.textContent === 'Group notes by tool',
+  )!;
+  await act(async () => toggle.click());
+  expect(JSON.parse(localStorage.getItem(key)!)).toMatchObject({ organized: true });
+  expect(tree.querySelector('[data-entry="people/"]')).toBeNull();
+  expect(tree.querySelector('[data-entry="reports/"]')).toBeTruthy();
+  expect(
+    document.querySelector('.collapsible-section [data-entry="people/profile.md"]'),
+  ).toBeTruthy();
+  expect(
+    document.querySelector('.collapsible-section [data-entry="people/upcoming/chat.md"]'),
+  ).toBeTruthy();
+  await act(async () => toggle.click());
+  expect(tree.querySelector('[data-entry="people/"]')).toBeTruthy();
+  expect(document.querySelector('.collapsible-section')).toBeNull();
+});
+
 test('shows real folders and only adds a title for an opening H1', async () => {
   localStorage.setItem('notes.settings:/fictional/workspace', JSON.stringify({ organized: false }));
   const documents = [
@@ -192,13 +286,26 @@ test('shows real folders and only adds a title for an opening H1', async () => {
       path: 'reports/Trip/pack.md',
     },
     { content: '# Ferry times\n', hash: 'sail', mtimeMs: 20, path: 'Trips/route.markdown' },
+    { content: '\n', hash: 'empty', mtimeMs: 30, path: 'Trips/untitled.md' },
   ];
   await act(async () => root.render(<App initialWorkspace={{ ...workspace, documents }} />));
   const tree = document.querySelector('[role=tree]')!;
+  const folder = (id: string) => tree.querySelector<HTMLButtonElement>(`[data-entry="${id}/"]`)!;
+  expect(tree.querySelectorAll('[role=treeitem]')).toHaveLength(3);
+  expect(tree.querySelector('[aria-expanded=true]')).toBeNull();
+  await act(async () => folder('reports').click());
+  expect(folder('reports/Trip').getAttribute('aria-expanded')).toBe('false');
+  expect(tree.textContent).not.toContain('pack.md');
+  for (const id of ['reports/Trip', 'Trips', 'docs']) {
+    await act(async () => folder(id).click());
+  }
   const rows = [...tree.querySelectorAll<HTMLButtonElement>('[role=treeitem]')];
-  const packing = rows.find((row) => row.textContent === 'pack.md')!;
+  const packing = rows.find((row) => row.dataset.entry === 'reports/Trip/pack.md')!;
   expect(packing.getAttribute('aria-level')).toBe('3');
-  expect(packing.querySelector('small')).toBeNull();
+  expect(packing.querySelector('small')?.textContent).toBe('No title');
+  expect(packing.querySelector('small')?.getAttribute('aria-hidden')).toBe('true');
+  expect(tree.querySelector('[data-entry="Trips/untitled.md"] small')?.textContent).toBe('Draft');
+  expect(folder('Trips').querySelector('small')).toBeNull();
   const ferry = rows.find((row) => row.textContent?.includes('route.markdown'))!;
   expect(ferry.querySelector('small')?.textContent).toBe('Ferry times');
   const trips = rows.find((row) => row.textContent === 'Trips')!;
@@ -254,7 +361,8 @@ test('recent and compact are independent and keep pins above recently edited fil
   expect(rows()).toHaveLength(3);
   expect(document.querySelector('.navigation small')).toBeNull();
   await pick('Folder tree');
-  expect(document.querySelectorAll('[role=treeitem]:not([aria-expanded])')).toHaveLength(3);
+  expect(document.querySelectorAll('[role=treeitem][aria-expanded=false]')).toHaveLength(2);
+  expect(document.querySelector('[role=treeitem]:not([aria-expanded])')).toBeNull();
   expect(document.querySelector('.navigation small')).toBeNull();
   expect(JSON.parse(localStorage.getItem(path)!)).toMatchObject({
     browseBy: 'tree',
@@ -286,6 +394,7 @@ test('only displays a cover chosen for this note in this workspace', async () =>
 test('Return edits the filename in place, preserves its extension and rejects pasted paths', async () => {
   width = 1000;
   await render();
+  await act(async () => document.querySelector<HTMLButtonElement>('[data-entry="docs/"]')!.click());
   const row = document.querySelector<HTMLButtonElement>('[data-entry="docs/todo.md"]')!;
   row.focus();
   await press('Enter');
@@ -334,7 +443,9 @@ test('new note creates a real file before asking for a name and follows a rename
     path: 'untitled (1).md',
     type: 'rename',
   });
-  expect(document.querySelector('[aria-selected=true]')?.textContent).toBe('Ideas.markdown');
+  const selected = document.querySelector('[aria-selected=true]')!;
+  expect(selected.querySelector('span:last-of-type')?.textContent).toBe('Ideas.markdown');
+  expect(selected.querySelector('small')?.textContent).toBe('Draft');
   expect(window.location.hash).toBe('#/Ideas.markdown');
 });
 
@@ -347,5 +458,91 @@ test.each([390, 1100])(
     await new Promise<void>((resolve) => requestAnimationFrame(() => resolve()));
     expect(width <= 780 ? isOpen() : !isCollapsed()).toBe(true);
     expect(document.activeElement).toBe(document.querySelector('.sidebarSearch'));
+  },
+);
+
+test('an attached tree waits for expansion and only reveals one level', async () => {
+  width = 1000;
+  const listFolder = vi.fn(async () => ['src/feature/main.ts', 'README.md']);
+  vi.stubGlobal('meetings', {
+    attachments: [{ id: 'sample', mode: 'Markdown', name: 'Sample', view: 'tree' }],
+    listFolder,
+    onChooseWorkspaceRequested: vi.fn(),
+    onCloseBlocked: vi.fn(),
+    onFolderIndex: vi.fn(() => () => {}),
+  });
+  await render();
+  const section = document.querySelector('[data-attachment="sample"]')!;
+  const toggle = section.querySelector<HTMLButtonElement>('button[aria-expanded]')!;
+  expect(toggle.getAttribute('aria-expanded')).toBe('false');
+  expect(listFolder).not.toHaveBeenCalled();
+  await act(async () => toggle.click());
+  expect(listFolder).toHaveBeenCalledExactlyOnceWith('sample');
+  expect(section.textContent).toContain('README.md');
+  expect(section.textContent).toContain('src');
+  expect(section.textContent).not.toContain('feature');
+  expect(section.textContent).not.toContain('main.ts');
+});
+
+const tabs = () =>
+  [...document.querySelectorAll('.toolbar .fileTabs .projectItem > button:first-child')].map(
+    (button) => button.getAttribute('aria-label'),
+  );
+const active = () =>
+  document.querySelector('.fileTabs [aria-current=page]')?.getAttribute('aria-label');
+const click = async (id: string) =>
+  act(async () => document.querySelector<HTMLButtonElement>(`[data-entry="${id}"]`)!.click());
+
+async function waitForNavigation(action: () => Promise<unknown>) {
+  const changed = new Promise((resolve) =>
+    window.addEventListener('hashchange', resolve, { once: true }),
+  );
+  await action();
+  await act(async () => {
+    await changed;
+  });
+}
+
+test.each([true, false])(
+  'sidebar opens and reuses Markdown tabs (project: %s)',
+  async (project) => {
+    width = 1180;
+    vi.stubGlobal('meetings', {
+      listTextFiles: vi.fn(async () => []),
+      onChooseWorkspaceRequested: vi.fn(),
+      onCloseBlocked: vi.fn(),
+      project,
+    });
+    const documents = [
+      ...workspace.documents,
+      { content: '# Second note', hash: 'second', mtimeMs: 2, path: 'docs/second.md' },
+    ];
+    await act(async () => root.render(<App initialWorkspace={{ ...workspace, documents }} />));
+    await click('docs/');
+    expect(tabs()).toEqual(project ? ['docs/todo.md'] : []);
+    expect(flush).not.toHaveBeenCalled();
+    flush.mockResolvedValueOnce(false);
+    await click('docs/second.md');
+    expect(window.location.hash).toBe('#/docs/todo.md');
+    expect(tabs()).toEqual(project ? ['docs/todo.md'] : []);
+    await waitForNavigation(() => click('docs/second.md'));
+    expect(tabs()).toEqual(['docs/todo.md', 'docs/second.md']);
+    expect(active()).toBe('docs/second.md');
+    await waitForNavigation(() => click('docs/todo.md'));
+    expect(active()).toBe('docs/todo.md');
+    expect(tabs()).toEqual(['docs/todo.md', 'docs/second.md']);
+    await waitForNavigation(() => press('w', { metaKey: true }));
+    expect(tabs()).toEqual(['docs/second.md']);
+    expect(active()).toBe('docs/second.md');
+    await waitForNavigation(() =>
+      act(async () =>
+        document
+          .querySelector<HTMLButtonElement>('.fileTabs [aria-label="Close docs/second.md"]')!
+          .click(),
+      ),
+    );
+    expect(tabs()).toEqual([]);
+    expect(window.location.hash).toBe('#new');
+    expect(document.querySelector('[role="dialog"]')).toBeNull();
   },
 );

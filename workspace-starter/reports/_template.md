@@ -1,6 +1,5 @@
 # Full Name
 
-**Person number:** 1
 **Title:**
 **Level:**
 

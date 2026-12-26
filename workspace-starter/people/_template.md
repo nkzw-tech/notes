@@ -1,4 +1,4 @@
-# 1. Full Name
+# Full Name
 
 **Retrieval cue:**
 **Role/team:**

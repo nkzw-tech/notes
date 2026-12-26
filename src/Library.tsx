@@ -73,7 +73,7 @@ function Preview({ doc }: { doc: Doc }) {
     <span className="preview">
       <strong>
         <Icon size={17} />
-        {doc.title.replace(/^\d+\.\s*/, '')}
+        {doc.title}
       </strong>
       {snippet ? <span>{snippet}</span> : <FilePath label path={doc.path} />}
       <small>{stamp(doc.mtimeMs)}</small>
@@ -82,8 +82,7 @@ function Preview({ doc }: { doc: Doc }) {
 }
 export type Collection = 'Gallery' | 'Recent' | 'Schedule' | 'People';
 const person = (d: Doc) =>
-  d.content.match(/^\*\*With:\*\* (.+)$/m)?.[1] ||
-  d.title.replace(/^\d+\.\s*/, '').split(/ · | — |: /)[0];
+  d.content.match(/^\*\*With:\*\* (.+)$/m)?.[1] || d.title.split(/ · | — |: /)[0];
 const kind = (d: Doc) =>
   d.group === 'Reports' ? 'Direct reports' : d.group === 'Interviews' ? 'Interviews' : 'Meetings';
 const date = (d: Doc) =>

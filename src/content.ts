@@ -37,7 +37,6 @@ export type MeetingDocument = StoredDocument & {
     | 'Upcoming Meetings';
   heading?: string;
   id: string;
-  number: number | null;
   title: string;
 };
 
@@ -125,14 +124,9 @@ const getReportLevel = (content: string) => {
 
 const isArchived = (content: string) => /^\*\*Archived:\*\*\s*.+$/m.test(content);
 
-const getNumber = (path: string) => {
-  const match = path.match(/^(?:interviews|people)\/(\d+)-/);
-  return match ? Number(match[1]) : null;
-};
-
 const getMeetingDate = (path: string) => path.match(/\d{4}-\d{2}-\d{2}/)?.[0] ?? '';
 
-const getGroup = (path: string, archived: boolean, met: boolean): MeetingDocument['group'] => {
+export const getGroup = (path: string, archived = false): MeetingDocument['group'] => {
   if (path.startsWith('docs/')) {
     return 'Docs';
   }
@@ -149,18 +143,15 @@ const getGroup = (path: string, archived: boolean, met: boolean): MeetingDocumen
     if (archived) {
       return 'Archive';
     }
-    return met ? 'People' : 'Upcoming Meetings';
+    return path.startsWith('people/upcoming/') ? 'Upcoming Meetings' : 'People';
   }
   return 'Docs';
 };
 
-export const createMeetingDocument = (
-  document: StoredDocument,
-  peoplePaths: ReadonlySet<string>,
-): MeetingDocument => {
-  const archived = isArchived(document.content);
+export const createMeetingDocument = (document: StoredDocument): MeetingDocument => {
+  const archived = document.path.startsWith('people/archive/') || isArchived(document.content);
   const heading = openingTitle(document.content) ?? undefined;
-  const group = getGroup(document.path, archived, peoplePaths.has(document.path));
+  const group = getGroup(document.path, archived);
   const cue = document.path.startsWith('reports/')
     ? getReportCue(document.content)
     : getCue(document.content);
@@ -172,7 +163,6 @@ export const createMeetingDocument = (
     group,
     heading,
     id: document.path.replace(/\.(md|markdown)$/i, ''),
-    number: getNumber(document.path),
     title: heading ?? fileTitle(document.path),
   };
 };
@@ -183,9 +173,6 @@ export const sortDocuments = (documents: ReadonlyArray<MeetingDocument>) =>
       if (a.group !== b.group) {
         return a.group === 'Docs' ? -1 : 1;
       }
-      if (a.path === 'docs/todo.md' || b.path === 'docs/todo.md') {
-        return a.path === 'docs/todo.md' ? -1 : 1;
-      }
     }
     if (a.group === 'Meetings Overview' && b.group === 'Meetings Overview') {
       return getMeetingDate(a.path).localeCompare(getMeetingDate(b.path));
@@ -194,23 +181,17 @@ export const sortDocuments = (documents: ReadonlyArray<MeetingDocument>) =>
       const levelDifference = getReportLevel(b.content) - getReportLevel(a.content);
       return levelDifference || a.title.localeCompare(b.title);
     }
-    if (a.number !== null && b.number !== null) {
-      return a.number - b.number;
-    }
     return a.path.localeCompare(b.path);
   });
 
-export const createMeetingDocuments = (
-  documents: ReadonlyArray<StoredDocument>,
-  peoplePaths: ReadonlySet<string>,
-) => sortDocuments(documents.map((document) => createMeetingDocument(document, peoplePaths)));
+export const createMeetingDocuments = (documents: ReadonlyArray<StoredDocument>) =>
+  sortDocuments(documents.map(createMeetingDocument));
 
 export const replaceDocument = (
   documents: ReadonlyArray<MeetingDocument>,
   storedDocument: StoredDocument,
-  peoplePaths: ReadonlySet<string>,
 ) => {
-  const nextDocument = createMeetingDocument(storedDocument, peoplePaths);
+  const nextDocument = createMeetingDocument(storedDocument);
   const existingIndex = documents.findIndex((document) => document.path === storedDocument.path);
 
   if (existingIndex === -1) {

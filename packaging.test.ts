@@ -85,13 +85,12 @@ describe('packaged app boundaries', () => {
     expect(ignored('/scripts/idee')).toBe(false);
     expect(ignored('/scripts/build-native.cjs')).toBe(true);
     expect(ignored('/coverage/index.html')).toBe(true);
-    expect(ignored('/electron/workspace-metadata.cjs')).toBe(false);
     expect(ignored('/electron/document-creation.cjs')).toBe(false);
     expect(ignored('/electron/document-service.cjs')).toBe(false);
     expect(ignored('/electron/native/liquid-glass.node')).toBe(false);
     expect(ignored('/native/liquid-glass.mm')).toBe(true);
-    expect(ignored('/workspace-starter/AGENTS.md')).toBe(false);
-    expect(ignored('/workspace-starter/config/workspace.json')).toBe(false);
+    expect(ignored('/workspace-starter/people/_template.md')).toBe(false);
+    expect(ignored('/workspace-starter/interviews/_behavioral.md')).toBe(false);
   });
 
   test('ships only main-process packages as production dependencies', async () => {
@@ -100,6 +99,7 @@ describe('packaged app boundaries', () => {
     ) as { dependencies: Record<string, string> };
     expect(Object.keys(packageJson.dependencies).sort()).toEqual([
       '@babel/parser',
+      '@lezer/markdown',
       'electron-squirrel-startup',
       'ignore',
       'oxfmt',

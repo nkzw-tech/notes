@@ -2,7 +2,8 @@ import { Button, DropdownMenu, Tree, type TreeItem } from '@nkzw/design';
 import { useEffect, useMemo, useState } from 'react';
 import { prefix, type AttachedFolder, type FolderAction } from './attached.ts';
 import { FilePath } from './FilePath.tsx';
-import { FileIcon, rankedPaths, type Navigation } from './ProjectFiles.tsx';
+import { rankedPaths } from './paletteSearch.ts';
+import { FileIcon, type Navigation } from './ProjectFiles.tsx';
 import { CaretRight, DotsThree, Folder, FolderOpen } from './symbols.ts';
 
 type Props = {
@@ -48,7 +49,7 @@ function FolderSection({
   quick,
 }: Props & { folder: AttachedFolder }) {
   const base = prefix(folder);
-  const [collapsed, collapse] = useState(false);
+  const [collapsed, collapse] = useState(folder.view === 'tree');
   const [hiddenSearch, hideSearch] = useState('');
   const expanded = query ? hiddenSearch !== query : !collapsed;
   const [paths, setPaths] = useState<Array<string> | null>(null);
@@ -85,7 +86,10 @@ function FolderSection({
       unsubscribe();
     };
   }, [folder.id, expanded, tree]);
-  const items = useMemo(() => (paths ? fileTree(base, paths) : []), [base, paths]);
+  const items = useMemo(
+    () => (paths && expanded && tree && !query ? fileTree(base, paths) : []),
+    [base, expanded, paths, query, tree],
+  );
   const filtered = query || !tree;
   const rows = filtered
     ? rankedPaths(
@@ -93,7 +97,6 @@ function FolderSection({
           ? (paths ?? [])
           : nav.tabs.filter((path) => path.startsWith(base)).map((path) => path.slice(base.length)),
         query,
-        new Map(),
       )
     : [];
   const Icon = expanded ? FolderOpen : Folder;
@@ -180,6 +183,7 @@ function FolderSection({
           </>
         ) : items.length ? (
           <Tree
+            defaultExpanded={[]}
             items={items}
             label={folder.name + ' files'}
             onChange={nav.open}

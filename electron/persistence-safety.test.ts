@@ -86,10 +86,6 @@ const loadMainHarness = (
         root: string;
       }) => Promise<StoredDocument>
     >();
-  const readWorkspaceMetadataOrDefault = vi.fn().mockResolvedValue({
-    metadataError: null,
-    peoplePaths: [],
-  });
   const createWorkspaceDocument = vi.fn();
   const deleteDocument = vi.fn();
   const writeOpenWindows = vi.fn(
@@ -98,7 +94,6 @@ const loadMainHarness = (
   );
   const watcherClose = vi.fn();
   const restoreDocument = vi.fn();
-  const initializeWorkspace = vi.fn((path: string) => path);
   const readWorkspacePath = vi.fn(() => (workspaceAvailable ? '/tmp/notes-workspace' : null));
   const writeWorkspacePath = vi.fn();
   const showOpenDialog = vi.fn().mockResolvedValue({
@@ -150,6 +145,10 @@ const loadMainHarness = (
         y: options.y ?? 0,
       };
       FakeBrowserWindow.instances.push(this);
+    }
+
+    static getFocusedWindow() {
+      return FakeBrowserWindow.instances.at(-1) ?? null;
     }
 
     static getAllWindows() {
@@ -316,24 +315,8 @@ const loadMainHarness = (
     if (specifier === './document-service.cjs') {
       return documentService;
     }
-    if (specifier === './workspace-metadata.cjs') {
-      return {
-        readWorkspaceMetadataOrDefault,
-        reconcileWorkspaceMetadataPaths: (
-          metadata: { metadataError: string | null; peoplePaths: string[] },
-          paths: Set<string>,
-        ) => ({
-          metadataError: metadata.peoplePaths.some((path) => !paths.has(path))
-            ? 'missing registry target'
-            : metadata.metadataError,
-          peoplePaths: metadata.peoplePaths.filter((path) => paths.has(path)),
-        }),
-        WORKSPACE_METADATA_PATH: 'config/people.json',
-      };
-    }
     if (specifier === './workspace-config.cjs') {
       return {
-        initializeWorkspace,
         readWorkspacePath,
         readWorkspacePaths: () => [],
         writeWorkspacePath,
@@ -384,10 +367,8 @@ const loadMainHarness = (
     ipcListeners,
     nativeTheme: electron.nativeTheme,
     systemPreferences: electron.systemPreferences,
-    initializeWorkspace,
     listDocuments,
     readDocument,
-    readWorkspaceMetadataOrDefault,
     showOpenDialog,
     sentChanges,
     sentChannels,
@@ -436,11 +417,13 @@ afterEach(() => {
 
 describe('Electron persistence safety', () => {
   const hiddenLayout: WindowLayout = {
+    editorMode: 'Markdown',
     sidebarCollapsed: true,
     sidebarWidth: 280,
     sectionExpanded: { Reports: true, People: false },
   };
   const visibleLayout: WindowLayout = {
+    editorMode: 'Split',
     sidebarCollapsed: false,
     sidebarWidth: 450,
     sectionExpanded: { Reports: false, People: true },
@@ -489,7 +472,7 @@ describe('Electron persistence safety', () => {
   const savedSessions = (harness: MainHarness) =>
     harness.writeOpenWindows.mock.results.at(-1)!.value as WindowSession[];
 
-  test('New Window starts in the document picker and keeps the source window unchanged', () => {
+  test('New Window starts blank and keeps the source window unchanged', () => {
     const harness = loadMainHarness('darwin');
     const first = harness.windows[0]!;
     updateView(harness, first, hiddenLayout, 'docs/example.md');
@@ -506,7 +489,7 @@ describe('Electron persistence safety', () => {
     expect(menu?.accelerator).toBe('CommandOrControl+N');
   });
 
-  test('blank windows restore the picker until a document has been selected', () => {
+  test('blank windows stay blank until a document has been selected', () => {
     const harness = loadMainHarness('darwin');
     const first = harness.windows[0]!;
     const second = newWindow(harness);
@@ -691,7 +674,7 @@ describe('Electron persistence safety', () => {
     }
   });
 
-  test('Command+N opens an independent document picker in the same workspace', async () => {
+  test('Command+N opens an independent blank editor in the same workspace', async () => {
     const harness = loadMainHarness('darwin');
     const newWindow = getFileMenuItems(harness).find((item) => item.label === 'New Window');
     expect(newWindow?.accelerator).toBe('CommandOrControl+N');
@@ -703,7 +686,7 @@ describe('Electron persistence safety', () => {
     await expect(
       harness.ipcHandlers.get('meetings:load-workspace')?.({ sender: second.webContents }),
     ).resolves.toMatchObject({ workspacePath: '/tmp/notes-workspace' });
-    expect(harness.watcherCallbacks).toHaveLength(2);
+    expect(harness.watcherCallbacks).toHaveLength(1);
     expect(second.handlers.has('close')).toBe(true);
     expect(second.webContents.setWindowOpenHandler).toHaveBeenCalledOnce();
   });
@@ -894,7 +877,6 @@ describe('Electron persistence safety', () => {
       workspacePath: '/tmp/selected-notes',
     });
     expect(harness.showOpenDialog).toHaveBeenCalledTimes(1);
-    expect(harness.initializeWorkspace).not.toHaveBeenCalled();
     expect(harness.writeWorkspacePath).toHaveBeenCalledWith('/tmp/selected-notes');
     await expect(choose({ sender }, { confirm: true })).rejects.toThrow('Choose the folder again');
   });
@@ -921,8 +903,6 @@ describe('Electron persistence safety', () => {
       }),
     ).resolves.toEqual({
       documents: [],
-      metadataError: null,
-      peoplePaths: [],
       workspacePath: null,
     });
   });
@@ -1026,7 +1006,7 @@ describe('Electron persistence safety', () => {
     expect(harness.sentChanges).toEqual([expect.stringContaining('disk full')]);
   });
 
-  test('loads the people registry from the external workspace with the documents', async () => {
+  test('loads people as ordinary Markdown files', async () => {
     const harness = loadMainHarness();
     harness.listDocuments.mockResolvedValue([
       {
@@ -1036,11 +1016,6 @@ describe('Electron persistence safety', () => {
         path: 'people/33-riley-example.md',
       },
     ]);
-    harness.readWorkspaceMetadataOrDefault.mockResolvedValue({
-      metadataError: null,
-      peoplePaths: ['people/33-riley-example.md'],
-    });
-
     await expect(
       harness.ipcHandlers.get('meetings:load-workspace')?.({
         sender: harness.windows[0]!.webContents,
@@ -1055,8 +1030,6 @@ describe('Electron persistence safety', () => {
         },
       ],
       folders: ['docs'],
-      metadataError: null,
-      peoplePaths: ['people/33-riley-example.md'],
       workspacePath: '/tmp/notes-workspace',
     });
   });
@@ -1330,28 +1303,12 @@ describe('Electron persistence safety', () => {
     ]);
   });
 
-  test('publishes live workspace grouping changes without an app rebuild', async () => {
+  test('ignores changes to old workspace JSON files', async () => {
     vi.useFakeTimers();
     const harness = loadMainHarness();
-    const document = {
-      content: '# Tom\n',
-      hash: 'tom',
-      mtimeMs: 1,
-      path: 'people/33-riley-example.md',
-    };
-    harness.listDocuments.mockResolvedValue([document]);
-    harness.readWorkspaceMetadataOrDefault.mockResolvedValue({
-      metadataError: null,
-      peoplePaths: ['people/33-riley-example.md'],
-    });
-
-    harness.watcherCallbacks[1]?.('change', 'people.json');
-    await vi.advanceTimersByTimeAsync(40);
-    await Promise.resolve();
-
-    expect(harness.sentChanges).toContainEqual({
-      metadata: { folders: ['docs'], peoplePaths: ['people/33-riley-example.md'] },
-    });
+    harness.watcherCallbacks[0]?.('change', 'config/people.json');
+    await vi.advanceTimersByTimeAsync(100);
+    expect(harness.sentChannels).not.toContain('meetings:workspace-metadata-change');
   });
 });
 
@@ -1360,6 +1317,10 @@ describe('opening a project from the terminal', () => {
     const harness = loadMainHarness('darwin');
     const event = { preventDefault: vi.fn() };
     const folder = '/tmp/Fictional project';
+    harness.ipcListeners.get('meetings:window-state')!(
+      { sender: harness.windows[0]!.webContents },
+      { layout: { editorMode: 'Document', sidebarWidth: 300, sidebarCollapsed: false } },
+    );
     harness.appEvents.get('open-file')!(event, folder);
     harness.appEvents.get('open-file')!(event, folder);
     expect(harness.windows).toHaveLength(2);
@@ -1369,6 +1330,7 @@ describe('opening a project from the terminal', () => {
     expect(bootstrap.returnValue).toMatchObject({
       project: true,
       explicitWorkspace: true,
+      layout: { editorMode: 'Document' },
       workspaceNames: { [folder]: 'Field journal' },
     });
     harness.listDocuments.mockResolvedValue([
@@ -1377,11 +1339,8 @@ describe('opening a project from the terminal', () => {
     expect(await harness.ipcHandlers.get('meetings:load-workspace')!({ sender })).toMatchObject({
       folders: [],
       workspacePath: folder,
-      peoplePaths: [],
     });
-    expect(harness.readWorkspaceMetadataOrDefault).not.toHaveBeenCalled();
     expect(harness.writeWorkspacePath).not.toHaveBeenCalled();
-    expect(harness.initializeWorkspace).not.toHaveBeenCalled();
     harness.windows[1].handlers.get('closed')!();
     expect(harness.watcherClose).toHaveBeenCalledOnce();
   });

@@ -12,20 +12,14 @@ import { join } from 'node:path';
 import { afterEach, describe, expect, test } from 'vite-plus/test';
 
 const require = createRequire(import.meta.url);
-const {
-  getWorkspaceConfigPath,
-  initializeWorkspace,
-  readWorkspacePaths,
-  readWorkspacePath,
-  writeWorkspacePath,
-} = require('./workspace-config.cjs') as {
-  getWorkspaceConfigPath: (home: string) => string;
-  initializeWorkspace: (path: string) => string;
-  readWorkspacePaths: (home: string) => Array<string>;
-  readWorkspacePath: (home: string) => string | null;
-  writeWorkspacePath: (path: string, home: string) => void;
-};
-const { createWorkspaceDocument } = require('./document-creation.cjs') as {
+const { getWorkspaceConfigPath, readWorkspacePaths, readWorkspacePath, writeWorkspacePath } =
+  require('./workspace-config.cjs') as {
+    getWorkspaceConfigPath: (home: string) => string;
+    readWorkspacePaths: (home: string) => Array<string>;
+    readWorkspacePath: (home: string) => string | null;
+    writeWorkspacePath: (path: string, home: string) => void;
+  };
+const { createWorkspaceDocument } = require('./document-service.cjs') as {
   createWorkspaceDocument: (request: {
     kind: 'interview' | 'person' | 'report' | 'meeting';
     person?: string;
@@ -72,7 +66,7 @@ describe('workspace config', () => {
     expect(readWorkspacePaths(home)).toEqual([realpathSync(a), realpathSync(b)]);
   });
   test('creates a scheduled note with portable Markdown fields', async () => {
-    const root = initializeWorkspace(temporaryDirectory());
+    const root = temporaryDirectory();
     const result = await createWorkspaceDocument({
       kind: 'meeting',
       person: 'Fictional studio',
@@ -104,67 +98,23 @@ describe('workspace config', () => {
     });
   });
 
-  test('initializes an empty workspace without overwriting metadata', () => {
-    const workspace = temporaryDirectory();
-    const initialized = initializeWorkspace(workspace);
-    const metadataPath = join(workspace, 'config', 'people.json');
-    expect(initialized).toBe(workspace);
-    expect(JSON.parse(readFileSync(metadataPath, 'utf8'))).toEqual({
-      peoplePaths: [],
-    });
-    expect(JSON.parse(readFileSync(join(workspace, 'config', 'workspace.json'), 'utf8'))).toEqual({
-      nextInterviewNumber: 1,
-      nextPersonNumber: 1,
-    });
-    expect(readFileSync(join(workspace, 'AGENTS.md'), 'utf8')).toContain(
-      '# Working with this Idee workspace',
-    );
-    expect(readFileSync(join(workspace, 'interviews', '_template.md'), 'utf8')).toContain(
-      '# 1. Full Name',
-    );
-    expect(readFileSync(join(workspace, 'interviews', '_behavioral.md'), 'utf8')).toContain(
-      'Behavioral questions',
-    );
-
-    writeFileSync(metadataPath, '{"peoplePaths":["people/example.md"]}\n');
-    initializeWorkspace(workspace);
-    expect(readFileSync(metadataPath, 'utf8')).toBe('{"peoplePaths":["people/example.md"]}\n');
-  });
-
-  test('migrates legacy counters without replacing workspace instructions', () => {
-    const workspace = temporaryDirectory();
-    const agentsPath = join(workspace, 'AGENTS.md');
-    const agentsContent =
-      '# Existing instructions\n\n- **Next person number:** 34\n- **Next interview number:** 16\n';
-    writeFileSync(agentsPath, agentsContent);
-
-    initializeWorkspace(workspace);
-
-    expect(readFileSync(agentsPath, 'utf8')).toBe(agentsContent);
-    expect(JSON.parse(readFileSync(join(workspace, 'config', 'workspace.json'), 'utf8'))).toEqual({
-      nextInterviewNumber: 16,
-      nextPersonNumber: 34,
-    });
-  });
-
   test('supports every template-backed creation flow in a fresh workspace', async () => {
     const workspace = temporaryDirectory();
-    initializeWorkspace(workspace);
 
     await expect(
       createWorkspaceDocument({ kind: 'person', root: workspace, title: 'Avery Example' }),
-    ).resolves.toMatchObject({ path: 'people/01-avery-example.md' });
+    ).resolves.toMatchObject({ path: 'people/avery-example.md' });
     await expect(
       createWorkspaceDocument({ kind: 'report', root: workspace, title: 'Blake Example' }),
     ).resolves.toMatchObject({
-      content: expect.stringContaining('**Person number:** 2'),
+      content: expect.stringContaining('## Development plan'),
       path: 'reports/blake-example.md',
     });
     await expect(
       createWorkspaceDocument({ kind: 'interview', root: workspace, title: 'Casey Example' }),
     ).resolves.toMatchObject({
       content: expect.stringContaining('## Behavioral questions'),
-      path: 'interviews/01-casey-example.md',
+      path: 'interviews/casey-example.md',
     });
   });
 });

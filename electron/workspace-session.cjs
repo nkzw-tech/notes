@@ -1,7 +1,7 @@
 // @ts-check
 
 const { existsSync, watch } = require('node:fs');
-const { basename, dirname, resolve } = require('node:path');
+const { dirname, resolve } = require('node:path');
 const {
   DocumentConflictError,
   listDocuments,
@@ -12,12 +12,6 @@ const {
   writeDocument,
   writeDocumentSync,
 } = require('./document-service.cjs');
-const {
-  readWorkspaceMetadataOrDefault,
-  reconcileWorkspaceMetadataPaths,
-  WORKSPACE_METADATA_PATH,
-} = require('./workspace-metadata.cjs');
-
 // All windows on a workspace share watcher state; other workspaces are isolated.
 const createWorkspaceSession = (
   workspaceRoot,
@@ -177,19 +171,10 @@ const createWorkspaceSession = (
   const publishWorkspaceMetadataChange = async (generation) => {
     let change;
     try {
-      const [{ paths, folders }, metadata] = await Promise.all([
-        scanWorkspace(workspaceRoot),
-        readWorkspaceMetadataOrDefault(workspaceRoot),
-      ]);
-      const reconciled = reconcileWorkspaceMetadataPaths(metadata, new Set(paths));
-      change = {
-        ...(reconciled.metadataError ? { error: reconciled.metadataError } : {}),
-        metadata: { folders, peoplePaths: reconciled.peoplePaths },
-      };
+      const { folders } = await scanWorkspace(workspaceRoot);
+      change = { metadata: { folders } };
     } catch (error) {
-      change = {
-        error: `Failed to load ${WORKSPACE_METADATA_PATH}: ${errorMessage(error)}`,
-      };
+      change = { error: 'Failed to load folders: ' + errorMessage(error) };
     }
     if (metadataChangeGeneration !== generation) {
       return;
@@ -238,21 +223,6 @@ const createWorkspaceSession = (
       void reconcileWorkspaceDocuments();
     });
     workspaceWatchers.push(watcher);
-    if (fileName || project) return;
-
-    const metadataDirectory = resolve(workspaceRoot, dirname(WORKSPACE_METADATA_PATH));
-    if (existsSync(metadataDirectory)) {
-      const watcher = watch(metadataDirectory, { persistent: false }, (_eventType, filename) => {
-        if (filename === null || String(filename) === basename(WORKSPACE_METADATA_PATH)) {
-          scheduleWorkspaceMetadataChange();
-        }
-      });
-      watcher.on('error', (error) => {
-        console.error(`Failed to watch ${metadataDirectory}: ${errorMessage(error)}`);
-        void publishWorkspaceMetadataChange(++metadataChangeGeneration);
-      });
-      workspaceWatchers.push(watcher);
-    }
   };
 
   const stopWorkspaceWatchers = () => {
@@ -300,25 +270,16 @@ const createWorkspaceSession = (
       }
       return {
         documents,
-        metadataError: null,
-        peoplePaths: [],
         workspacePath: resolve(workspaceRoot, fileName),
       };
     }
     if (!workspaceRoot) {
       return {
         documents: [],
-        metadataError: null,
-        peoplePaths: [],
         workspacePath: null,
       };
     }
-    const [{ documents, folders }, metadata] = await Promise.all([
-      readWorkspaceFiles(workspaceRoot),
-      project
-        ? { metadataError: null, peoplePaths: [] }
-        : readWorkspaceMetadataOrDefault(workspaceRoot),
-    ]);
+    const { documents, folders } = await readWorkspaceFiles(workspaceRoot);
     // A repository can have thousands of unrelated directories. Keep only
     // Markdown ancestors in the tree and move menu, plus folders created later.
     const parents = new Set();
@@ -332,7 +293,6 @@ const createWorkspaceSession = (
     return {
       folders: project ? folders.filter((dir) => parents.has(dir)) : folders,
       documents,
-      ...reconcileWorkspaceMetadataPaths(metadata, new Set(documents.map(({ path }) => path))),
       workspacePath: workspaceRoot,
     };
   };

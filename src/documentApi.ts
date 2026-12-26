@@ -1,4 +1,3 @@
-import type { WorkspaceMetadata } from '../workspace-metadata.ts';
 import type { StoredDocument } from './content.ts';
 
 const WORKSPACE_ENDPOINT = '/__meetings/workspace';
@@ -21,12 +20,11 @@ export type DocumentChangeEvent =
 
 export type WorkspaceMetadataChangeEvent =
   | { error: string; metadata?: never }
-  | { error?: string; metadata: WorkspaceMetadata & { folders?: Array<string> } };
+  | { error?: string; metadata: { folders: Array<string> } };
 
-export type WorkspaceSnapshot = WorkspaceMetadata & {
+export type WorkspaceSnapshot = {
   documents: Array<StoredDocument>;
   folders?: Array<string>;
-  metadataError: string | null;
   workspacePath: string | null;
 };
 
@@ -57,10 +55,7 @@ export const diffWorkspaceSnapshots = (previous: WorkspaceSnapshot, next: Worksp
   }
   return {
     documentChanges: changes,
-    metadataChanged:
-      previous.metadataError !== next.metadataError ||
-      previous.folders?.join('\0') !== next.folders?.join('\0') ||
-      previous.peoplePaths.join('\0') !== next.peoplePaths.join('\0'),
+    metadataChanged: previous.folders?.join('\0') !== next.folders?.join('\0'),
   };
 };
 
@@ -94,8 +89,7 @@ export const createPreviewWorkspacePoller = (
       }
       if (difference.metadataChanged) {
         const change: WorkspaceMetadataChangeEvent = {
-          ...(next.metadataError ? { error: next.metadataError } : {}),
-          metadata: { folders: next.folders, peoplePaths: next.peoplePaths },
+          metadata: { folders: next.folders ?? [] },
         };
         for (const listener of metadataListeners) {
           listener(change);
@@ -187,12 +181,7 @@ const requestWorkspace = async (): Promise<WorkspaceSnapshot> => {
     throw new Error(await getResponseError(response));
   }
 
-  const body = (await response.json()) as {
-    documents: Array<StoredDocument>;
-    metadataError: string | null;
-    peoplePaths: Array<string>;
-    workspacePath?: string;
-  };
+  const body = (await response.json()) as WorkspaceSnapshot;
   return { ...body, workspacePath: body.workspacePath ?? 'preview' };
 };
 

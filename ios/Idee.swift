@@ -336,8 +336,7 @@ final class IdeeController: UIViewController, WKScriptMessageHandlerWithReply,
           if method == "load" {
             reply(
               [
-                "documents": [], "peoplePaths": [], "workspacePath": NSNull(),
-                "metadataError": NSNull(),
+                "documents": [], "workspacePath": NSNull(),
               ], nil)
           } else {
             reply(nil, "Choose a folder first.")

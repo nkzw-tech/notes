@@ -19,6 +19,9 @@ const normalizeWindowLayout = (value) => {
     return null;
   }
   return {
+    ...(['Document', 'Markdown', 'Split'].includes(value.editorMode)
+      ? { editorMode: value.editorMode }
+      : {}),
     ...(Number.isInteger(value.textSizeOffset) && value.textSizeOffset
       ? { textSizeOffset: Math.max(-5, Math.min(20, value.textSizeOffset)) }
       : {}),

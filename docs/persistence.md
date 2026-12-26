@@ -2,6 +2,8 @@
 
 The keyed `EditableMarkdown` instance opens one document and owns its save session until navigation. Its initial document is stable. Parent React state contains sidebar and title previews, including live unsaved content, and must never be fed back into the save session. A delayed render is not a disk edit.
 
+A blank editor starts with an empty path and keeps its draft in the window’s recovery record. Its first save creates a uniquely named Markdown file at the workspace root with the first edit already in it. The editor keeps its selection and undo history while the save queue adopts the new path and hash. An untouched blank editor never writes a file.
+
 The persistence adapter sends the session's current base hash with each write. The editor serializes saves and drains newer text after an in-flight save acknowledges. Save acknowledgements update the recovery base and publish presentation state to the parent. Actual filesystem changes enter the active editor only through `applyExternalChange`; real concurrent edits still require an explicit choice.
 
 `EditableMarkdown` owns lifecycle flushing and close acknowledgement. The underlying persistence component has its lifecycle listeners disabled. Two `beforeunload` listeners can race: one finishes a synchronous save and prevents unloading, while the other sees a clean editor and never acknowledges the blocked close. The wrapper handles visibility changes, page hiding, unmounting, and closing through the same save queue, including edits that arrive just after a flush completes.

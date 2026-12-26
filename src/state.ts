@@ -33,8 +33,9 @@ type Session = WindowLayout & {
   clipboardError: string | null;
   closeBlockedError: string | null;
   companion: boolean;
+  createdNote: { generation: number; path: string };
   deletedActivePath: string | null;
-  documentPaletteScope: 'all' | 'files' | 'quick' | null;
+  documentPaletteScope: 'all' | 'files' | null;
   fileEdit: { folder: string } | { path: string } | null;
   formatOnSave: boolean;
   gate: boolean;
@@ -61,8 +62,10 @@ const fields = {
   clipboardError: true,
   closeBlockedError: true,
   companion: true,
+  createdNote: true,
   deletedActivePath: true,
   documentPaletteScope: true,
+  editorMode: true,
   fileEdit: true,
   formatOnSave: true,
   gate: true,
@@ -133,6 +136,8 @@ export function useNotesWindow() {
     }
     return {
       add: setter('adding'),
+      adoptNote: (path: string, generation: number) =>
+        change({ activePath: path, createdNote: { generation, path } }),
       browse: setter('library'),
       chooseKind: setter('initialKind'),
       enter: setter('gate'),
@@ -143,6 +148,7 @@ export function useNotesWindow() {
       setCompanion: setter('companion'),
       setDeletedActivePath: setter('deletedActivePath'),
       setDocumentPaletteScope: setter('documentPaletteScope'),
+      setEditorMode: setter('editorMode'),
       setFileEdit: setter('fileEdit'),
       setFormatOnSave: setter('formatOnSave'),
       setLoadError: setter('loadError'),

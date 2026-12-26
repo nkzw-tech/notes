@@ -15,7 +15,7 @@ gh run list --workflow build-app.yml --branch "$tag"
 
 Tags accept `idee-vX.Y.Z` and `idee-vX.Y.Z-beta.N`. The release stays in draft until the Linux DEB and RPM, Windows ZIP and signed, notarized Apple Silicon ZIP are attached. Betas are prereleases. Stable versions become latest. Both update [the Idee cask](https://github.com/nkzw-tech/homebrew-tap) after publication. The cask rejects downgrades.
 
-Check the four downloads on [GitHub](https://github.com/nkzw-tech/notes/releases). Verify the cask checksum against the public Mac ZIP and run `brew audit --cask nkzw-tech/tap/idee` and `brew style --cask nkzw-tech/tap/idee`.
+Check the four downloads on [GitHub](https://github.com/nkzw-tech/idee/releases). Verify the cask checksum against the public Mac ZIP and run `brew audit --cask nkzw-tech/tap/idee` and `brew style --cask nkzw-tech/tap/idee`.
 
 ## Retry a release
 

@@ -8,17 +8,11 @@ import type { Plugin, ViteDevServer } from 'vite-plus';
 import { defineConfig } from 'vite-plus';
 import {
   createDocumentMiddleware,
-  listDocuments,
+  scanWorkspace,
   normalizeDocumentPath,
   readDocument,
   type StoredDocument,
 } from './document-service.ts';
-import {
-  readWorkspaceMetadataOrDefault,
-  reconcileWorkspaceMetadataPaths,
-  WORKSPACE_METADATA_PATH,
-} from './workspace-metadata.ts';
-
 const appRoot = import.meta.dirname;
 const workspaceRoot = resolve(
   process.env.NOTES_WORKSPACE ??
@@ -81,9 +75,6 @@ const documentServicePlugin = (): Plugin => {
   const getDocumentPath = (absolutePath: string) =>
     normalizeDocumentPath(relative(workspaceRoot, absolutePath).replaceAll('\\', '/'));
 
-  const isWorkspaceMetadataPath = (absolutePath: string) =>
-    relative(workspaceRoot, absolutePath).replaceAll('\\', '/') === WORKSPACE_METADATA_PATH;
-
   const attachWatcher = (server: ViteDevServer) => {
     server.watcher.add(workspaceRoot);
 
@@ -93,23 +84,12 @@ const documentServicePlugin = (): Plugin => {
       const generation = ++metadataGeneration;
       let data;
       try {
-        const [documents, metadata] = await Promise.all([
-          listDocuments(workspaceRoot),
-          readWorkspaceMetadataOrDefault(workspaceRoot),
-        ]);
-        const reconciled = reconcileWorkspaceMetadataPaths(
-          metadata,
-          new Set(documents.map(({ path }) => path)),
-        );
-        data = {
-          ...(reconciled.metadataError ? { error: reconciled.metadataError } : {}),
-          metadata: { peoplePaths: reconciled.peoplePaths },
-        };
+        const { folders } = await scanWorkspace(workspaceRoot);
+        data = { metadata: { folders } };
       } catch (error) {
         data = {
-          error: `Failed to load ${WORKSPACE_METADATA_PATH}: ${
-            error instanceof Error ? error.message : String(error)
-          }`,
+          error:
+            'Failed to load folders: ' + (error instanceof Error ? error.message : String(error)),
         };
       }
       if (metadataGeneration !== generation) {
@@ -165,29 +145,17 @@ const documentServicePlugin = (): Plugin => {
       }
     };
 
-    const publishWorkspaceChange = (absolutePath: string) => {
-      if (isWorkspaceMetadataPath(absolutePath)) {
+    const publishFolders = (path: string) => {
+      const directory = relative(workspaceRoot, path);
+      if (directory && !directory.startsWith('..')) {
         void publishWorkspaceMetadata();
-      } else {
-        void publishDocument(absolutePath);
       }
     };
-
-    server.watcher.on('add', publishWorkspaceChange);
-    server.watcher.on('change', publishWorkspaceChange);
+    server.watcher.on('addDir', publishFolders);
+    server.watcher.on('unlinkDir', publishFolders);
+    server.watcher.on('add', publishDocument);
+    server.watcher.on('change', publishDocument);
     server.watcher.on('unlink', (absolutePath) => {
-      if (isWorkspaceMetadataPath(absolutePath)) {
-        metadataGeneration += 1;
-        server.ws.send({
-          data: {
-            error: `${WORKSPACE_METADATA_PATH} was deleted. People are shown as upcoming until it is restored.`,
-            metadata: { peoplePaths: [] },
-          },
-          event: WORKSPACE_METADATA_CHANGE_EVENT,
-          type: 'custom',
-        });
-        return;
-      }
       const path = getDocumentPath(absolutePath);
       if (!path) {
         return;
@@ -293,7 +261,6 @@ export default defineConfig({
     include: [
       'document-service.test.ts',
       'packaging.test.ts',
-      'workspace-metadata.test.ts',
       'electron/**/*.test.ts',
       'src/**/*.test.{ts,tsx}',
     ],

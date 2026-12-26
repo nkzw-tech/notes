@@ -26,7 +26,7 @@ const {
   unlink,
 } = require('node:fs/promises');
 const { basename, dirname, relative, resolve, sep } = require('node:path');
-const { createWorkspaceDocument } = require('./document-creation.cjs');
+const { prepareWorkspaceDocument } = require('./document-creation.cjs');
 const { formatFile } = require('./format-options.cjs');
 
 const MAX_DOCUMENT_BYTES = 2 * 1024 * 1024;
@@ -343,7 +343,7 @@ async function removeNoteFolder(root, plan, trash) {
 }
 
 /**
- * @typedef {FolderDeletion | {type: 'create'; folder: string} | {type: 'folder'; folder: string; name: string} |
+ * @typedef {FolderDeletion | {type: 'create'; folder: string; content?: string} | {type: 'folder'; folder: string; name: string} |
  *   {type: 'move'; path: string; folder: string; baseHash: string} |
  *   {type: 'rename'; path: string; name: string; baseHash: string}} FileRequest
  * @param {string} root
@@ -362,11 +362,10 @@ async function manageFile(root, request, trash) {
       const path = prefix + (index ? `untitled (${index}).md` : 'untitled.md');
       const target = resolve(root, path);
       try {
-        // Exclusive creation also handles concurrent requests from different windows.
-        const file = await open(target, 'wx');
-        await file.close();
-        await syncDirectory(target);
-        return { document: await readDocument(root, path) };
+        // Publish the whole first edit at once. Another window can claim the name
+        // between this check and the exclusive link, so retry EEXIST below.
+        if (lstatSync(target, { throwIfNoEntry: false })) continue;
+        return { document: await restoreDocument({ content: request.content ?? '', path, root }) };
       } catch (error) {
         if (error.code !== 'EEXIST') throw error;
       }
@@ -645,6 +644,21 @@ const writeDocumentSync = ({ baseHash, content, path, root }) => {
 const formatDocumentContent = async ({ content, path, root }) => {
   const resolved = resolveDocumentPath(root, path);
   return formatFile(resolved.absolutePath, content, MAX_DOCUMENT_BYTES);
+};
+
+/** @param {Parameters<typeof prepareWorkspaceDocument>[0]} request */
+const createWorkspaceDocument = async (request) => {
+  const note = await prepareWorkspaceDocument(request);
+  try {
+    return await restoreDocument(note);
+  } catch (error) {
+    if (error.code === 'EEXIST') {
+      throw Object.assign(new Error('A document already exists at ' + note.path + '.'), {
+        code: 'EEXIST',
+      });
+    }
+    throw error;
+  }
 };
 
 module.exports = {

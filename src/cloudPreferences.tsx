@@ -11,8 +11,13 @@ export type SettingsRequest = (request: {
 
 // Explicit allowlist in both directions. Never sync paths, names, bookmarks,
 // drafts, covers, pins, per-file metadata or another workspace's identity.
-export function encodeSettings({ accent, browseBy, fileDetails, mode, tools }: Preferences) {
-  return JSON.stringify({ accent, browseBy, fileDetails, mode, tools, version: 1 });
+export function encodeSettings({
+  accent,
+  browseBy,
+  fileDetails,
+  tools,
+}: Pick<Preferences, 'accent' | 'browseBy' | 'fileDetails' | 'tools'>) {
+  return JSON.stringify({ accent, browseBy, fileDetails, tools, version: 1 });
 }
 
 export function decodeSettings(value: string) {
@@ -22,7 +27,6 @@ export function decodeSettings(value: string) {
     !accents.includes(data.accent) ||
     !['tree', 'recent'].includes(data.browseBy) ||
     !['title', 'compact'].includes(data.fileDetails) ||
-    !['Document', 'Markdown', 'Split'].includes(data.mode) ||
     !Array.isArray(data.tools) ||
     data.tools.length > 3 ||
     new Set(data.tools).size !== data.tools.length ||
@@ -33,8 +37,8 @@ export function decodeSettings(value: string) {
   ) {
     throw Error('Invalid settings file.');
   }
-  const { accent, browseBy, fileDetails, mode, tools } = data as Preferences;
-  return { accent, browseBy, fileDetails, mode, tools };
+  const { accent, browseBy, fileDetails, tools } = data as Preferences;
+  return { accent, browseBy, fileDetails, tools };
 }
 
 export async function reconcileSettings(
@@ -57,11 +61,16 @@ export async function reconcileSettings(
   }
   if (remote !== undefined) {
     const incoming = decodeSettings(remote);
-    if (local === remote) {
+    // Older settings files also contain a workspace-wide editor mode. Ignore it
+    // when comparing preferences and keep the original bytes for guarded writes.
+    if (encodeSettings(incoming) === local) {
       return { changes: { cloudBase: remote } };
     }
     if (remote !== base) {
-      if ((choice === 'cloud' && remote === reviewed) || (!choice && base === local)) {
+      if (
+        (choice === 'cloud' && remote === reviewed) ||
+        (!choice && base && encodeSettings(decodeSettings(base)) === local)
+      ) {
         return { changes: { ...incoming, cloudBase: remote } };
       }
       if (choice !== 'local' || remote !== reviewed) {
@@ -69,15 +78,21 @@ export async function reconcileSettings(
       }
     }
   }
-  const written = await call({ expected: remote, value: local });
+  // Older clients require this field. Preserve their value on existing files
+  // without ever sending the current window's mode.
+  const previousMode = remote && JSON.parse(remote).mode;
+  const value = ['Document', 'Markdown', 'Split'].includes(previousMode)
+    ? JSON.stringify({ ...JSON.parse(local), mode: previousMode })
+    : local;
+  const written = await call({ expected: remote, value });
   if (written.error || written.value === undefined) {
     throw Error(written.error || 'The settings file moved.');
   }
-  if (written.value !== local) {
+  if (written.value !== value) {
     decodeSettings(written.value);
     return { review: written.value };
   }
-  return { changes: { cloudBase: local } };
+  return { changes: { cloudBase: value } };
 }
 
 export function usePreferenceSync(root: string, prefs: Preferences, update: Update) {
@@ -171,7 +186,7 @@ export function usePreferenceSync(root: string, prefs: Preferences, update: Upda
       />
       <small>
         Choose the same private iCloud Drive folder on each device for Idee settings.json. Only the
-        accent, sidebar layout, editor mode and tools sync.
+        accent, sidebar layout and tools sync.
       </small>
       {error && (
         <div role="alert">

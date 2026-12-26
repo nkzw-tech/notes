@@ -5,7 +5,6 @@ const { mkdtempSync, mkdirSync, readFileSync, rmSync, writeFileSync } = require(
 const { tmpdir } = require('node:os');
 const { join } = require('node:path');
 const { app, ipcMain } = require('electron');
-const { initializeWorkspace } = require('../electron/workspace-config.cjs');
 const service = require('../electron/document-service.cjs');
 
 const seconds = Number(process.argv[2] ?? 360);
@@ -24,7 +23,7 @@ const directory = mkdtempSync(join(tmpdir(), 'notes-persistence-soak-'));
 const workspace = join(directory, 'workspace');
 mkdirSync(workspace);
 mkdirSync(join(directory, 'user-data'));
-initializeWorkspace(workspace);
+mkdirSync(join(workspace, 'docs'));
 const path = join(workspace, 'docs/todo.md');
 writeFileSync(path, `Fictional typing test\n\n${'Previously saved words. '.repeat(2000)}\n`);
 app.setPath('userData', join(directory, 'user-data'));

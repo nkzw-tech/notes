@@ -24,7 +24,12 @@ test('persists recovery identities until their windows close', async () => {
       recoveryId: 'primary',
       workspaceRoot: '/tmp/notes-one',
       activePath: 'docs/example.md',
-      layout: { sidebarCollapsed: true, sidebarWidth: 280, sectionExpanded: { People: false } },
+      layout: {
+        editorMode: 'Markdown',
+        sidebarCollapsed: true,
+        sidebarWidth: 280,
+        sectionExpanded: { People: false },
+      },
       bounds: { x: 10, y: 20, width: 680, height: 900, isFullScreen: false, isMaximized: false },
     },
     {

@@ -5,7 +5,6 @@ import { useCallback, useEffect, useMemo, useRef, useState, useLayoutEffect } fr
 import { flushSync } from 'react-dom';
 import { FateClient } from 'react-fate';
 import { Actions } from './Actions.tsx';
-import { Mark } from './Art.tsx';
 import { displayPath, folderFor, isAttached } from './attached.ts';
 import { AttachedFolders } from './AttachedFolders.tsx';
 import { CloudNotice, OfflineNotes, useCloud } from './Cloud.tsx';
@@ -37,7 +36,8 @@ import {
 import { DocumentPalette } from './DocumentPalette.tsx';
 import {
   clearRecoveryDraft,
-  fromStorageContent,
+  matchesStorage,
+  withFinalNewline,
   readRecoveryDraft,
   textDraftStorage,
   type RecoveryDraft,
@@ -49,7 +49,7 @@ import EditableMarkdown, {
 import { fileManagerLabel, FilePath } from './FilePath.tsx';
 import { FindInFile } from './FindInFile.tsx';
 import { Library, Tool, WorkspaceButton } from './Library.tsx';
-import { FileStrip, QuickOpen, TextFile, isMarkdown } from './ProjectFiles.tsx';
+import { FileStrip, TextFile, isMarkdown } from './ProjectFiles.tsx';
 import { SidebarFiles } from './SidebarFiles.tsx';
 import { isSidebarToggleShortcut } from './sidebarVisibility.ts';
 import {
@@ -89,13 +89,16 @@ import {
   type Preferences,
 } from './Workspace.tsx';
 
+// An empty path is never a valid file. The first edit claims a real name.
+const blankNote: StoredDocument = { content: '\n', hash: '', mtimeMs: 0, path: '' };
+
 const getPathFromHash = () =>
   window.location.hash === '#new'
     ? null
     : decodeURIComponent(window.location.hash.replace(/^#\/?/, ''));
 
-const navigateTo = (path: string, replace = false) => {
-  const hash = `#/${encodeURI(path)}`;
+const navigateTo = (path: string | null, replace = false) => {
+  const hash = path === null ? '#new' : `#/${encodeURI(path)}`;
   if (replace) {
     window.history.replaceState(null, '', hash);
     window.dispatchEvent(new HashChangeEvent('hashchange'));
@@ -116,9 +119,7 @@ const saveIssueLabel: Record<SaveIssue, string> = {
 type AppProps = { initialLoadError?: string | null; initialWorkspace?: WorkspaceSnapshot };
 function App({ initialLoadError = null, initialWorkspace }: AppProps) {
   const [initial] = useState(() => {
-    const documents = initialWorkspace
-      ? createMeetingDocuments(initialWorkspace.documents, new Set(initialWorkspace.peoplePaths))
-      : [];
+    const documents = initialWorkspace ? createMeetingDocuments(initialWorkspace.documents) : [];
     const draft = initialWorkspace && readRecoveryDraft();
     const hash = getPathFromHash();
     const requested =
@@ -128,10 +129,10 @@ function App({ initialLoadError = null, initialWorkspace }: AppProps) {
     const activePath =
       draft &&
       documents.some(
-        ({ content, path }) => path === draft.path && fromStorageContent(content) !== draft.content,
+        ({ content, path }) => path === draft.path && !matchesStorage(draft.content, content),
       )
         ? draft.path
-        : requested === null
+        : requested === null || draft?.path === '' || (initialWorkspace && !documents.length)
           ? null
           : (documents.find(({ path }) => path === requested)?.path ??
             documents[0]?.path ??
@@ -147,18 +148,14 @@ function App({ initialLoadError = null, initialWorkspace }: AppProps) {
       tabs: window.meetings?.tabs ?? [],
       textPath,
       textSizeOffset: 0,
-      ...readWindowLayout(),
+      ...readWindowLayout(root),
       activePath,
       adding: false,
       clipboardError: null,
       closeBlockedError: null,
+      createdNote: { generation: 0, path: '' },
       deletedActivePath: null,
-      documentPaletteScope:
-        activePath === null && !draft && !textPath && !window.meetings?.attachments?.length
-          ? documents.length
-            ? 'files'
-            : 'all'
-          : null,
+      documentPaletteScope: null,
       fileEdit: null,
       formatOnSave: readSwitch(formatKey, true),
       gate: Boolean(
@@ -181,7 +178,7 @@ function App({ initialLoadError = null, initialWorkspace }: AppProps) {
       query: '',
       saveIssue: null,
       windowAppearance: window.meetings?.initialWindowAppearance ?? defaultWindowAppearance,
-      workspaceMetadataError: initialWorkspace?.metadataError ?? null,
+      workspaceMetadataError: null,
       workspacePath: initialWorkspace ? initialWorkspace.workspacePath : '',
       workspaceSelectionPending: false,
     });
@@ -214,8 +211,10 @@ function NotesWindow({
     clipboardError,
     closeBlockedError,
     companion,
+    createdNote,
     deletedActivePath,
     documentPaletteScope,
+    editorMode = 'Document',
     fileEdit,
     formatOnSave,
     gate,
@@ -240,6 +239,7 @@ function NotesWindow({
   } = state;
   const {
     add,
+    adoptNote,
     browse,
     chooseKind,
     enter,
@@ -250,6 +250,7 @@ function NotesWindow({
     setCompanion,
     setDeletedActivePath,
     setDocumentPaletteScope,
+    setEditorMode,
     setFileEdit,
     setFormatOnSave,
     setLoadError,
@@ -315,7 +316,7 @@ function NotesWindow({
           covers,
           fileDetails,
           folderColors,
-          mode,
+          organized,
           pins,
           tools,
         } = readPreferences(root);
@@ -327,7 +328,7 @@ function NotesWindow({
           covers,
           fileDetails,
           folderColors,
-          mode,
+          organized,
           pins,
           tools,
         }));
@@ -383,7 +384,9 @@ function NotesWindow({
   }, [root]);
   const [orphanedRecoveryDraft, setOrphanedRecoveryDraft] = useState<RecoveryDraft | null>(() => {
     const draft = initialWorkspace && readRecoveryDraft();
-    return draft && !initialWorkspace.documents.some(({ path }) => path === draft.path)
+    return initialWorkspace &&
+      draft?.path &&
+      !initialWorkspace.documents.some(({ path }) => path === draft.path)
       ? draft
       : null;
   });
@@ -395,7 +398,6 @@ function NotesWindow({
   const initialLoadPendingRef = useRef(!initialWorkspace && !initialLoadError);
   const intentionalDocumentDeletionsRef = useRef(new Set<string>());
   const metadataRevisionRef = useRef(0);
-  const peoplePathsRef = useRef<ReadonlySet<string>>(new Set(initialWorkspace?.peoplePaths));
   const searchRef = useRef<HTMLInputElement>(null);
   const resizeSidebar = useResizableSidebar(setSidebarWidth);
 
@@ -410,9 +412,18 @@ function NotesWindow({
         // A renamed file may already be in the new snapshot while navigation is updating.
         documentByPath.get(getPathFromHash() ?? '') ??
         documents[0]);
+  // Keep the editor mounted across the first write, including its selection,
+  // undo history and any newer text queued while the file was being created.
+  const editorDocument =
+    activeDocument ?? (!textPath && !fileName && !orphanedRecoveryDraft ? blankNote : undefined);
+  const editorKey = activeDocument
+    ? activeDocument.path === createdNote.path
+      ? createdNote.generation
+      : activeDocument.path
+    : createdNote.generation + 1;
   const cloudOnly = activeDocument?.hash === 'cloud-only';
   const cloud = useCloud(activeDocument?.path ?? '', cloudOnly);
-  const { closeFolder, flushText, nav, switchFile, text } = useFileTabs(
+  const { closeFolder, flushText, nav, recordTab, switchFile, text } = useFileTabs(
     documents,
     activeDocument?.path ?? '',
     editorRef,
@@ -496,11 +507,12 @@ function NotesWindow({
 
   useLayoutEffect(() => {
     persistWindowLayout(
-      { sectionExpanded, sidebarCollapsed, sidebarWidth, textSizeOffset },
+      { editorMode, sectionExpanded, sidebarCollapsed, sidebarWidth, textSizeOffset },
       activePath === null ? null : activeDocument?.path,
       supportsFiles ? { tabs: nav.tabs, textPath } : undefined,
     );
   }, [
+    editorMode,
     sidebarCollapsed,
     sidebarWidth,
     textSizeOffset,
@@ -534,13 +546,8 @@ function NotesWindow({
   }, [documents, query]);
 
   const navigateAfterDocumentDeletion = useCallback((path: string) => {
-    const fallback =
-      documentsRef.current.find(
-        (document) => document.path === 'docs/todo.md' && document.path !== path,
-      ) ?? documentsRef.current.find((document) => document.path !== path);
-    if (fallback) {
-      navigateTo(fallback.path);
-    }
+    const fallback = documentsRef.current.find((document) => document.path !== path);
+    navigateTo(fallback?.path ?? null);
   }, []);
 
   useEffect(() => {
@@ -553,7 +560,7 @@ function NotesWindow({
         const diskDocument = initialWorkspace.documents.find(
           ({ path }) => path === recoveryDraft.path,
         );
-        if (diskDocument && fromStorageContent(diskDocument.content) === recoveryDraft.content) {
+        if (diskDocument && matchesStorage(recoveryDraft.content, diskDocument.content)) {
           clearRecoveryDraft(recoveryDraft.path);
         }
       }
@@ -570,11 +577,9 @@ function NotesWindow({
           return;
         }
         if (metadataRevision === metadataRevisionRef.current) {
-          peoplePathsRef.current = new Set(workspace.peoplePaths);
-          setWorkspaceMetadataError(workspace.metadataError);
+          setFolders(workspace.folders ?? []);
         }
         setWorkspacePath(workspace.workspacePath);
-        setFolders(workspace.folders ?? []);
         setPrefs(readPreferences(workspace.workspacePath ?? ''));
         const storedDocuments = applyStoredDocumentChanges(
           workspace.documents,
@@ -582,13 +587,18 @@ function NotesWindow({
         );
         initialLoadPendingRef.current = false;
         initialDocumentChangesRef.current.clear();
-        setDocuments(createMeetingDocuments(storedDocuments, peoplePathsRef.current));
+        setDocuments(createMeetingDocuments(storedDocuments));
         const recoveryDraft = readRecoveryDraft();
+        if (!storedDocuments.length && !recoveryDraft) {
+          setActivePath(null);
+        }
         if (recoveryDraft) {
           const diskDocument = storedDocuments.find(({ path }) => path === recoveryDraft.path);
-          if (!diskDocument) {
+          if (recoveryDraft.path === '') {
+            setActivePath(null);
+          } else if (!diskDocument) {
             setOrphanedRecoveryDraft(recoveryDraft);
-          } else if (fromStorageContent(diskDocument.content) === recoveryDraft.content) {
+          } else if (matchesStorage(recoveryDraft.content, diskDocument.content)) {
             clearRecoveryDraft(recoveryDraft.path);
           } else if (activePathRef.current !== recoveryDraft.path) {
             navigateTo(recoveryDraft.path, true);
@@ -605,14 +615,7 @@ function NotesWindow({
     return () => {
       cancelled = true;
     };
-  }, [
-    setWorkspacePath,
-    setWorkspaceMetadataError,
-    setLoadError,
-    setPrefs,
-    initialLoadError,
-    initialWorkspace,
-  ]);
+  }, [setActivePath, setWorkspacePath, setLoadError, setPrefs, initialLoadError, initialWorkspace]);
 
   useEffect(() => {
     if (workspacePath !== '' || loadError) {
@@ -732,7 +735,7 @@ function NotesWindow({
         return;
       }
 
-      setDocuments((current) => replaceDocument(current, change.document, peoplePathsRef.current));
+      setDocuments((current) => replaceDocument(current, change.document));
     };
 
     return subscribeToDocumentChanges(onDocumentChange);
@@ -747,12 +750,7 @@ function NotesWindow({
           return;
         }
 
-        if (change.metadata.folders) {
-          setFolders(change.metadata.folders);
-        }
-        const peoplePaths = new Set(change.metadata.peoplePaths);
-        peoplePathsRef.current = peoplePaths;
-        setDocuments((current) => createMeetingDocuments(current, peoplePaths));
+        setFolders(change.metadata.folders);
         setWorkspaceMetadataError(change.error ?? null);
       }),
     [setWorkspaceMetadataError],
@@ -781,7 +779,7 @@ function NotesWindow({
     const updatePath = () => {
       const path = getPathFromHash();
       setActivePath(path);
-      setDocumentPaletteScope(path === null ? 'files' : null);
+      setDocumentPaletteScope(null);
       setMobileNavigationOpen(false);
     };
 
@@ -911,7 +909,7 @@ function NotesWindow({
         event.preventDefault();
         event.stopImmediatePropagation();
         setMobileNavigationOpen(false);
-        const scope = key === 'p' ? (supportsFiles ? 'quick' : 'files') : 'all';
+        const scope = key === 'p' ? 'files' : 'all';
         setDocumentPaletteScope((current) => (current === scope ? null : scope));
         return;
       }
@@ -949,14 +947,25 @@ function NotesWindow({
     workspacePath,
     formatOnSave,
     text,
-    supportsFiles,
     textPath,
   ]);
 
   const handleStoredChange = (storedDocument: StoredDocument) => {
     // A save can finish in the same turn that an inline rename flushes the editor.
     latestSave.current = storedDocument;
-    setDocuments((current) => replaceDocument(current, storedDocument, peoplePathsRef.current));
+    if (!activeDocument) {
+      flushSync(() => {
+        setDocuments((current) => replaceDocument(current, storedDocument));
+      });
+      // This is still the same editor. Preserve any open picker or sidebar.
+      window.history.replaceState(null, '', '#/' + encodeURI(storedDocument.path));
+      adoptNote(storedDocument.path, createdNote.generation + 1);
+      if (supportsFiles) {
+        recordTab(storedDocument.path);
+      }
+      return;
+    }
+    setDocuments((current) => replaceDocument(current, storedDocument));
   };
 
   const handleLocalChange = (path: string, content: string) => {
@@ -965,16 +974,12 @@ function NotesWindow({
       if (!existing) {
         return current;
       }
-      return replaceDocument(
-        current,
-        {
-          content,
-          hash: existing.hash,
-          mtimeMs: existing.mtimeMs,
-          path,
-        },
-        peoplePathsRef.current,
-      );
+      return replaceDocument(current, {
+        content,
+        hash: existing.hash,
+        mtimeMs: existing.mtimeMs,
+        path,
+      });
     });
   };
 
@@ -989,8 +994,8 @@ function NotesWindow({
 
   const handleNavigate = useCallback(
     async (path: string) => {
-      if (textPath || nav.tabs.length) {
-        await switchFile(path, undefined, false);
+      if (supportsFiles) {
+        await switchFile(path);
         return;
       }
       browse(null);
@@ -1005,7 +1010,7 @@ function NotesWindow({
         navigateTo(path);
       }
     },
-    [show, browse, setMobileNavigationOpen, textPath, nav.tabs, switchFile],
+    [show, browse, setMobileNavigationOpen, supportsFiles, switchFile],
   );
 
   const handleCreateDocument = async (request: CreateDocumentRequest) => {
@@ -1014,13 +1019,14 @@ function NotesWindow({
     if (!canNavigate) {
       throw new Error('Resolve the current save issue before creating another document.');
     }
-    const storedDocument = await createDocument(
-      prefs.organized === undefined ? request : { ...request, organized: prefs.organized },
-    );
-    setDocuments((current) => replaceDocument(current, storedDocument, peoplePathsRef.current));
+    const storedDocument = await createDocument({ ...request, organized: prefs.organized });
+    setDocuments((current) => replaceDocument(current, storedDocument));
     setDeletedActivePath(null);
     browse(null);
     show(null);
+    if (supportsFiles) {
+      recordTab(storedDocument.path);
+    }
     setTextPath(null);
     navigateTo(storedDocument.path);
   };
@@ -1077,8 +1083,11 @@ function NotesWindow({
       // Commit the disk snapshot and Fate navigation together. Otherwise a missing
       // route briefly falls back to the first file while React still has the old list.
       flushSync(() => {
-        setDocuments((current) => replaceDocument(current, document, peoplePathsRef.current));
+        setDocuments((current) => replaceDocument(current, document));
         setDeletedActivePath(null);
+        if (supportsFiles) {
+          recordTab(document.path);
+        }
         setTextPath(null);
         navigateTo(document.path, true);
         revealSidebar();
@@ -1127,7 +1136,6 @@ function NotesWindow({
             replaceDocument(
               current.filter((doc) => doc.path !== path),
               next,
-              peoplePathsRef.current,
             ),
           );
           setTabs((paths) => paths.map((p) => (p === path ? next.path : p)));
@@ -1194,7 +1202,7 @@ function NotesWindow({
         setDocuments((current) => current.filter((doc) => !paths.has(doc.path)));
         if (active && paths.has(active)) {
           setDeletedActivePath(null);
-          navigateTo(remaining[0]?.path ?? '', true);
+          navigateTo(remaining[0]?.path ?? null, true);
         }
       } finally {
         for (const path of paths) {
@@ -1313,11 +1321,13 @@ function NotesWindow({
           choose={handleChooseWorkspace}
           create={handleCreateDocument}
           doc={activeDocument}
+          editorMode={editorMode}
           flush={() => editorRef.current?.flush() ?? Promise.resolve(true)}
           formatOnSave={formatOnSave}
           initialKind={initialKind}
           key={panel}
           offline={<OfflineNotes documents={documents} />}
+          onEditorModeChange={setEditorMode}
           onFormatChange={changeFormat}
           onPaperToolsChange={changePaperTools}
           openFile={openFile}
@@ -1365,7 +1375,7 @@ function NotesWindow({
       closeFolder={closeFolder}
       nav={nav}
       query={query.trim()}
-      quick={() => setDocumentPaletteScope('quick')}
+      quick={() => setDocumentPaletteScope('files')}
     />
   ) : null;
   const current = textPath && !companion ? '' : (activeDocument?.path ?? '');
@@ -1510,7 +1520,7 @@ function NotesWindow({
                   aria-label="Quick open"
                   className="quickLink"
                   icon={<MagnifyingGlassIcon />}
-                  onClick={() => setDocumentPaletteScope('quick')}
+                  onClick={() => setDocumentPaletteScope('files')}
                   title="Quick open (⌘P)"
                   variant="quiet"
                 >
@@ -1607,14 +1617,12 @@ function NotesWindow({
               )}
             </>
           )}
-          {textPath && activeDocument && (
-            <Tool
-              icon={<IconCaretLeft />}
-              label={'Back to ' + activeDocument.path}
-              onClick={() => nav.open(activeDocument.path)}
-            />
-          )}
-          {supportsFiles && <FileStrip nav={nav} />}
+          {supportsFiles &&
+            (editorDocument === blankNote && !nav.tabs.length ? (
+              <div aria-hidden className="fileTabs" />
+            ) : (
+              <FileStrip nav={nav} />
+            ))}
           <div className="grow" />
           {textPath && activeDocument && (
             <Tool
@@ -1639,16 +1647,16 @@ function NotesWindow({
               value={activeFolder.mode}
             />
           )}
-          {activeDocument && !textPath && (
+          {editorDocument && !textPath && (
             <>
               <SegmentedControl
                 label="Editor"
-                onChange={(mode) => update({ mode })}
+                onChange={setEditorMode}
                 options={(['Document', 'Markdown'] as const).map((value) => ({
                   label: value,
                   value,
                 }))}
-                value={prefs.mode === 'Split' ? 'Document' : prefs.mode}
+                value={editorMode === 'Split' ? 'Document' : editorMode}
               />
               <Tool
                 className="wideTool"
@@ -1666,8 +1674,8 @@ function NotesWindow({
                   </svg>
                 }
                 label="Split view"
-                onClick={() => update({ mode: prefs.mode === 'Split' ? 'Document' : 'Split' })}
-                pressed={prefs.mode === 'Split'}
+                onClick={() => setEditorMode(editorMode === 'Split' ? 'Document' : 'Split')}
+                pressed={editorMode === 'Split'}
               />
               {fileName && window.meetings?.cloud && (
                 <Tool icon={<IconShareNetwork />} label="Share" onClick={() => show('Share')} />
@@ -1675,7 +1683,7 @@ function NotesWindow({
               {fileName && !window.meetings?.isIOS && (
                 <Tool icon={<IconGearSix />} label="Settings" onClick={openSettings} />
               )}
-              {!fileName && (
+              {activeDocument && !fileName && (
                 <>
                   <Tool
                     className="wideTool"
@@ -1756,7 +1764,7 @@ function NotesWindow({
                 key={JSON.stringify([
                   textPath,
                   activeDocument?.path,
-                  prefs.mode,
+                  editorMode,
                   activeFolder?.mode,
                   companion,
                 ])}
@@ -1808,14 +1816,12 @@ function NotesWindow({
             <button
               onClick={() => {
                 void restoreDocument({
-                  content: `${orphanedRecoveryDraft.content}\n`,
+                  content: withFinalNewline(orphanedRecoveryDraft.content),
                   path: orphanedRecoveryDraft.path,
                 })
                   .then((document) => {
                     clearRecoveryDraft(document.path);
-                    setDocuments((current) =>
-                      replaceDocument(current, document, peoplePathsRef.current),
-                    );
+                    setDocuments((current) => replaceDocument(current, document));
                     setOrphanedRecoveryDraft(null);
                     navigateTo(document.path);
                   })
@@ -1846,13 +1852,13 @@ function NotesWindow({
           data-companion={!!(textPath && companion && activeDocument)}
           style={{ '--text-size-offset': textSizeOffset + 'px' } as React.CSSProperties}
         >
-          {activeDocument && (!textPath || companion) ? (
+          {editorDocument && (!textPath || companion) ? (
             cloudOnly ? (
-              <div className="app-state">{activeDocument.path.split('/').at(-1)}</div>
+              <div className="app-state">{editorDocument.path.split('/').at(-1)}</div>
             ) : (
               <EditableMarkdown
                 cloudReadOnly={cloud.readOnly}
-                document={activeDocument}
+                document={editorDocument}
                 header={
                   cover !== null && (
                     <button
@@ -1865,8 +1871,8 @@ function NotesWindow({
                     </button>
                   )
                 }
-                key={activeDocument.path}
-                mode={prefs.mode}
+                key={editorKey}
+                mode={editorMode}
                 onLocalChange={handleLocalChange}
                 onNavigate={(path) => void handleNavigate(path)}
                 onStatusChange={(status) => {
@@ -1879,24 +1885,6 @@ function NotesWindow({
                 ref={editorRef}
                 resolveLink={resolveLink}
               />
-            )
-          ) : !textPath && !documentPaletteScope ? (
-            documents.length ? (
-              <div className="app-state">
-                <p>No document selected</p>
-                <Button onClick={() => setDocumentPaletteScope('files')}>Open document…</Button>
-              </div>
-            ) : (
-              <div className="app-state">
-                <Mark />
-                <h1>{name}</h1>
-                <Button icon={<IconNotePencil />} onClick={() => newNote()}>
-                  New note
-                </Button>
-                <Button icon={<FolderPlus />} onClick={() => createFolder('')} variant="quiet">
-                  New folder
-                </Button>
-              </div>
             )
           ) : null}
           {textPath && (
@@ -1954,16 +1942,7 @@ function NotesWindow({
         />
       )}
       {actions}
-      {documentPaletteScope === 'quick' ? (
-        <QuickOpen
-          close={() => setDocumentPaletteScope(null)}
-          documents={documents}
-          folder={name}
-          folders={attachments}
-          open={nav.open}
-          tabs={nav.tabs}
-        />
-      ) : documentPaletteScope ? (
+      {documentPaletteScope ? (
         <DocumentPalette
           activeDocument={textPath ? undefined : activeDocument}
           documents={documents}
@@ -1993,6 +1972,7 @@ function NotesWindow({
                   })
               : undefined
           }
+          project={supportsFiles ? nav : undefined}
           windowAppearance={windowAppearance}
         />
       ) : null}

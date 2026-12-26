@@ -1,3 +1,4 @@
+import type { EditorMode } from './PersistentMarkdownEditor.tsx';
 import { readSidebarCollapsed, writeSidebarCollapsed } from './sidebarVisibility.ts';
 import { readSidebarWidth, writeSidebarWidth } from './sidebarWidth.ts';
 
@@ -12,6 +13,7 @@ export const collapsibleGroups = [
 
 export type CollapsibleGroup = (typeof collapsibleGroups)[number];
 export type WindowLayout = {
+  editorMode?: EditorMode;
   sectionExpanded: Partial<Record<CollapsibleGroup, boolean>>;
   sidebarCollapsed: boolean;
   sidebarWidth: number;
@@ -21,10 +23,28 @@ export type WindowLayout = {
 const sectionStorageKey = (group: CollapsibleGroup) =>
   `notes.sidebar.${group.toLocaleLowerCase().replaceAll(' ', '-')}.expanded`;
 
-export const readWindowLayout = (): WindowLayout => {
+const modeKey = 'notes.editorMode';
+
+function initialEditorMode(root?: string): EditorMode | undefined {
+  try {
+    // Desktop windows inherit their layout through Electron. Browser tabs and
+    // iOS keep their own session and use the device default only at startup.
+    const mode =
+      (!window.meetings?.updateWindowState
+        ? (sessionStorage.getItem(modeKey) ?? localStorage.getItem(modeKey))
+        : null) ??
+      (root && JSON.parse(localStorage.getItem('notes.settings:' + root) ?? 'null')?.mode);
+    return mode === 'Document' || mode === 'Markdown' || mode === 'Split' ? mode : undefined;
+  } catch {
+    return undefined;
+  }
+}
+
+export const readWindowLayout = (root?: string): WindowLayout => {
   const saved = window.meetings?.initialWindowLayout;
+  const editorMode = saved?.editorMode ?? initialEditorMode(root);
   if (saved) {
-    return { ...saved, sectionExpanded: { ...saved.sectionExpanded } };
+    return { ...saved, editorMode, sectionExpanded: { ...saved.sectionExpanded } };
   }
   // Migrate existing global preferences the first time a desktop window is opened.
   const sectionExpanded: WindowLayout['sectionExpanded'] = {};
@@ -46,7 +66,7 @@ export const readWindowLayout = (): WindowLayout => {
   } catch {
     // Keep default sidebar preferences when local storage is unavailable.
   }
-  return { sectionExpanded, sidebarCollapsed, sidebarWidth };
+  return { editorMode, sectionExpanded, sidebarCollapsed, sidebarWidth };
 };
 
 export const persistWindowLayout = (
@@ -60,6 +80,10 @@ export const persistWindowLayout = (
   }
   // Browser previews keep their existing local preferences.
   try {
+    if (layout.editorMode) {
+      sessionStorage.setItem(modeKey, layout.editorMode);
+      localStorage.setItem(modeKey, layout.editorMode);
+    }
     writeSidebarCollapsed(layout.sidebarCollapsed);
     writeSidebarWidth(layout.sidebarWidth);
     for (const group of collapsibleGroups) {

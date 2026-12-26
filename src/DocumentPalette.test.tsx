@@ -36,27 +36,21 @@ describe('DocumentPalette creation flow', () => {
           <DocumentPalette
             activeDocument={
               hasActiveDocument
-                ? createMeetingDocument(
-                    {
-                      content: '# ToDo\n',
-                      hash: 'todo',
-                      mtimeMs: 1,
-                      path: 'docs/todo.md',
-                    },
-                    new Set(),
-                  )
+                ? createMeetingDocument({
+                    content: '# ToDo\n',
+                    hash: 'todo',
+                    mtimeMs: 1,
+                    path: 'docs/todo.md',
+                  })
                 : undefined
             }
             documents={[
-              createMeetingDocument(
-                {
-                  content: '# ToDo\n',
-                  hash: 'todo',
-                  mtimeMs: 1,
-                  path: 'docs/todo.md',
-                },
-                new Set(),
-              ),
+              createMeetingDocument({
+                content: '# ToDo\n',
+                hash: 'todo',
+                mtimeMs: 1,
+                path: 'docs/todo.md',
+              }),
             ]}
             onClose={onClose}
             onCompleteInterview={vi.fn()}
@@ -97,15 +91,12 @@ describe('DocumentPalette creation flow', () => {
 
   test('offers interview completion only for the active interview and confirms deletion', async () => {
     const onCompleteInterview = vi.fn().mockResolvedValue(undefined);
-    const interview = createMeetingDocument(
-      {
-        content: '# 15. Candidate Name\n',
-        hash: 'candidate',
-        mtimeMs: 1,
-        path: 'interviews/15-candidate-name.md',
-      },
-      new Set(),
-    );
+    const interview = createMeetingDocument({
+      content: '# 15. Candidate Name\n',
+      hash: 'candidate',
+      mtimeMs: 1,
+      path: 'interviews/15-candidate-name.md',
+    });
     const container = document.createElement('div');
     document.body.append(container);
     const root = createRoot(container);
@@ -139,15 +130,12 @@ describe('DocumentPalette creation flow', () => {
   test('offers document deletion and requires a confirmation step', async () => {
     const onClose = vi.fn();
     const onDeleteDocument = vi.fn().mockResolvedValue(undefined);
-    const activeDocument = createMeetingDocument(
-      {
-        content: '# Design Notes\n',
-        hash: 'design-notes',
-        mtimeMs: 1,
-        path: 'docs/design-notes.md',
-      },
-      new Set(),
-    );
+    const activeDocument = createMeetingDocument({
+      content: '# Design Notes\n',
+      hash: 'design-notes',
+      mtimeMs: 1,
+      path: 'docs/design-notes.md',
+    });
     const container = document.createElement('div');
     document.body.append(container);
     const root = createRoot(container);

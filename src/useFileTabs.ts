@@ -11,7 +11,7 @@ export function useFileTabs(
   documents: Array<MeetingDocument>,
   note: string,
   markdown: Editor,
-  navigate: (path: string) => void,
+  navigate: (path: string | null) => void,
 ) {
   const { actions, state } = useNotesWindow();
   const {
@@ -31,7 +31,11 @@ export function useFileTabs(
     const remaining = tabs.filter((p) =>
       isAttached(p) ? !!folderFor(p, attachments) : !isMarkdown(p) || names.has(p),
     );
-    if (active && (remaining.length || textPath) && !remaining.includes(active)) {
+    if (
+      active &&
+      (window.meetings?.project || remaining.length || textPath) &&
+      !remaining.includes(active)
+    ) {
       remaining.push(active);
     }
     return remaining;
@@ -46,8 +50,27 @@ export function useFileTabs(
     return (await text.current.flush()) && !text.current?.hasUnsavedChanges();
   }, [textPath]);
   const pending = useRef(0);
+  const recordTab = useCallback(
+    (path: string | null, closing?: string) => {
+      setTabs((previous) => {
+        // Flushing a blank editor may have added its first tab while we waited.
+        const files = new Set(active ? visible : previous);
+        if (active) {
+          files.add(active);
+        }
+        if (path) {
+          files.add(path);
+        }
+        if (closing) {
+          files.delete(closing);
+        }
+        return [...files];
+      });
+    },
+    [active, setTabs, visible],
+  );
   const switchFile = useCallback(
-    async (path: string, closing?: string, track = true) => {
+    async (path: string | null, closing?: string) => {
       const id = ++pending.current;
       if (textPath && !(await flushText())) {
         return;
@@ -61,19 +84,7 @@ export function useFileTabs(
       if (id !== pending.current) {
         return;
       }
-      const files = new Set(visible);
-      if (track && active) {
-        files.add(active);
-      }
-      if (path && (track || files.size)) {
-        files.add(path);
-      }
-      if (closing) {
-        files.delete(closing);
-      }
-      if (track || files.size || closing) {
-        setTabs([...files]);
-      }
+      recordTab(path, closing);
       setMobileNavigationOpen(false);
       setDocumentPaletteScope(null);
       browse(null);
@@ -81,7 +92,7 @@ export function useFileTabs(
       setCompanion(false);
       if (!path || (isMarkdown(path) && !isAttached(path))) {
         setTextPath(null);
-        if (path && path !== note) {
+        if (path !== note) {
           navigate(path);
         }
       } else {
@@ -89,7 +100,6 @@ export function useFileTabs(
       }
     },
     [
-      active,
       browse,
       flushText,
       markdown,
@@ -98,11 +108,10 @@ export function useFileTabs(
       setCompanion,
       setDocumentPaletteScope,
       setMobileNavigationOpen,
-      setTabs,
+      recordTab,
       setTextPath,
       show,
       textPath,
-      visible,
     ],
   );
 
@@ -128,14 +137,14 @@ export function useFileTabs(
   const close = useCallback(
     (path: string) => {
       if (path !== active) {
-        setTabs((prev) => prev.filter((p) => p !== path));
+        setTabs(visible.filter((p) => p !== path));
         return;
       }
       const index = visible.indexOf(path);
-      const next = visible[index + 1] ?? visible[index - 1] ?? window.meetings?.fileName ?? note;
+      const next = visible[index + 1] ?? visible[index - 1] ?? window.meetings?.fileName ?? null;
       void switchFile(next, path);
     },
-    [active, note, setTabs, switchFile, visible],
+    [active, setTabs, switchFile, visible],
   );
 
   useEffect(() => {
@@ -146,7 +155,7 @@ export function useFileTabs(
       }
       if (
         (!window.meetings?.fileName || attachments.length > 0) &&
-        (visible.length > 1 || (textPath && textPath !== window.meetings?.fileName)) &&
+        visible.length > 0 &&
         (event.metaKey || event.ctrlKey) &&
         !event.shiftKey &&
         !event.altKey &&
@@ -182,7 +191,7 @@ export function useFileTabs(
       unsubscribe?.();
       window.removeEventListener('keydown', cycle, true);
     };
-  }, [visible, close, active, switchFile, textPath, attachments]);
+  }, [visible, close, active, switchFile, attachments]);
 
   const nav: Navigation = {
     active,
@@ -191,5 +200,5 @@ export function useFileTabs(
     open: (path) => void switchFile(path),
     tabs: visible,
   };
-  return { closeFolder, flushText, nav, switchFile, text };
+  return { closeFolder, flushText, nav, recordTab, switchFile, text };
 }

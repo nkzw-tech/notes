@@ -180,16 +180,7 @@ final class Folder {
       if let error { throw error }
       if let result { docs.append(try result.get()) }
     }
-    if fileName != nil { return ["documents": docs, "peoplePaths": [], "metadataError": NSNull()] }
-    var people = [String]()
-    let metadata = url.appendingPathComponent("config/people.json")
-    if metadata.resolvingSymlinksInPath().path.hasPrefix(url.resolvingSymlinksInPath().path + "/"),
-      let data = try? Data(contentsOf: metadata),
-      let json = try? JSONSerialization.jsonObject(with: data) as? Object
-    {
-      people = json["peoplePaths"] as? [String] ?? []
-    }
-    return ["documents": docs, "folders": folders.sorted(), "peoplePaths": people, "metadataError": NSNull()]
+    return ["documents": docs, "folders": folders.sorted()]
   }
   private func deleteFolder(_ folder: String, _ args: Object) throws -> Object {
     guard !folder.isEmpty, let listed = args["folders"] as? [String],
@@ -278,7 +269,7 @@ final class Folder {
       while true {
         let path = prefix + (index == 0 ? "untitled.md" : "untitled (\(index)).md")
         do {
-          return ["document": try perform("restore", ["path": path, "content": ""])]
+          return ["document": try perform("restore", ["path": path, "content": args["content"] as? String ?? ""])]
         } catch CocoaError.fileWriteFileExists {
           index += 1
         }
@@ -315,10 +306,7 @@ final class Folder {
       let slug = title.lowercased().split(whereSeparator: { !$0.isLetter && !$0.isNumber }).joined(
         separator: "-")
       guard !slug.isEmpty else { throw Problem("Choose a title with letters or numbers.") }
-      if kind == "doc"
-        && (args["organized"] as? Bool
-          ?? files.fileExists(atPath: url.appendingPathComponent("docs").path)) == false
-      {
+      if kind == "doc" && args["organized"] as? Bool != true {
         path = slug == "agents" ? "agents-note.md" : slug + ".md"
       } else {
         let parent = try file(directory + "/note.md").deletingLastPathComponent()
@@ -328,36 +316,6 @@ final class Folder {
       content = "# " + title + "\n"
       if kind == "meeting" { content += "\n## Agenda\n\n- \n\n## Follow-ups\n\n- [ ] \n" }
       if ["person", "interview", "report"].contains(kind) {
-        let all = try snapshot()["documents"] as? [Object] ?? []
-        let counterFile = url.appendingPathComponent("config/workspace.json")
-        let key = kind == "interview" ? "nextInterviewNumber" : "nextPersonNumber"
-        var next = 1
-        if counterFile.resolvingSymlinksInPath().path.hasPrefix(
-          url.resolvingSymlinksInPath().path + "/"),
-          let data = try? Data(contentsOf: counterFile),
-          let json = try? JSONSerialization.jsonObject(with: data) as? Object
-        {
-          next = json[key] as? Int ?? 1
-        }
-        let previous =
-          all.compactMap { row -> Int? in
-            guard let p = row["path"] as? String else { return nil }
-            if kind != "interview", p.hasPrefix("reports/"), let body = row["content"] as? String,
-              let line = body.components(separatedBy: "\n").first(where: {
-                $0.hasPrefix("**Person number:**")
-              })
-            {
-              return Int(
-                line.dropFirst("**Person number:**".count).trimmingCharacters(in: .whitespaces))
-            }
-            guard p.hasPrefix(kind == "interview" ? "interviews/" : "people/") else { return nil }
-            return Int(p.split(separator: "/").last?.prefix(while: { $0.isNumber }) ?? "")
-          }.max() ?? 0
-        let number = max(next, previous + 1)
-        if kind != "report" {
-          path = directory + "/\(number)-" + slug + ".md"
-          content = "# \(number). " + title + "\n"
-        }
         func template(_ name: String) throws -> String {
           let relative = directory + "/" + name + ".md"
           let custom = url.appendingPathComponent(relative)
@@ -373,11 +331,6 @@ final class Folder {
         content += try template("_template").split(
           separator: "\n", omittingEmptySubsequences: false
         ).dropFirst().joined(separator: "\n")
-        if kind == "report" {
-          content = content.replacingOccurrences(
-            of: "(?m)^\\*\\*Person number:\\*\\* *[0-9]+", with: "**Person number:** \(number)",
-            options: .regularExpression)
-        }
         if kind == "interview" { content += "\n" + (try template("_behavioral")) }
       }
     }

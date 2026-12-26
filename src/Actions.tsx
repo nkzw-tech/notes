@@ -15,6 +15,7 @@ import { coverFor, CoverPicker } from './Covers.tsx';
 import type { CreateDocumentKind, CreateDocumentRequest } from './documentApi.ts';
 import { fileManagerLabel, FilePath } from './FilePath.tsx';
 import { Paper } from './Paper.tsx';
+import type { EditorMode } from './PersistentMarkdownEditor.tsx';
 import {
   FolderOpen as IconFolderOpen,
   GearSix as IconGearSix,
@@ -52,10 +53,12 @@ export function Actions({
   choose,
   create,
   doc,
+  editorMode,
   flush,
   formatOnSave,
   initialKind,
   offline,
+  onEditorModeChange,
   onFormatChange,
   onPaperToolsChange,
   openFile,
@@ -72,10 +75,12 @@ export function Actions({
   choose: Choose;
   create: (req: CreateDocumentRequest) => Promise<void>;
   doc?: Doc;
+  editorMode: EditorMode;
   flush: () => Promise<boolean>;
   formatOnSave: boolean;
   initialKind: CreateDocumentKind;
   offline?: React.ReactNode;
+  onEditorModeChange: (mode: EditorMode) => void;
   onFormatChange: (enabled: boolean) => void;
   onPaperToolsChange: (enabled: boolean) => void;
   openFile?: () => Promise<void>;
@@ -115,12 +120,12 @@ export function Actions({
         <strong>Editor</strong>
         <SegmentedControl
           label="Editor"
-          onChange={(mode) => update({ mode })}
+          onChange={onEditorModeChange}
           options={(['Document', 'Markdown', 'Split'] as const).map((value) => ({
             label: value,
             value,
           }))}
-          value={prefs.mode}
+          value={editorMode}
         />
       </div>
 
@@ -172,6 +177,11 @@ export function Actions({
             <>
               <strong>Show in {workspaceName}</strong>
               <Tools prefs={prefs} update={update} />
+              <Switch
+                checked={prefs.organized}
+                label="Group notes by tool"
+                onChange={(organized) => update({ organized })}
+              />
               {editorSettings}
               <Switch
                 checked={paperTools}

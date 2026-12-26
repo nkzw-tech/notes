@@ -140,7 +140,6 @@ module.exports = {
       /^\/src(?:$|\/)/,
       /^\/tsconfig/,
       /^\/vite\.config\./,
-      /^\/workspace-metadata(?:\.test)?\.ts$/,
     ],
     name: productName,
     ...(osxNotarize ? { osxNotarize } : {}),

@@ -648,7 +648,6 @@ html[data-meetings-platform='darwin']:has(.nkzw-backdrop) .toolbar {
     Menlo,
     monospace;
   padding: 5px 7px;
-  text-transform: uppercase;
 }
 
 .document-palette-error {
@@ -1306,14 +1305,14 @@ button:disabled {
 .navigation .nkzw-tree .treeEntry:not([aria-expanded]),
 .navigation .fileRow {
   display: grid;
-  grid-template-columns: 14px 17px minmax(0, 1fr);
+  grid-template-columns: var(--entry-caret) var(--entry-icon) minmax(0, 1fr);
   align-items: center;
   font-weight: 400;
 }
 .navigation .fileRow {
   width: 100%;
   padding-inline: 8px;
-  grid-template-columns: 17px minmax(0, 1fr);
+  grid-template-columns: var(--entry-icon, 17px) minmax(0, 1fr);
   font-family: inherit;
   color: inherit;
   background: transparent;
@@ -1361,12 +1360,21 @@ button:disabled {
 .fileTools.row {
   gap: 0;
 }
+.navigation button > .filePlaceholder {
+  color: var(--nkzw-muted);
+}
 .fileEntry {
   position: relative;
-  --entry-text: calc(var(--entry-indent) + 43px);
+  --entry-icon: 17px;
+  --entry-caret: 14px;
+  --entry-text: calc(var(--entry-indent) + var(--entry-caret) + var(--entry-icon) + 12px);
+}
+.fileEntry[data-details] {
+  --entry-icon: 34px;
+  --entry-caret: 6px;
 }
 .fileEntry:has(.fileRow) {
-  --entry-text: 31px;
+  --entry-text: calc(var(--entry-icon) + 14px);
 }
 .fileEntry[data-folder] {
   --entry-text: calc(var(--entry-indent) + 45px);
@@ -1549,6 +1557,11 @@ button:disabled {
 }
 .document-scroll > :first-child:not(.writing) {
   margin-top: 16px;
+}
+/* Fira Code has no italic face. Allow emphasis without synthesizing bold. */
+.nkzw-markdown-source-editor,
+.nkzw-markdown-content {
+  font-synthesis: style;
 }
 /* Keep the gutters inside each editing surface so native selection can start there. */
 .writing {
@@ -1887,14 +1900,12 @@ html[data-meetings-platform='darwin'] .libraryHead {
 }
 /* A near-transparent window doesn't give the backdrop enough opaque pixels to blur.
    Filter the app content once, leaving the portalled palette and native glass alone. */
-html[data-notes-transparent='true']
-  .nkzw-portal:has(.document-palette, .quickFiles)
-  > .nkzw-backdrop {
+html[data-notes-transparent='true'] .nkzw-portal:has(.document-palette) > .nkzw-backdrop {
   backdrop-filter: none;
   background: color-mix(in srgb, var(--nkzw-canvas) 42%, transparent);
 }
 @media (prefers-reduced-transparency: no-preference) {
-  html[data-notes-transparent='true']:has(.document-palette, .quickFiles) #root {
+  html[data-notes-transparent='true']:has(.document-palette) #root {
     filter: blur(4px);
   }
 }

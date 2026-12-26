@@ -98,6 +98,35 @@ async function formatOptions(file) {
     if (dirname(folder) === folder) return defaults;
   }
 }
+
+// Only rewrite parsed list markers. A line starting with "*" inside a code
+// fence or an indented example is literal text.
+function bulletOffsets(markdown) {
+  const { parser } = require('@lezer/markdown');
+  const offsets = [];
+  parser.parse(markdown).iterate({
+    enter({ name, from, to }) {
+      if (name === 'ListMark' && to - from === 1) offsets.push(from);
+    },
+  });
+  return offsets;
+}
+
+function preserveBullets(source, formatted) {
+  const before = bulletOffsets(source);
+  const after = bulletOffsets(formatted);
+  // If formatting changed the list structure, avoid guessing which items match.
+  if (before.length !== after.length) return source;
+  const parts = [];
+  let start = 0;
+  for (const [index, offset] of after.entries()) {
+    parts.push(formatted.slice(start, offset), source[before[index]]);
+    start = offset + 1;
+  }
+  parts.push(formatted.slice(start));
+  return parts.join('');
+}
+
 async function formatFile(file, content, maxBytes) {
   if (typeof content !== 'string' || Buffer.byteLength(content, 'utf8') > maxBytes)
     throw Error('Document exceeds the ' + maxBytes / 1024 / 1024 + ' MB limit.');
@@ -111,6 +140,9 @@ async function formatFile(file, content, maxBytes) {
   if (error) throw Error(error.message);
   if (Buffer.byteLength(result.code, 'utf8') > maxBytes)
     throw Error('Formatted document exceeds the ' + maxBytes / 1024 / 1024 + ' MB limit.');
+  // Honor explicit project formatting, but retain personal notes' bullet style.
+  if (options === defaults && /\.(md|markdown)$/i.test(file) && /[*+]\s/.test(content))
+    return preserveBullets(content, result.code);
   return result.code;
 }
 module.exports = { formatFile };

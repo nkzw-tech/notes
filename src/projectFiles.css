@@ -77,8 +77,7 @@
   margin-inline: -4px;
 }
 .openFilesHeading,
-.projectItem > button:first-child,
-.quickMatches button {
+.projectItem > button:first-child {
   display: flex;
   align-items: center;
   gap: 8px;
@@ -142,8 +141,7 @@
   height: 14px;
 }
 .projectItem > button:first-child span,
-.projectItem small,
-.quickMatches :is(small, span) {
+.projectItem small {
   text-overflow: ellipsis;
   overflow: hidden;
   white-space: nowrap;
@@ -154,12 +152,10 @@
   max-width: 42%;
 }
 .openFilesHeading:hover,
-.projectItem:hover,
-.quickMatches button:hover {
+.projectItem:hover {
   background: var(--nkzw-hover);
 }
-.projectItem[data-current='true'],
-.quickMatches button[aria-current='true'] {
+.projectItem[data-current='true'] {
   background: var(--nkzw-nav-selected);
   color: var(--nkzw-accent);
 }
@@ -182,39 +178,6 @@
   color: var(--nkzw-muted);
   padding-inline: 6px;
 }
-.quickFiles {
-  width: min(520px, calc(100vw - 32px));
-}
-.quickMatches {
-  height: min(320px, 50vh);
-  min-height: 0;
-  overflow: auto;
-  scrollbar-width: thin;
-  margin-top: 10px;
-}
-.quickMatches button {
-  width: 100%;
-  min-height: 40px;
-  padding: 8px 12px;
-  font-size: 14px;
-  gap: 12px;
-}
-.quickMatches span {
-  font-weight: 500;
-}
-.quickMatches small {
-  margin-left: auto;
-  font-size: 13px;
-  color: var(--nkzw-muted);
-  max-width: 48%;
-  direction: rtl;
-  text-align: right;
-}
-.quickMatches p {
-  color: var(--nkzw-muted);
-  padding: 16px;
-  text-align: center;
-}
 @container desk (max-width:760px) {
   .toolbar:has(.fileTabs) {
     flex-wrap: wrap;
@@ -229,6 +192,10 @@
     order: 2;
     flex: 0 0 100%;
     padding-top: 6px;
+  }
+  /* Keep the first line still when the first save adds a tab. */
+  .toolbar .fileTabs:empty {
+    min-height: 40px;
   }
   .documentPanes[data-companion='true'] {
     grid-template-columns: minmax(0, 1fr);

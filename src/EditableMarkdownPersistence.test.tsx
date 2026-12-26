@@ -102,12 +102,95 @@ const randomFor = (seed: number) => () => {
   return seed / 0x1_00_00_00_00;
 };
 
+async function renderBlank(ref: React.RefObject<EditableMarkdownHandle | null>) {
+  await act(async () => {
+    root.render(
+      <EditableMarkdown
+        document={{ content: '\n', hash: '', mtimeMs: 0, path: '' }}
+        onLocalChange={vi.fn()}
+        onNavigate={vi.fn()}
+        onStatusChange={vi.fn()}
+        onStoredChange={vi.fn()}
+        ref={ref}
+        resolveLink={() => null}
+      />,
+    );
+  });
+}
+
+test('a failed first save keeps the draft recoverable and retries with the latest text', async () => {
+  vi.useFakeTimers();
+  const ref = createRef<EditableMarkdownHandle>();
+  window.meetings!.manageFile = vi
+    .fn()
+    .mockRejectedValueOnce(new Error('Folder unavailable'))
+    .mockResolvedValueOnce({
+      document: { content: 'Revised\n', hash: 'saved', mtimeMs: 1, path: 'untitled.md' },
+    });
+  await renderBlank(ref);
+  await act(async () => observed.editor!.setMarkdown('Draft'));
+  await act(async () => {
+    expect(await ref.current!.flush()).toBe(false);
+  });
+  expect(readRecoveryDraft()).toMatchObject({ content: 'Draft', path: '' });
+  await act(async () => observed.editor!.setMarkdown('Revised'));
+  await act(async () => {
+    expect(await ref.current!.flush()).toBe(true);
+  });
+  expect(window.meetings!.manageFile).toHaveBeenLastCalledWith({
+    content: 'Revised\n',
+    folder: '',
+    type: 'create',
+  });
+  expect(readRecoveryDraft()).toBeNull();
+});
+
+test('the first save creates one note and drains newer edits to its assigned path', async () => {
+  vi.useFakeTimers();
+  const ref = createRef<EditableMarkdownHandle>();
+  const first = Promise.withResolvers<{ document: StoredDocument }>();
+  window.meetings!.manageFile = vi.fn(() => first.promise);
+  await renderBlank(ref);
+  await act(async () => {
+    expect(await ref.current!.formatAndSave()).toBe(true);
+    expect(await ref.current!.flush()).toBe(true);
+  });
+  expect(window.meetings!.manageFile).not.toHaveBeenCalled();
+  await act(async () => observed.editor!.setMarkdown('First'));
+  await act(async () => {
+    void ref.current!.flush();
+  });
+  expect(window.meetings!.manageFile).toHaveBeenCalledExactlyOnceWith({
+    content: 'First\n',
+    folder: '',
+    type: 'create',
+  });
+  await act(async () => observed.editor!.setMarkdown('First edit'));
+  expect(readRecoveryDraft()).toMatchObject({ content: 'First edit', path: '' });
+  await act(async () => {
+    disk = { content: 'First\n', hash: 'first', mtimeMs: 1, path: 'untitled (1).md' };
+    first.resolve({ document: disk });
+    expect(await ref.current!.flush()).toBe(true);
+  });
+  expect(window.meetings!.manageFile).toHaveBeenCalledTimes(1);
+  expect(window.meetings!.saveDocument).toHaveBeenCalledWith(
+    expect.objectContaining({
+      baseHash: 'first',
+      content: 'First edit\n',
+      path: 'untitled (1).md',
+    }),
+    false,
+  );
+  expect(disk.content).toBe('First edit\n');
+  expect(readRecoveryDraft()).toBeNull();
+});
+
 test('exposes the current unsaved Markdown for copying', async () => {
   const ref = createRef<EditableMarkdownHandle>();
   await act(async () => {
     root.render(
       <EditableMarkdown
-        document={createMeetingDocument(initial, new Set())}
+        document={createMeetingDocument(initial)}
         onLocalChange={vi.fn()}
         onNavigate={vi.fn()}
         onStatusChange={vi.fn()}
@@ -158,7 +241,7 @@ test.each([1, 17, 73, 2026])(
     const render = (document: StoredDocument) =>
       root.render(
         <EditableMarkdown
-          document={createMeetingDocument(document, new Set())}
+          document={createMeetingDocument(document)}
           onLocalChange={vi.fn()}
           onNavigate={vi.fn()}
           onStatusChange={onStatusChange}
@@ -227,7 +310,7 @@ test.each([false, true])('real disk edits still reload or conflict (dirty: %s)',
   await act(async () =>
     root.render(
       <EditableMarkdown
-        document={createMeetingDocument(initial, new Set())}
+        document={createMeetingDocument(initial)}
         onLocalChange={vi.fn()}
         onNavigate={vi.fn()}
         onStatusChange={vi.fn()}
@@ -247,7 +330,7 @@ test.each([false, true])('real disk edits still reload or conflict (dirty: %s)',
   await act(async () => ref.current!.applyExternalChange(disk));
   expect(Boolean(container.querySelector('[data-kind="conflict"]'))).toBe(dirty);
   expect(observed.editor!.getMarkdown()).toBe(
-    dirty ? 'My unfinished text' : 'Actually changed elsewhere',
+    dirty ? 'My unfinished text' : 'Actually changed elsewhere\n',
   );
   if (dirty) {
     await act(async () => {
@@ -262,7 +345,7 @@ test('unmounting drains unsaved text after the editor ref detaches', async () =>
   await act(async () =>
     root.render(
       <EditableMarkdown
-        document={createMeetingDocument(initial, new Set())}
+        document={createMeetingDocument(initial)}
         onLocalChange={vi.fn()}
         onNavigate={vi.fn()}
         onStatusChange={vi.fn()}
@@ -291,7 +374,7 @@ test('a delayed parent render cannot turn our own saved version into a disk conf
   const render = (document: StoredDocument) =>
     root.render(
       <EditableMarkdown
-        document={createMeetingDocument(document, new Set())}
+        document={createMeetingDocument(document)}
         onLocalChange={vi.fn()}
         onNavigate={vi.fn()}
         onStatusChange={onStatusChange}
@@ -327,6 +410,46 @@ test('a delayed parent render cannot turn our own saved version into a disk conf
   expect(disk.content).toBe('Third edit still being typed\n');
   expect(readRecoveryDraft()).toBeNull();
 });
+
+test.each(['Markdown', 'Split'] as const)(
+  '%s shows the final newline on open and on save',
+  async (mode) => {
+    const ref = createRef<EditableMarkdownHandle>();
+    window.meetings!.formatDocument = vi.fn(async ({ content }) => content.trimEnd() + '\n');
+    await act(async () =>
+      root.render(
+        <EditableMarkdown
+          document={disk}
+          mode={mode}
+          onLocalChange={vi.fn()}
+          onNavigate={vi.fn()}
+          onStatusChange={vi.fn()}
+          onStoredChange={vi.fn()}
+          ref={ref}
+          resolveLink={() => null}
+        />,
+      ),
+    );
+    expect(ref.current!.getMarkdown()).toBe('Original\n');
+    await act(async () => {
+      expect(await ref.current!.formatAndSave()).toBe(true);
+    });
+    expect(ref.current!.getMarkdown()).toBe('Original\n');
+    expect(window.meetings!.saveDocument).not.toHaveBeenCalled();
+    await act(async () => observed.editor!.setMarkdown('Revised'));
+    await act(async () => {
+      expect(await ref.current!.flush()).toBe(true);
+    });
+    expect(ref.current!.getMarkdown()).toBe('Revised');
+    expect(disk.content).toBe('Revised\n');
+    await act(async () => {
+      expect(await ref.current!.flush({ ensureNewline: true })).toBe(true);
+    });
+    expect(ref.current!.getMarkdown()).toBe(disk.content);
+    expect(window.meetings!.saveDocument).toHaveBeenCalledOnce();
+    expect(readRecoveryDraft()).toBeNull();
+  },
+);
 
 test('saves a missing newline on explicit save and waits 100ms before autosaving a new edit', async () => {
   const ref = createRef<EditableMarkdownHandle>();

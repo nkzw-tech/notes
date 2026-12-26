@@ -204,8 +204,6 @@ test('prefetches once and replays changes received while the renderer loads', as
   const listeners = new Map<string, (_event: unknown, change: unknown) => void>();
   const snapshot = {
     documents: [],
-    peoplePaths: [],
-    metadataError: null,
     workspacePath: '/fictional',
   };
   const invoke = vi.fn().mockResolvedValue(snapshot);
@@ -246,7 +244,7 @@ test('prefetches once and replays changes received while the renderer loads', as
   listeners.get('meetings:document-change')!({}, first);
   listeners.get('meetings:document-change')!({}, latest);
   listeners.get('meetings:document-change')!({}, deleted);
-  const metadataChange = { metadata: { peoplePaths: ['people/example.md'] } };
+  const metadataChange = { metadata: { folders: ['people'] } };
   listeners.get('meetings:workspace-metadata-change')!({}, metadataChange);
   expect(await meetings.loadWorkspace()).toBe(snapshot);
   expect(invoke).toHaveBeenCalledTimes(1);

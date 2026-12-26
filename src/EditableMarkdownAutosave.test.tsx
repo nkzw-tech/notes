@@ -100,10 +100,9 @@ describe('EditableMarkdown autosave recovery', () => {
 
     const Harness = forwardRef(function Harness() {
       const [document, setDocument] = useState(initialDocument);
-      const [peoplePaths] = useState(() => new Set<string>());
       return (
         <EditableMarkdown
-          document={createMeetingDocument(document, peoplePaths)}
+          document={createMeetingDocument(document)}
           onLocalChange={vi.fn()}
           onNavigate={vi.fn()}
           onStatusChange={vi.fn()}

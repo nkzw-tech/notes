@@ -10,8 +10,7 @@ import {
 
 const workspace = (overrides: Partial<WorkspaceSnapshot> = {}): WorkspaceSnapshot => ({
   documents: [],
-  metadataError: null,
-  peoplePaths: [],
+  folders: [],
   workspacePath: '/tmp/example-notes',
   ...overrides,
 });
@@ -57,7 +56,7 @@ describe('preview workspace reconciliation', () => {
         workspace({ documents: [oldDocument, deletedDocument] }),
         workspace({
           documents: [nextDocument, addedDocument],
-          peoplePaths: ['people/added.md'],
+          folders: ['people'],
         }),
       ),
     ).toEqual({
@@ -91,7 +90,7 @@ describe('preview workspace reconciliation', () => {
           path: 'docs/todo.md',
         },
       ],
-      peoplePaths: ['docs/todo.md'],
+      folders: ['docs'],
     });
     const load = vi
       .fn<() => Promise<WorkspaceSnapshot>>()
@@ -113,24 +112,19 @@ describe('preview workspace reconciliation', () => {
       path: 'docs/todo.md',
     });
     expect(metadataListener).toHaveBeenCalledWith({
-      metadata: { peoplePaths: ['docs/todo.md'] },
+      metadata: { folders: ['docs'] },
     });
 
     unsubscribeDocument();
     unsubscribeMetadata();
   });
 
-  test('publishes safe metadata fallback together with its warning', async () => {
+  test('surfaces workspace read errors without clearing the folder list', async () => {
     vi.useFakeTimers();
     const load = vi
       .fn<() => Promise<WorkspaceSnapshot>>()
-      .mockResolvedValueOnce(workspace({ peoplePaths: ['people/one.md'] }))
-      .mockResolvedValueOnce(
-        workspace({
-          metadataError: 'config/people.json is invalid',
-          peoplePaths: [],
-        }),
-      );
+      .mockResolvedValueOnce(workspace({ folders: ['people'] }))
+      .mockRejectedValueOnce(new Error('Folder unavailable'));
     const poller = createPreviewWorkspacePoller(load);
     const listener = vi.fn();
     const unsubscribe = poller.subscribeToWorkspaceMetadataChanges(listener);
@@ -140,8 +134,7 @@ describe('preview workspace reconciliation', () => {
     await vi.waitFor(() => expect(load).toHaveBeenCalledTimes(2));
 
     expect(listener).toHaveBeenCalledWith({
-      error: 'config/people.json is invalid',
-      metadata: { peoplePaths: [] },
+      error: 'Folder unavailable',
     });
     unsubscribe();
   });
