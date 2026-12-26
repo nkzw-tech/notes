@@ -170,7 +170,7 @@ function sign(work, path, signingKey) {
   run('codesign', '--verify', '--strict', '--deep', signed);
   const entitlements = JSON.parse(
     execFileSync('plutil', ['-convert', 'json', '-o', '-', '-'], {
-      input: execFileSync('codesign', ['-d', '--entitlements', '-', signed]),
+      input: execFileSync('codesign', ['-d', '--entitlements', '-', '--xml', signed]),
     }),
   );
   if (
