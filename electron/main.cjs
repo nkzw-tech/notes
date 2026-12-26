@@ -94,6 +94,14 @@ const getSystemAccent = () => {
   }
 };
 
+// macOS windows are transparent so their vibrancy shows through.
+const windowBackground = () =>
+  process.platform === 'darwin'
+    ? '#00000000'
+    : nativeTheme.shouldUseDarkColors
+      ? '#141414'
+      : '#f8f8f6';
+
 const updateSystemAccent = () => {
   const color = getSystemAccent();
   for (const window of BrowserWindow.getAllWindows()) {
@@ -450,11 +458,7 @@ const createWindow = ({ sourceWindow, restoredSession, startBlank = false } = {}
   const useMacVibrancy = process.platform === 'darwin';
   const window = new BrowserWindow({
     autoHideMenuBar: process.platform !== 'linux',
-    backgroundColor: useMacVibrancy
-      ? '#00000000'
-      : nativeTheme.shouldUseDarkColors
-        ? '#141414'
-        : '#f8f8f6',
+    backgroundColor: windowBackground(),
     height: validatedState?.height ?? Math.max(720, Math.floor(height * 0.86)),
     minHeight: 520,
     minWidth: 320,
@@ -605,6 +609,12 @@ ipcMain.on('meetings:bootstrap', (event) => {
         : `notes.current-draft.v1.${session.recoveryId}.${encodeURIComponent(session.workspaceRoot)}`,
     systemAccent: getSystemAccent(),
   };
+});
+// The renderer stores the choice. Every window shares one native theme.
+ipcMain.on('notes:theme', (_event, theme) => {
+  if (['dark', 'light', 'system'].includes(theme)) {
+    nativeTheme.themeSource = theme;
+  }
 });
 ipcMain.handle('meetings:window-appearance', (event, value) => {
   const appearance = normalizeWindowAppearance(value);
@@ -1065,7 +1075,13 @@ if (squirrelStartup || !lock) {
     }
   });
   app.on('ready', () => {
-    nativeTheme.on('updated', updateSystemAccent);
+    nativeTheme.on('updated', () => {
+      updateSystemAccent();
+      if (process.platform === 'darwin') return;
+      for (const window of BrowserWindow.getAllWindows()) {
+        if (!window.isDestroyed()) window.setBackgroundColor(windowBackground());
+      }
+    });
     if (process.platform === 'darwin') {
       colorPreferencesSubscription = systemPreferences.subscribeNotification(
         'AppleColorPreferencesChangedNotification',

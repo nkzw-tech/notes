@@ -2,9 +2,11 @@ import { StrictMode } from 'react';
 import { createRoot } from 'react-dom/client';
 import { installApple } from './apple.ts';
 import { loadWorkspace } from './documentApi.ts';
+import { applyTheme, readTheme } from './theme.ts';
 import './styles.css';
 
 await installApple();
+applyTheme(readTheme());
 // Read disk and load the editor in parallel, then commit the complete UI once.
 // The desktop preload starts its request even earlier, during navigation.
 const [initial, { default: App }] = await Promise.all([

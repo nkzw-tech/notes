@@ -1,6 +1,7 @@
 import type { StoredDocument } from './content.ts';
 import type { DocumentChangeEvent } from './documentApi.ts';
 import type { WorkspaceMetadataChangeEvent, WorkspaceSnapshot } from './documentApi.ts';
+import type { Theme } from './theme.ts';
 import type { WindowAppearance } from './windowAppearance.ts';
 import type { WindowLayout } from './windowLayout.ts';
 
@@ -108,6 +109,7 @@ declare global {
         path: string;
       }) => Promise<{ document: StoredDocument; status: 'conflict' | 'saved' }>;
       sendPDF?: (name: string, data: string) => Promise<void>;
+      setTheme?: (theme: Theme) => void;
       share?: (path: string, reveal?: boolean) => Promise<void>;
       tabs?: Array<string>;
       textPath?: string;

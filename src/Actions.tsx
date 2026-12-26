@@ -21,6 +21,7 @@ import {
   GearSix as IconGearSix,
   SidebarSimple as IconSidebar,
 } from './symbols.ts';
+import type { Theme } from './theme.ts';
 import {
   AccentPicker,
   creationKinds,
@@ -61,6 +62,7 @@ export function Actions({
   onEditorModeChange,
   onFormatChange,
   onPaperToolsChange,
+  onThemeChange,
   openFile,
   panel,
   paperTools,
@@ -68,6 +70,7 @@ export function Actions({
   prefs,
   root,
   show,
+  theme,
   update,
 }: {
   add: () => void;
@@ -83,6 +86,7 @@ export function Actions({
   onEditorModeChange: (mode: EditorMode) => void;
   onFormatChange: (enabled: boolean) => void;
   onPaperToolsChange: (enabled: boolean) => void;
+  onThemeChange: (theme: Theme) => void;
   openFile?: () => Promise<void>;
   panel: Panel;
   paperTools: boolean;
@@ -90,6 +94,7 @@ export function Actions({
   prefs: Preferences;
   root: string;
   show: (panel: Panel | null) => void;
+  theme: Theme;
   update: Update;
 }) {
   const [title, set] = useState('');
@@ -116,6 +121,21 @@ export function Actions({
   const editorSettings = (
     <>
       {window.meetings?.fileName && <AccentPicker prefs={prefs} update={update} />}
+      <div className="row between editorSetting">
+        <strong>Theme</strong>
+        <SegmentedControl
+          label="Theme"
+          onChange={onThemeChange}
+          options={
+            [
+              { label: 'System', value: 'system' },
+              { label: 'Light', value: 'light' },
+              { label: 'Dark', value: 'dark' },
+            ] as const
+          }
+          value={theme}
+        />
+      </div>
       <div className="row between editorSetting">
         <strong>Editor</strong>
         <SegmentedControl

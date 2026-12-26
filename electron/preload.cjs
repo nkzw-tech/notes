@@ -121,6 +121,7 @@ const meetings = {
   updateWindowAppearance: (appearance) =>
     ipcRenderer.invoke('meetings:window-appearance', appearance),
   initialWindowLayout: bootstrap.layout,
+  setTheme: (theme) => ipcRenderer.send('notes:theme', theme),
   updateWindowState: (state) => ipcRenderer.send('meetings:window-state', state),
   cancelClose: () => ipcRenderer.send('meetings:cancel-close'),
   closeWindowIfOthersOpen: () => ipcRenderer.invoke('meetings:close-window-if-others-open'),
