@@ -74,6 +74,7 @@ import {
   SquaresFour as IconSquaresFour,
   X as IconX,
 } from './symbols.ts';
+import { applyTheme, readTheme, themeKey, type Theme } from './theme.ts';
 import { useFileTabs } from './useFileTabs.ts';
 import { useResizableSidebar } from './useResizableSidebar.ts';
 import { defaultWindowAppearance, type WindowAppearance } from './windowAppearance.ts';
@@ -173,6 +174,7 @@ function App({ initialLoadError = null, initialWorkspace }: AppProps) {
       paperTools: readSwitch(paperToolsKey),
       prefs: readPreferences(root),
       query: '',
+      theme: readTheme(),
       windowAppearance: window.meetings?.initialWindowAppearance ?? defaultWindowAppearance,
       workspaceMetadataError: null,
       workspacePath: initialWorkspace ? initialWorkspace.workspacePath : '',
@@ -227,6 +229,7 @@ function NotesWindow({
     sidebarWidth,
     textPath,
     textSizeOffset = 0,
+    theme,
     windowAppearance,
     workspaceMetadataError,
     workspacePath,
@@ -259,6 +262,7 @@ function NotesWindow({
     setTabs,
     setTextPath,
     setTextSizeOffset,
+    setTheme,
     setWindowAppearance,
     setWorkspaceMetadataError,
     setWorkspacePath,
@@ -271,6 +275,7 @@ function NotesWindow({
       delete document.documentElement.dataset.notesTransparent;
     };
   }, [windowAppearance.enabled]);
+  useLayoutEffect(() => applyTheme(theme), [theme]);
 
   const updateWindowAppearance = useCallback(
     async (appearance: WindowAppearance) => {
@@ -290,6 +295,14 @@ function NotesWindow({
       localStorage.setItem(formatKey, String(enabled));
     } catch {
       setLoadError('Could not save the formatting preference.');
+    }
+  };
+  const changeTheme = (theme: Theme) => {
+    setTheme(theme);
+    try {
+      localStorage.setItem(themeKey, theme);
+    } catch {
+      setLoadError('Could not save the theme preference.');
     }
   };
   const changePaperTools = (enabled: boolean) => {
@@ -330,6 +343,9 @@ function NotesWindow({
       if (event.key === formatKey || event.key === null) {
         setFormatOnSave(readSwitch(formatKey, true));
       }
+      if (event.key === themeKey || event.key === null) {
+        setTheme(readTheme());
+      }
       if (event.key === paperToolsKey || event.key === null) {
         const enabled = readSwitch(paperToolsKey);
         setPaperTools(enabled);
@@ -342,7 +358,7 @@ function NotesWindow({
     }
     window.addEventListener('storage', syncSettings);
     return () => window.removeEventListener('storage', syncSettings);
-  }, [root, setPrefs, show, setFormatOnSave, setPaperTools]);
+  }, [root, setPrefs, show, setFormatOnSave, setPaperTools, setTheme]);
   const name = labelFor(root, prefs);
   useEffect(() => {
     if (fileName) {
@@ -1349,6 +1365,7 @@ function NotesWindow({
           onFormatChange={changeFormat}
           onPaperToolsChange={changePaperTools}
           onTextSizeChange={adjustTextSize}
+          onThemeChange={changeTheme}
           openFile={openFile}
           panel={panel}
           paperTools={paperTools}
@@ -1357,6 +1374,7 @@ function NotesWindow({
           root={root}
           show={show}
           textSizeOffset={textSizeOffset}
+          theme={theme}
           update={update}
         />
       )}

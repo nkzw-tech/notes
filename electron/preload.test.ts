@@ -13,6 +13,7 @@ test('uses asynchronous saves normally and synchronous saves only for lifecycle 
   const send = vi.fn();
   const invoke = vi.fn(() => Promise.resolve({ status: 'saved' }));
   let exposedMeetings: {
+    setTheme: (theme: string) => void;
     updateWindowState: (state: unknown) => void;
     cancelClose: () => void;
     closeWindowIfOthersOpen: () => Promise<boolean>;
@@ -71,6 +72,8 @@ test('uses asynchronous saves normally and synchronous saves only for lifecycle 
   exposedMeetings!.updateWindowState(viewState);
   expect(send).toHaveBeenCalledWith('meetings:window-state', viewState);
   expect(sendSync).not.toHaveBeenCalled();
+  exposedMeetings!.setTheme('dark');
+  expect(send).toHaveBeenCalledWith('notes:theme', 'dark');
   exposedMeetings!.cancelClose();
   expect(send).toHaveBeenCalledWith('meetings:cancel-close');
   await exposedMeetings!.closeWindowIfOthersOpen();

@@ -42,6 +42,8 @@ On desktop, use ⌘+ and ⌘− to adjust editor text in the current window. Pre
 
 On desktop, ⌘S or Ctrl+S formats Markdown and supported source files with Oxfmt. **Settings → Tools → Format on save** changes this for all windows on this device. Idee reads the closest static Oxfmt configuration or Vite+ `fmt` block in the folder or its parents without running project code. The fallback uses single quotes, sorted imports without blank lines between groups and sorted package scripts.
 
+**Settings → Theme** switches between light and dark or follows the system. It applies to all windows and workspaces on this device.
+
 Idee autosaves after 100 ms of inactivity without formatting. Saves add a missing final newline, including when formatting is off. Simply opening a file leaves it untouched.
 
 Use <kbd>⌘</kbd><kbd>Shift</kbd><kbd>C</kbd> to copy the entire active note as Markdown, including unsaved edits. Ordinary <kbd>⌘</kbd><kbd>C</kbd> still copies the selection.
@@ -127,7 +129,9 @@ Turn on **Settings → Tools → reMarkable and PDF tools** to show these tools 
 
 Open a note and choose **reMarkable**. Pick a writing margin or an extra page and export the PDF through the reMarkable app or USB. In **Annotations**, attach a returned PDF or paste text converted on the tablet and review it before appending. Attached PDFs live in this device's app storage. Keep the originals when moving devices or clearing application data.
 
-## iPhone
+## iPhone and iPad
+
+See the [App Store release guide](docs/ios-release.md), [support](docs/support.md) and [privacy policy](docs/privacy.md).
 
 Run `pnpm install --frozen-lockfile` and `pnpm exec vpr build` before opening `ios/Idee.xcodeproj` in Xcode. Rebuild the web assets after editing React code. Choose the Idee scheme and an iPhone simulator, or select your signing team and a unique bundle identifier for a device. Choose a dedicated folder in Files. iCloud Drive requires a signed-in device. The native bridge keeps folder bookmarks and coordinates file access.
 

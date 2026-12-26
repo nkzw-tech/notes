@@ -14,6 +14,7 @@ export { MinusIcon as Minus } from '@phosphor-icons/react/Minus';
 export { PlusIcon as Plus } from '@phosphor-icons/react/Plus';
 export { CheckIcon as Check } from '@phosphor-icons/react/Check';
 export { XIcon as X } from '@phosphor-icons/react/X';
+export { CircleHalfIcon as CircleHalf } from '@phosphor-icons/react/CircleHalf';
 export { GearSixIcon as GearSix } from '@phosphor-icons/react/GearSix';
 export { NotePencilIcon as NotePencil } from '@phosphor-icons/react/NotePencil';
 export { ShareNetworkIcon as ShareNetwork } from '@phosphor-icons/react/ShareNetwork';
