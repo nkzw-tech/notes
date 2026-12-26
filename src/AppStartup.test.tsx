@@ -368,7 +368,7 @@ test('accent is scoped to a workspace across reloads and windows, regardless of 
 const chooseTheme = async (value: string) =>
   act(async () =>
     document
-      .querySelector<HTMLInputElement>(`[aria-label="Theme"] input[value="${value}"]`)!
+      .querySelector<HTMLInputElement>(`[aria-label="Appearance"] input[value="${value}"]`)!
       .click(),
   );
 test('theme is shared by every workspace and window on the device', async () => {
@@ -384,6 +384,11 @@ test('theme is shared by every workspace and window on the device', async () => 
   expect(dataset.nkzw).toBe('auto');
   await act(async () =>
     document.querySelector<HTMLButtonElement>('[aria-label="Settings"]')!.click(),
+  );
+  await act(async () =>
+    [...document.querySelectorAll('button')]
+      .find((button) => button.textContent === 'Theme')!
+      .click(),
   );
   await chooseTheme('dark');
   expect(dataset.nkzw).toBe('dark');

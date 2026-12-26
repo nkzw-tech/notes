@@ -17,6 +17,7 @@ import { fileManagerLabel, FilePath } from './FilePath.tsx';
 import { Paper } from './Paper.tsx';
 import type { EditorMode } from './PersistentMarkdownEditor.tsx';
 import {
+  CircleHalf as IconCircleHalf,
   FolderOpen as IconFolderOpen,
   GearSix as IconGearSix,
   SidebarSimple as IconSidebar,
@@ -115,27 +116,29 @@ export function Actions({
       fail(error instanceof Error ? error.message : 'Could not complete this action.');
     }
   };
-  const [section, selectSection] = useState<'tools' | 'sidebar' | 'workspaces'>(
+  const [section, selectSection] = useState<'tools' | 'sidebar' | 'theme' | 'workspaces'>(
     panel === 'Workspaces' ? 'workspaces' : 'tools',
+  );
+  const themeSetting = (
+    <div className="row between editorSetting">
+      <strong>Appearance</strong>
+      <SegmentedControl
+        label="Appearance"
+        onChange={onThemeChange}
+        options={
+          [
+            { label: 'System', value: 'system' },
+            { label: 'Light', value: 'light' },
+            { label: 'Dark', value: 'dark' },
+          ] as const
+        }
+        value={theme}
+      />
+    </div>
   );
   const editorSettings = (
     <>
       {window.meetings?.fileName && <AccentPicker prefs={prefs} update={update} />}
-      <div className="row between editorSetting">
-        <strong>Theme</strong>
-        <SegmentedControl
-          label="Theme"
-          onChange={onThemeChange}
-          options={
-            [
-              { label: 'System', value: 'system' },
-              { label: 'Light', value: 'light' },
-              { label: 'Dark', value: 'dark' },
-            ] as const
-          }
-          value={theme}
-        />
-      </div>
       <div className="row between editorSetting">
         <strong>Editor</strong>
         <SegmentedControl
@@ -166,7 +169,10 @@ export function Actions({
         open
         title="Settings"
       >
-        <div className="col">{editorSettings}</div>
+        <div className="col">
+          {themeSetting}
+          {editorSettings}
+        </div>
       </Dialog>
     );
   }
@@ -189,6 +195,7 @@ export function Actions({
           sections={[
             { icon: <IconGearSix />, label: 'Tools', value: 'tools' },
             { icon: <IconSidebar />, label: 'Sidebar', value: 'sidebar' },
+            { icon: <IconCircleHalf />, label: 'Theme', value: 'theme' },
             { icon: <IconFolderOpen />, label: 'Workspaces', value: 'workspaces' },
           ]}
           value={section}
@@ -242,6 +249,7 @@ export function Actions({
               </div>
             </>
           )}
+          {section === 'theme' && themeSetting}
           {section === 'workspaces' && (
             <>
               <Identity prefs={prefs} update={update} />

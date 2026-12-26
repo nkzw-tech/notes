@@ -42,7 +42,7 @@ On desktop, use ⌘+ and ⌘− to adjust editor text in the current window. Pre
 
 On desktop, ⌘S or Ctrl+S formats Markdown and supported source files with Oxfmt. **Settings → Tools → Format on save** changes this for all windows on this device. Idee reads the closest static Oxfmt configuration or Vite+ `fmt` block in the folder or its parents without running project code. The fallback uses single quotes, sorted imports without blank lines between groups and sorted package scripts.
 
-**Settings → Tools → Theme** switches between light and dark or follows the system. It applies to all windows and workspaces on this device.
+**Settings → Theme** switches between light and dark or follows the system. It applies to all windows and workspaces on this device.
 
 Idee autosaves after 100 ms of inactivity without formatting. Saves add a missing final newline, including when formatting is off. Simply opening a file leaves it untouched.
 
