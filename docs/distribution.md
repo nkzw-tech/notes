@@ -2,6 +2,8 @@
 
 The desktop app uses Electron Forge. Keep the private package name `notes-app` and bundle ID `dev.nkzw-tech.notes` stable for existing preferences and recovery drafts. The Linux packages and Homebrew cask use `idee`.
 
+Every published desktop release also starts the [iOS App Store workflow](ios-release.md). Update the [iOS release notes](../ios/store/changes.txt) and use a new numeric version for each App Store update.
+
 ## Release a version
 
 Update `package.json` and [the download instructions](release.md), run the checks in [AGENTS.md](../AGENTS.md), then push the release commit to main. Check the test workflow before tagging. Use `idee-v` to avoid collisions with the original Notes tags.

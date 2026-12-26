@@ -1,0 +1,97 @@
+name: build-ios
+
+on:
+  workflow_call:
+    inputs:
+      release_tag:
+        required: true
+        type: string
+  workflow_dispatch:
+    inputs:
+      mode:
+        description: Verify the archive, prepare for manual review, or retry a published tag
+        type: choice
+        options: [verify, prepare, release]
+        default: verify
+        required: true
+      build_number:
+        description: Resume a previously uploaded build of this version
+        type: string
+        required: false
+
+permissions:
+  contents: read
+
+concurrency:
+  group: idee-ios-store
+  cancel-in-progress: false
+
+jobs:
+  ios:
+    runs-on: macos-26
+    timeout-minutes: 75
+    environment: ios-release
+    env:
+      MODE: ${{ inputs.mode || 'release' }}
+      RELEASE_TAG: ${{ inputs.release_tag || (github.ref_type == 'tag' && github.ref_name) || '' }}
+      RESUME_BUILD: ${{ inputs.build_number }}
+    steps:
+      - name: Check release source
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          if [[ -n "$RELEASE_TAG" ]]; then
+            [[ "$RELEASE_TAG" =~ ^idee-v[0-9]+\.[0-9]+\.[0-9]+(-beta\.[0-9]+)?$ ]]
+          else
+            [[ "$GITHUB_REF" == refs/heads/main && "$MODE" != release ]]
+          fi
+          if [[ "$MODE" == release ]]; then
+            test "$(gh release view "$RELEASE_TAG" -R "$GITHUB_REPOSITORY" --json isDraft --jq .isDraft)" = false
+          fi
+
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ env.RELEASE_TAG && format('refs/tags/{0}', env.RELEASE_TAG) || github.sha }}
+          persist-credentials: false
+      - uses: voidzero-dev/setup-vp@18364cd6654b7cbd8e66ce9e864c858e19681f28 # v1.23.1
+        with:
+          node-version: 24.24.0
+          run-install: true
+
+      - name: Build the bundled editor
+        run: vpr build
+
+      - name: Install verified App Store Connect CLI
+        run: |
+          set -euo pipefail
+          case "$(uname -m)" in
+            arm64) arch=arm64; sha=b8aa01040db68a485610cee8c3d55e8fa731c7590124247dd270204f0749dd3f ;;
+            x86_64) arch=amd64; sha=7e5785c2201d0f2590128640286b4e4fd838c7f019746eeca8075333e351df31 ;;
+            *) exit 1 ;;
+          esac
+          cd "$RUNNER_TEMP"
+          curl -fsSL --retry 3 "https://github.com/rorkai/App-Store-Connect-CLI/releases/download/7.22.1/asc_7.22.1_macOS_$arch" -o asc
+          echo "$sha  asc" | shasum -a 256 -c -
+          chmod 755 asc
+          ./asc version
+          echo "$RUNNER_TEMP" >> "$GITHUB_PATH"
+
+      - name: Verify archive or deliver to App Store Connect
+        env:
+          APPLE_TEAM_ID: ${{ vars.APPLE_TEAM_ID }}
+          ASC_ISSUER_ID: ${{ vars.ASC_ISSUER_ID }}
+          ASC_KEY_ID: ${{ vars.ASC_KEY_ID }}
+          ASC_PRIVATE_KEY: ${{ env.MODE != 'verify' && secrets.ASC_PRIVATE_KEY || '' }}
+          ASC_REVIEW_CONTACT: ${{ env.MODE != 'verify' && secrets.ASC_REVIEW_CONTACT || '' }}
+        run: node scripts/release-ios.cjs
+
+      - name: Keep crash symbols
+        if: always() && env.RESUME_BUILD == ''
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: Idee-iOS-symbols
+          path: ${{ runner.temp }}/Idee.xcarchive/dSYMs
+          if-no-files-found: ignore
+          retention-days: 90
+          overwrite: true

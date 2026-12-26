@@ -106,3 +106,52 @@ describe('packaged app boundaries', () => {
     ]);
   });
 });
+
+const version = (versionString: string, appVersionState: string, platform = 'IOS') => ({
+  attributes: { appVersionState, platform, versionString },
+  id: versionString,
+});
+
+describe('App Store release policy', () => {
+  const { plan, versionOf } = require('./scripts/release-ios.cjs');
+  const live = version('1.0', 'READY_FOR_DISTRIBUTION');
+
+  test('maps desktop tags to numeric App Store versions and rejects mismatched tags', () => {
+    expect(versionOf('1.0.0-beta.2', 'idee-v1.0.0-beta.2')).toBe('1.0');
+    expect(versionOf('1.0.0')).toBe('1.0');
+    expect(versionOf('1.0.1-beta.1')).toBe('1.0.1');
+    expect(versionOf('1.10.0')).toBe('1.10');
+    expect(() => versionOf('1.0.1', 'idee-v1.0.0')).toThrow();
+    expect(() => versionOf('1.0.0-rc.1')).toThrow();
+  });
+
+  test('never sends the first submission, including a retry or a live Mac version', () => {
+    expect(plan([], '1.0', 'release').submit).toBe(false);
+    const draft = version('1.0', 'PREPARE_FOR_SUBMISSION');
+    expect(plan([draft, version('1.0', 'READY_FOR_SALE', 'MAC_OS')], '1.0', 'release')).toEqual({
+      existing: '1.0',
+      first: true,
+      submit: false,
+    });
+    expect(plan([version('1.1', 'REJECTED')], '1.1', 'release').submit).toBe(false);
+  });
+
+  test('only submits tagged updates after an iOS version is live', () => {
+    expect(plan([live], '1.1', 'prepare').submit).toBe(false);
+    expect(plan([live], '1.1', 'release').submit).toBe(true);
+    const legacy = {
+      attributes: { appStoreState: 'READY_FOR_SALE', platform: 'IOS', versionString: '1.0' },
+    };
+    expect(plan([legacy], '1.1', 'release').submit).toBe(true);
+    expect(plan([live, version('1.1', 'DEVELOPER_REJECTED')], '1.1', 'release').existing).toBe(
+      '1.1',
+    );
+  });
+
+  test.each(['WAITING_FOR_REVIEW', 'IN_REVIEW', 'READY_FOR_DISTRIBUTION', 'UNKNOWN'])(
+    'does not overwrite a version in state %s',
+    (state) => {
+      expect(() => plan([version('1.0', state)], '1.0', 'release')).toThrow(/already/);
+    },
+  );
+});

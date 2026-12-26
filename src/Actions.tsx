@@ -23,6 +23,7 @@ import {
 } from './symbols.ts';
 import {
   AccentPicker,
+  AppleLinks,
   creationKinds,
   Folders,
   Identity,
@@ -146,7 +147,10 @@ export function Actions({
         open
         title="Settings"
       >
-        <div className="col">{editorSettings}</div>
+        <div className="col">
+          {editorSettings}
+          <AppleLinks />
+        </div>
       </Dialog>
     );
   }
@@ -188,6 +192,7 @@ export function Actions({
                 label="reMarkable and PDF tools"
                 onChange={onPaperToolsChange}
               />
+              <AppleLinks />
             </>
           )}
           {section === 'sidebar' && (

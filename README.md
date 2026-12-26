@@ -127,7 +127,9 @@ Turn on **Settings → Tools → reMarkable and PDF tools** to show these tools 
 
 Open a note and choose **reMarkable**. Pick a writing margin or an extra page and export the PDF through the reMarkable app or USB. In **Annotations**, attach a returned PDF or paste text converted on the tablet and review it before appending. Attached PDFs live in this device's app storage. Keep the originals when moving devices or clearing application data.
 
-## iPhone
+## iPhone and iPad
+
+See the [App Store release guide](docs/ios-release.md), [support](docs/support.md) and [privacy policy](docs/privacy.md).
 
 Run `pnpm install --frozen-lockfile` and `pnpm exec vpr build` before opening `ios/Idee.xcodeproj` in Xcode. Rebuild the web assets after editing React code. Choose the Idee scheme and an iPhone simulator, or select your signing team and a unique bundle identifier for a device. Choose a dedicated folder in Files. iCloud Drive requires a signed-in device. The native bridge keeps folder bookmarks and coordinates file access.
 

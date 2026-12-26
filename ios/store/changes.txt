@@ -1,0 +1,1 @@
+Open your Markdown files from Files, switch between a formatted document and source, and swipe from the left to browse your notes.

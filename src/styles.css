@@ -2045,3 +2045,18 @@ html[data-meetings-platform='darwin'] .app-shell[data-file] .toolbar {
   gap: var(--nkzw-space-4);
   white-space: nowrap;
 }
+
+.appleLinks {
+  display: flex;
+  gap: var(--nkzw-space-16);
+  font-size: 14px;
+}
+.introbox .appleLinks {
+  justify-content: center;
+}
+.appleLinks a {
+  display: inline-flex;
+  align-items: center;
+  min-height: 44px;
+  color: var(--nkzw-accent);
+}

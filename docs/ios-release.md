@@ -1,0 +1,62 @@
+# Releasing Idee for iPhone and iPad
+
+[The iOS workflow](../.github/workflows/build-ios.yml) starts after the [desktop release](distribution.md) is public. It runs alongside Homebrew, so a delay at Apple leaves the desktop downloads available.
+
+**You submit the first version yourself.** Until App Store Connect reports a live iOS version, CI stops after preparing the listing and running a submission preview. Version `1.0` always requires manual submission. After that, each published tag submits the corresponding update for App Review and requests automatic release upon approval.
+
+## Set up Apple once
+
+1. [Register an explicit App ID](https://developer.apple.com/account/resources/identifiers/bundleId/add/) for `tech.nakazawa.idee`. Idee opens folders through Files. It doesn’t need a dedicated iCloud container.
+2. [Create an iOS app](https://developer.apple.com/help/app-store-connect/create-an-app-record/add-a-new-app/) in [App Store Connect](https://appstoreconnect.apple.com/apps). Use Idee, English (U.S.), the registered bundle ID, SKU `idee-ios` and version `1.0`. If the store name is unavailable, choose a unique listing name before proceeding.
+3. In [Users and Access → Integrations](https://appstoreconnect.apple.com/access/integrations/api), create an App Manager [team API key](https://developer.apple.com/help/app-store-connect/get-started/app-store-connect-api/). Team keys have access across apps on the team. Keep the downloaded key private. Xcode uses automatic provisioning and [cloud signing](https://developer.apple.com/help/account/certificates/cloud-managed-certificates/) for App Store distribution. Check team signing permissions if export fails.
+4. Set the following in the GitHub environment `ios-release`, restricted to the `main` branch and `idee-v*` tags. Keep the team ID aligned with the Apple developer team that owns the bundle ID.
+
+```sh
+gh variable set APPLE_TEAM_ID --env ios-release --body 'TEAM_ID'
+gh variable set ASC_ISSUER_ID --env ios-release --body 'ISSUER_ID'
+gh variable set ASC_KEY_ID --env ios-release --body 'KEY_ID'
+gh secret set ASC_PRIVATE_KEY --env ios-release < ~/Downloads/AuthKey_KEY_ID.p8
+gh secret set ASC_REVIEW_CONTACT --env ios-release
+```
+
+At the last prompt paste a single JSON object with the review contact’s actual details. Include the country code. Keep personal details out of the repository and shell history.
+
+```json
+{ "first-name": "FIRST", "last-name": "LAST", "email": "EMAIL", "phone": "+COUNTRYCODE_NUMBER" }
+```
+
+You can also enter the review contact directly for a version in App Store Connect. Set the secret for future unattended submissions.
+
+## Prepare the first build
+
+Run these from the repository. The first command checks the screenshots and unsigned archive without Apple credentials. The second signs, uploads and prepares the version without submitting for review.
+
+```sh
+gh workflow run build-ios.yml --ref main -f mode=verify
+gh workflow run build-ios.yml --ref main -f mode=prepare
+```
+
+The [workflow summary](https://github.com/nkzw-tech/idee/actions/workflows/build-ios.yml) links to the version and records the build number. CI attaches that exact build, sets the Productivity category, and applies the [description, review instructions and screenshots](../ios/store). It checks the signed app, metadata and public URLs. CI skips matching screenshots and leaves existing images in place. Review the ordering and remove obsolete images in App Store Connect.
+
+Before choosing [Submit for Review](https://developer.apple.com/help/app-store-connect/manage-submissions-to-app-review/submit-an-app/), check the following in App Store Connect.
+
+- Confirm agreements, price, territories and applicable trader details. Review availability on Apple silicon Macs given the separate desktop app.
+- Complete the age rating and content rights questions for a local editor. The reviewer can use an empty local folder without an account.
+- Review and publish the [app privacy answers](https://developer.apple.com/app-store/app-privacy-details/). The [privacy manifest](../ios/PrivacyInfo.xcprivacy) declares no tracking or developer data collection. Check that the [privacy policy](privacy.md) and [support address](support.md) are accurate.
+- Confirm [export compliance](https://developer.apple.com/help/app-store-connect/manage-app-information/overview-of-export-compliance/). The build declares no non-exempt encryption. It uses system APIs for file checksums.
+- Check the review contact, build number, screenshots and automatic release setting. Submitting the first version authorizes publication after approval.
+
+The development app with bundle ID `tech.nakazawa.Notes` stays installed separately. Finish saving any local drafts and reopen the same external folder in the new app. Bookmarks, settings and local app data don’t move between IDs.
+
+## Updates and retries
+
+Before tagging, update [what’s new](../ios/store/changes.txt). Every tag uses its numeric version, including tags with a beta suffix. For example, `idee-v1.0.0-beta.2` and `idee-v1.0.0` both map to `1.0`. Once it is live, use a new version such as `idee-v1.0.1`. CI won’t replace a version under review or already released.
+
+If validation fails after upload, fix the missing information and resume the same build. Substitute the build number from the run summary. For a later tagged release, select the original published tag containing the workflow.
+
+```sh
+gh workflow run build-ios.yml --ref main -f mode=prepare -f build_number=10
+gh workflow run build-ios.yml --ref idee-v1.0.1 -f mode=release -f build_number=10
+```
+
+Omit `build_number` for a new binary. CI looks up the next number in App Store Connect. Download the crash symbols from the original run before the artifact expires. A retry with a build number skips signing and upload.
