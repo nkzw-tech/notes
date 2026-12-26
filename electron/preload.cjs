@@ -103,6 +103,7 @@ window.addEventListener(
 const onFolders = bufferedSubscription('notes:folders', () => 'window');
 const meetings = {
   attachments: bootstrap.attachments,
+  onFolderRenamed: (callback) => listen('meetings:folder-renamed', callback),
   onFolders,
   onFolderIndex: (callback) => listen('notes:folder-index', callback),
   listFolder: (id) => ipcRenderer.invoke('notes:list-folder', id),

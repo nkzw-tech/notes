@@ -1,8 +1,9 @@
 // @ts-check
 
+const { isSidebarText } = require('./text-paths.cjs');
 const { listTextFiles } = require('./text-files.cjs');
 const { existsSync, watch } = require('node:fs');
-const { dirname, resolve } = require('node:path');
+const { resolve } = require('node:path');
 const {
   DocumentConflictError,
   listDocuments,
@@ -14,13 +15,7 @@ const {
   writeDocumentSync,
 } = require('./document-service.cjs');
 // All windows on a workspace share watcher state; other workspaces are isolated.
-const createWorkspaceSession = (
-  workspaceRoot,
-  getWindows,
-  fileName,
-  project = false,
-  notifyText = undefined,
-) => {
+const createWorkspaceSession = (workspaceRoot, getWindows, fileName, notifyText = undefined) => {
   const pendingChanges = new Map();
   const changeGenerations = new Map();
   const knownDocumentHashes = new Map();
@@ -172,8 +167,8 @@ const createWorkspaceSession = (
   const publishWorkspaceMetadataChange = async (generation) => {
     let change;
     try {
-      const { folders } = await scanWorkspace(workspaceRoot);
-      change = { metadata: { folders } };
+      const { folders, textPaths } = await scanWorkspace(workspaceRoot, true);
+      change = { metadata: { folders, textPaths } };
     } catch (error) {
       change = { error: 'Failed to load folders: ' + errorMessage(error) };
     }
@@ -231,6 +226,12 @@ const createWorkspaceSession = (
           void reconcileWorkspaceDocuments();
         } else if (!fileName || String(filename) === fileName) {
           const path = String(filename).replaceAll('\\', '/');
+          if (
+            !fileName &&
+            (path.endsWith('.gitignore') || (event === 'rename' && isSidebarText(path)))
+          ) {
+            scheduleWorkspaceMetadataChange();
+          }
           if (normalizeDocumentPath(path)) scheduleDocumentChange(path);
           else if (fileName || (!path.startsWith('.') && !path.startsWith('node_modules/')))
             notifyText?.(path);
@@ -299,19 +300,12 @@ const createWorkspaceSession = (
         workspacePath: null,
       };
     }
-    const { documents, folders } = await readWorkspaceFiles(workspaceRoot);
-    // A repository can have thousands of unrelated directories. Keep only
-    // Markdown ancestors in the tree and move menu, plus folders created later.
-    const parents = new Set();
-    if (project) {
-      for (const { path } of documents) {
-        for (let dir = dirname(path); dir !== '.' && !parents.has(dir); dir = dirname(dir)) {
-          parents.add(dir);
-        }
-      }
-    }
+    // Initial load and later metadata events must show the same folders,
+    // including empty ones. The renderer expands branches on demand.
+    const { documents, folders, textPaths } = await readWorkspaceFiles(workspaceRoot, true);
     return {
-      folders: project ? folders.filter((dir) => parents.has(dir)) : folders,
+      folders,
+      textPaths,
       documents,
       workspacePath: workspaceRoot,
     };
@@ -399,8 +393,28 @@ const createWorkspaceSession = (
     }
   };
 
+  const folderRenamed = (from, to, sender) => {
+    index = undefined;
+    for (const [path, hash] of knownDocumentHashes) {
+      if (path.startsWith(from + '/')) {
+        knownDocumentHashes.delete(path);
+        knownDocumentHashes.set(to + path.slice(from.length), hash);
+      }
+    }
+    for (const window of getWindows()) {
+      if (
+        !window.isDestroyed() &&
+        !window.webContents.isDestroyed() &&
+        window.webContents !== sender
+      ) {
+        window.webContents.send('meetings:folder-renamed', { from, to });
+      }
+    }
+  };
+
   startWorkspaceWatchers();
   return {
+    folderRenamed,
     documentRoot,
     loadWorkspaceSnapshot,
     publishSavedDocument,

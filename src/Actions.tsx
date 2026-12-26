@@ -3,6 +3,7 @@ import {
   Dialog,
   Disclosure,
   SegmentedControl,
+  type SegmentedControlProps,
   Select,
   Settings,
   Switch,
@@ -17,10 +18,9 @@ import { fileManagerLabel, FilePath } from './FilePath.tsx';
 import { Paper } from './Paper.tsx';
 import type { EditorMode } from './PersistentMarkdownEditor.tsx';
 import {
-  CircleHalf as IconCircleHalf,
   FolderOpen as IconFolderOpen,
   GearSix as IconGearSix,
-  SidebarSimple as IconSidebar,
+  SquaresFour as IconTools,
 } from './symbols.ts';
 import { TextSize } from './TextSize.tsx';
 import type { Theme } from './theme.ts';
@@ -29,7 +29,7 @@ import {
   AppleLinks,
   creationKinds,
   Folders,
-  Identity,
+  WorkspaceName,
   labelFor,
   Tools,
   type Choose,
@@ -51,6 +51,16 @@ const labels = {
   person: 'One-on-one',
   report: 'Direct report',
 };
+
+function SettingsChoice<T extends string>(props: SegmentedControlProps<T>) {
+  return (
+    <div className="row between editorSetting">
+      <strong>{props.label}</strong>
+      <SegmentedControl {...props} />
+    </div>
+  );
+}
+
 export function Actions({
   add,
   append,
@@ -122,15 +132,15 @@ export function Actions({
       fail(error instanceof Error ? error.message : 'Could not complete this action.');
     }
   };
-  const [section, selectSection] = useState<'tools' | 'sidebar' | 'theme' | 'workspaces'>(
-    panel === 'Workspaces' ? 'workspaces' : 'tools',
+  const [section, selectSection] = useState<'general' | 'tools' | 'workspaces'>(
+    panel === 'Workspaces' ? 'workspaces' : 'general',
   );
-  const themeSettings = (
+  const singleFile = !!window.meetings?.fileName;
+  const generalSettings = (
     <>
-      <div className="row between editorSetting">
-        <strong>Appearance</strong>
-        <SegmentedControl
-          label="Appearance"
+      <div aria-label="Appearance" className="col settingsGroup" role="group">
+        <SettingsChoice
+          label="Theme"
           onChange={onThemeChange}
           options={
             [
@@ -141,18 +151,10 @@ export function Actions({
           }
           value={theme}
         />
+        <AccentPicker prefs={prefs} update={update} />
       </div>
-      {window.meetings?.onEditorTextSize && (
-        <TextSize offset={textSizeOffset} onChange={onTextSizeChange} />
-      )}
-    </>
-  );
-  const editorSettings = (
-    <>
-      {window.meetings?.fileName && <AccentPicker prefs={prefs} update={update} />}
-      <div className="row between editorSetting">
-        <strong>Editor</strong>
-        <SegmentedControl
+      <div aria-label="Editing" className="col settingsGroup" role="group">
+        <SettingsChoice
           label="Editor"
           onChange={onEditorModeChange}
           options={(['Document', 'Markdown', 'Split'] as const).map((value) => ({
@@ -161,132 +163,114 @@ export function Actions({
           }))}
           value={editorMode}
         />
+        {window.meetings?.onEditorTextSize && (
+          <TextSize offset={textSizeOffset} onChange={onTextSizeChange} />
+        )}
+        {!window.meetings?.isIOS && (
+          <Switch checked={formatOnSave} label="Format on save" onChange={onFormatChange} />
+        )}
       </div>
-
-      {!window.meetings?.isIOS && (
-        <Switch checked={formatOnSave} label="Format on save" onChange={onFormatChange} />
+      {!singleFile && (
+        <div aria-label="File list" className="col settingsGroup" role="group">
+          <SettingsChoice
+            label="Sidebar"
+            onChange={(browseBy) => update({ browseBy })}
+            options={
+              [
+                { label: 'Folder tree', value: 'tree' },
+                { label: 'Recent', value: 'recent' },
+              ] as const
+            }
+            value={prefs.browseBy}
+          />
+          <SettingsChoice
+            label="File details"
+            onChange={(fileDetails) => update({ fileDetails })}
+            options={
+              [
+                { label: 'Filename and title', value: 'title' },
+                { label: 'Compact', value: 'compact' },
+              ] as const
+            }
+            value={prefs.fileDetails}
+          />
+        </div>
       )}
+      <AppleLinks />
     </>
   );
-  if (panel === 'Settings' && window.meetings?.fileName) {
-    return (
-      <Dialog
-        className="notebook noteDialog"
-        onOpenChange={(open) => {
-          if (!open) {
-            close();
-          }
-        }}
-        open
-        title="Settings"
-      >
-        <div className="col">
-          {themeSettings}
-          {editorSettings}
-          <AppleLinks />
-        </div>
-      </Dialog>
-    );
-  }
   if (panel === 'Settings' || panel === 'Workspaces') {
     return (
       <Dialog
-        className="notebook noteDialog noteSettings"
+        className={singleFile ? 'notebook noteDialog' : 'notebook noteDialog noteSettings'}
         onOpenChange={(open) => {
           if (!open) {
             close();
           }
         }}
         open
-        size="wide"
+        size={singleFile ? 'default' : 'wide'}
         title="Settings"
       >
-        <Settings
-          label="Note settings"
-          onChange={selectSection}
-          sections={[
-            { icon: <IconGearSix />, label: 'Tools', value: 'tools' },
-            { icon: <IconSidebar />, label: 'Sidebar', value: 'sidebar' },
-            { icon: <IconCircleHalf />, label: 'Theme', value: 'theme' },
-            { icon: <IconFolderOpen />, label: 'Workspaces', value: 'workspaces' },
-          ]}
-          value={section}
-        >
-          {section === 'tools' && (
-            <>
-              <strong>Show in {workspaceName}</strong>
-              <Tools prefs={prefs} update={update} />
-              <Switch
-                checked={prefs.organized}
-                label="Group notes by tool"
-                onChange={(organized) => update({ organized })}
-              />
-              {editorSettings}
-              <Switch
-                checked={paperTools}
-                label="reMarkable and PDF tools"
-                onChange={onPaperToolsChange}
-              />
-              <AppleLinks />
-            </>
-          )}
-          {section === 'sidebar' && (
-            <>
-              <div className="row between editorSetting">
-                <strong>Browse by</strong>
-                <SegmentedControl
-                  label="Browse by"
-                  onChange={(browseBy) => update({ browseBy })}
-                  options={
-                    [
-                      { label: 'Folder tree', value: 'tree' },
-                      { label: 'Recent', value: 'recent' },
-                    ] as const
-                  }
-                  value={prefs.browseBy}
-                />
-              </div>
-              <div className="row between editorSetting">
-                <strong>File details</strong>
-                <SegmentedControl
-                  label="File details"
-                  onChange={(fileDetails) => update({ fileDetails })}
-                  options={
-                    [
-                      { label: 'Filename and title', value: 'title' },
-                      { label: 'Compact', value: 'compact' },
-                    ] as const
-                  }
-                  value={prefs.fileDetails}
-                />
-              </div>
-            </>
-          )}
-          {section === 'theme' && themeSettings}
-          {section === 'workspaces' && (
-            <>
-              <Identity prefs={prefs} update={update} />
-              {window.meetings ? (
-                <Folders
-                  choose={choose}
-                  current={{ prefs, root }}
-                  onAdd={add}
-                  openFile={openFile}
-                />
-              ) : (
-                <p>Open the desktop or iPhone app to add folders to your library.</p>
-              )}
-              {offline}
-              {preferenceSync}
-              <Disclosure title="Open a shared folder">
-                <p>
-                  Accept an iCloud Drive invitation in Files or Finder, then add that folder as its
-                  own workspace.
-                </p>
-              </Disclosure>
-            </>
-          )}
-        </Settings>
+        {singleFile ? (
+          <div className="col">{generalSettings}</div>
+        ) : (
+          <Settings
+            label="Note settings"
+            onChange={selectSection}
+            sections={[
+              { icon: <IconGearSix />, label: 'General', value: 'general' },
+              { icon: <IconTools />, label: 'Tools', value: 'tools' },
+              { icon: <IconFolderOpen />, label: 'Workspaces', value: 'workspaces' },
+            ]}
+            value={section}
+          >
+            {section === 'general' && generalSettings}
+            {section === 'tools' && (
+              <>
+                <div className="col settingsGroup">
+                  <strong>Show in {workspaceName}</strong>
+                  <Tools prefs={prefs} update={update} />
+                  <Switch
+                    checked={prefs.organized}
+                    label="Group notes by tool"
+                    onChange={(organized) => update({ organized })}
+                  />
+                </div>
+                <div className="col settingsGroup">
+                  <Switch
+                    checked={paperTools}
+                    label="reMarkable and PDF tools"
+                    onChange={onPaperToolsChange}
+                  />
+                </div>
+              </>
+            )}
+            {section === 'workspaces' && (
+              <>
+                <WorkspaceName prefs={prefs} update={update} />
+                {window.meetings ? (
+                  <Folders
+                    choose={choose}
+                    current={{ prefs, root }}
+                    onAdd={add}
+                    openFile={openFile}
+                  />
+                ) : (
+                  <p>Open the desktop or iPhone app to add folders to your library.</p>
+                )}
+                {offline}
+                {preferenceSync}
+                <Disclosure title="Open a shared folder">
+                  <p>
+                    Accept an iCloud Drive invitation in Files or Finder, then add that folder as
+                    its own workspace.
+                  </p>
+                </Disclosure>
+              </>
+            )}
+          </Settings>
+        )}
       </Dialog>
     );
   }

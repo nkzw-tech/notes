@@ -123,7 +123,8 @@ test('switching editor modes only updates this window, even as workspace setting
   }
 });
 
-const textSize = () => document.querySelector('[role="spinbutton"][aria-label="Text size"]')!;
+const textSize = () =>
+  document.querySelector('[role="spinbutton"][aria-label="Document text size"]')!;
 const click = (label: string) =>
   act(async () => document.querySelector<HTMLButtonElement>(`[aria-label="${label}"]`)!.click());
 
@@ -178,14 +179,9 @@ test('editor shortcuts, View menu and Settings share a window-local text size wi
       }),
     );
     await click('Settings');
-    await act(async () =>
-      [...document.querySelectorAll('button')]
-        .find((button) => button.textContent === 'Theme')!
-        .click(),
-    );
     const value = () => textSize().getAttribute('aria-valuetext');
     expect(value()).toBe('16px');
-    await click('Increase Text size');
+    await click('Increase Document text size');
     expect(value()).toBe('17px');
     expect(offset()).toBe('0px');
     await act(async () => adjust(1));
@@ -373,6 +369,41 @@ test.each([
   },
 );
 
+const settingsSections = () => [
+  ...document.querySelectorAll<HTMLButtonElement>('.nkzw-settings nav button'),
+];
+const selectedSection = () =>
+  settingsSections().find((el) => el.getAttribute('aria-current') === 'page')?.textContent;
+
+test('settings opens General by default and the workspace shortcut opens Workspaces directly', async () => {
+  await render({ initialWorkspace: workspace });
+  await click('Settings');
+  expect(settingsSections().map((el) => el.textContent)).toEqual([
+    'General',
+    'Tools',
+    'Workspaces',
+  ]);
+  expect(selectedSection()).toBe('General');
+  const panel = document.querySelector('.nkzw-settings section')!;
+  for (const label of [
+    'Theme',
+    'Accent color',
+    'Editor',
+    'Format on save',
+    'Sidebar',
+    'File details',
+  ]) {
+    expect(panel.textContent).toContain(label);
+  }
+  expect(panel.textContent).not.toContain('Group notes by tool');
+  await act(async () => root.render(null));
+  await render({ initialWorkspace: workspace });
+  await act(async () => document.querySelector<HTMLButtonElement>('.workspaceButton')!.click());
+  expect(selectedSection()).toBe('Workspaces');
+  expect(document.querySelector('[aria-label="Workspace name"]')).toBeTruthy();
+  expect(document.querySelector('[aria-label="Accent color"]')).toBeNull();
+});
+
 test('accent is scoped to a workspace across reloads and windows, regardless of folder name', async () => {
   const first = { ...workspace, workspacePath: '/fictional/Work' };
   const key = 'notes.settings:' + first.workspacePath;
@@ -381,11 +412,6 @@ test('accent is scoped to a workspace across reloads and windows, regardless of 
   expect(dataset.nkzwAccent).toBe('blue');
   await act(async () =>
     document.querySelector<HTMLButtonElement>('[aria-label="Settings"]')!.click(),
-  );
-  await act(async () =>
-    [...document.querySelectorAll('button')]
-      .find((button) => button.textContent === 'Workspaces')!
-      .click(),
   );
   expect(document.body.textContent).not.toContain('Use for work');
   await act(async () =>
@@ -416,7 +442,7 @@ test('accent is scoped to a workspace across reloads and windows, regardless of 
 const chooseTheme = async (value: string) =>
   act(async () =>
     document
-      .querySelector<HTMLInputElement>(`[aria-label="Appearance"] input[value="${value}"]`)!
+      .querySelector<HTMLInputElement>(`[aria-label="Theme"] input[value="${value}"]`)!
       .click(),
   );
 test('theme is shared by every workspace and window on the device', async () => {
@@ -432,11 +458,6 @@ test('theme is shared by every workspace and window on the device', async () => 
   expect(dataset.nkzw).toBe('auto');
   await act(async () =>
     document.querySelector<HTMLButtonElement>('[aria-label="Settings"]')!.click(),
-  );
-  await act(async () =>
-    [...document.querySelectorAll('button')]
-      .find((button) => button.textContent === 'Theme')!
-      .click(),
   );
   await chooseTheme('dark');
   expect(dataset.nkzw).toBe('dark');
@@ -509,6 +530,11 @@ test('reMarkable and PDF tools are opt-in and follow the app profile across wind
   expect(document.querySelector('[aria-label="reMarkable"]')).toBeNull();
   await act(async () =>
     document.querySelector<HTMLButtonElement>('[aria-label="Settings"]')!.click(),
+  );
+  await act(async () =>
+    settingsSections()
+      .find((button) => button.textContent === 'Tools')!
+      .click(),
   );
   const control = [...document.querySelectorAll<HTMLInputElement>('[role="switch"]')].find(
     (input) => input.closest('label')?.textContent === 'reMarkable and PDF tools',

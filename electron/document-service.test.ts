@@ -197,6 +197,46 @@ describe('Electron document service', () => {
     ).toBe('');
   });
 
+  test('renames nested folders in place without replacing siblings or following links', async () => {
+    const root = await createWorkspace();
+    const folder = 'docs/Field notes';
+    const source = join(root, folder);
+    await mkdir(join(source, 'Maps'), { recursive: true });
+    await mkdir(join(root, 'docs/Existing'));
+    await writeFile(join(source, 'Maps/Route.md'), 'North');
+    await writeFile(join(source, 'Data.txt'), 'Keep this');
+    const rename = (folder: string, name: string) =>
+      manageFile(root, { type: 'renameFolder', folder, name });
+    for (const name of [
+      'Existing',
+      '',
+      'node_modules',
+      '.hidden',
+      '../Elsewhere',
+      'New/Name',
+      'New\\Name',
+      'New:Name',
+    ]) {
+      await expect(rename(folder, name)).rejects.toThrow();
+    }
+    for (const path of ['', '..', 'docs/..', 'docs/todo.md', '/docs', '.private']) {
+      await expect(rename(path, 'Moved')).rejects.toThrow();
+    }
+    if (process.platform !== 'win32') {
+      await symlink(source, join(root, 'Alias'));
+      await expect(rename('Alias', 'Moved')).rejects.toThrow();
+      await expect(rename('Alias/Maps', 'Moved')).rejects.toThrow();
+    }
+    expect(await rename(folder, 'Plans')).toEqual({ folder: 'docs/Plans' });
+    const snapshot = await readWorkspaceFiles(root);
+    expect(snapshot.folders).toContain('docs/Plans/Maps');
+    expect(snapshot.folders).not.toContain(folder);
+    expect(snapshot.documents).toContainEqual(
+      expect.objectContaining({ path: 'docs/Plans/Maps/Route.md', content: 'North' }),
+    );
+    expect(await readFile(join(root, 'docs/Plans/Data.txt'), 'utf8')).toBe('Keep this');
+  });
+
   test('renames the full filename and moves the same stored note without clobbering a target', async () => {
     const root = await createWorkspace();
     const path = 'docs/todo.md';

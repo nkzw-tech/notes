@@ -164,22 +164,19 @@ export function AccentPicker({ prefs, update }: { prefs: Preferences; update: Up
   );
 }
 
-export function Identity({ prefs, update }: { prefs: Preferences; update: Update }) {
+export function WorkspaceName({ prefs, update }: { prefs: Preferences; update: Update }) {
   return (
-    <>
-      <label className="workspaceName">
-        Workspace name
-        <TextField
-          aria-label="Workspace name"
-          onChange={(event) =>
-            update({ customName: !!event.target.value.trim(), name: event.target.value })
-          }
-          placeholder="Use the folder name"
-          value={prefs.name}
-        />
-      </label>
-      <AccentPicker prefs={prefs} update={update} />
-    </>
+    <label className="workspaceName">
+      Workspace name
+      <TextField
+        aria-label="Workspace name"
+        onChange={(event) =>
+          update({ customName: !!event.target.value.trim(), name: event.target.value })
+        }
+        placeholder="Use the folder name"
+        value={prefs.name}
+      />
+    </label>
   );
 }
 export function Folders({
@@ -464,7 +461,8 @@ export function Setup({
                   <FilePath displayName={folder.name} path={folder.path} />
                 )}
               </div>
-              <Identity prefs={prefs} update={update} />
+              <WorkspaceName prefs={prefs} update={update} />
+              <AccentPicker prefs={prefs} update={update} />
               <div className="col folderOptions">
                 <button
                   className="spacecard row"

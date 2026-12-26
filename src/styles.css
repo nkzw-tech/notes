@@ -158,6 +158,11 @@ html[data-meetings-platform='darwin'] .sidebar {
   padding-inline: 4px;
 }
 
+html[data-nkzw][data-meetings-platform='darwin'] {
+  /* The narrow toolbar wraps its tabs below the same 32px controls and 8px insets. */
+  --titlebar-height: 48px;
+}
+
 html[data-meetings-platform='darwin'] .sidebar-header {
   -webkit-app-region: drag;
   padding-left: 78px;
@@ -1839,6 +1844,21 @@ html[data-notes-transparent='true'] .nkzw-portal:has(.document-palette) > .nkzw-
 }
 .noteSettings .nkzw-settings > section > * {
   flex-shrink: 0;
+}
+.settingsGroup + .settingsGroup {
+  border-top: 1px solid var(--nkzw-border);
+  padding-top: var(--nkzw-space-16);
+}
+.settingsGroup[role='group'] :is(strong, .nkzw-switch) {
+  font-weight: 600;
+}
+@container nkzw-settings (width < 340px) {
+  .noteSettings .nkzw-settings > nav .nkzw-button svg {
+    display: none;
+  }
+  .settingsGroup {
+    gap: var(--nkzw-space-12);
+  }
 }
 .editorSetting {
   flex-wrap: wrap;

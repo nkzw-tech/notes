@@ -75,6 +75,7 @@ declare global {
       onDocumentChange: (callback: (change: DocumentChangeEvent) => void) => () => void;
       onEditorTextSize?: (callback: (step: -1 | 0 | 1) => void) => () => void;
       onFolderIndex?: (callback: (id: string) => void) => () => void;
+      onFolderRenamed?: (callback: (rename: { from: string; to: string }) => void) => () => void;
       onFolders?: (
         callback: (value: {
           error?: string;

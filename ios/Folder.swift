@@ -250,7 +250,7 @@ final class Folder {
     let name = args["name"] as? String ?? ""
     let folder = args["folder"] as? String ?? ""
     let prefix = folder.isEmpty ? "" : folder + "/"
-    if type == "folder" || type == "rename" {
+    if type == "folder" || type == "rename" || type == "renameFolder" {
       guard !name.isEmpty, !name.hasPrefix("."), !name.hasSuffix("."), !name.contains("/"),
         name == name.trimmingCharacters(in: .whitespacesAndNewlines),
         name.rangeOfCharacter(from: .controlCharacters) == nil
@@ -259,6 +259,17 @@ final class Folder {
     switch type {
     case "deleteFolder":
       return try deleteFolder(folder, args)
+    case "renameFolder":
+      guard !folder.isEmpty else { throw Problem("Choose a folder inside this workspace.") }
+      let parent = folder.range(of: "/", options: .backwards)?.upperBound ?? folder.startIndex
+      let next = String(folder[..<parent]) + name
+      let source = try file(folder + "/note.md").deletingLastPathComponent()
+      let target = try file(next + "/note.md").deletingLastPathComponent()
+      guard try source.resourceValues(forKeys: [.isDirectoryKey]).isDirectory == true else {
+        throw Problem("Choose an existing folder.")
+      }
+      if next != folder { try move(source, target) }
+      return ["folder": next]
     case "folder":
       let path = prefix + name
       let destination = try file(path + "/note.md").deletingLastPathComponent()

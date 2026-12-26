@@ -1,10 +1,10 @@
 ## What’s new
 
-- Open large code files without a blank flash. Idee keeps the current editor visible until the next file is ready.
-- Idee preloads local files when you highlight a search result or hover over a tab or file in an attached folder. Hovering won’t start an iCloud download.
-- Open large projects faster. Windows share a file index that refreshes when files or ignore rules change.
-- Track iCloud downloads and retry failed transfers without shifting the text you’re editing.
-- The iPhone project includes a new app icon, a fix for the blank screen at launch and a swipe gesture to open the sidebar.
+- Rename folders in the sidebar with Return, F2 or the context menu. Open tabs, pinned notes and folder colors follow the new name.
+- Find and edit `.txt` files and extensionless `README` files alongside your notes. The sidebar respects `.gitignore` for these files and avoids duplicate entries.
+- Use Tab and Shift+Tab to nest lists, indent code and move between table cells in the document editor. Press Escape first to move focus out of either editor.
+- Choose your theme, document text size, workspace accent and format-on-save preference in **Settings → General**.
+- Run `idee` to open the Mac app, or pass a file or folder to open it directly, even on first launch.
 
 ## Install Idee
 
@@ -21,5 +21,3 @@ To update an existing Homebrew installation, run `brew update && brew upgrade --
 **Windows** — Extract the entire x64 ZIP and run `Idee.exe`.
 
 **Linux** — Install the x64 DEB or RPM for your distribution.
-
-The iPhone app is available as an [Xcode project](https://github.com/nkzw-tech/idee/tree/idee-v1.0.0-beta.2/ios).

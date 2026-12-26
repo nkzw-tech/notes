@@ -12,6 +12,7 @@ import { getGroup, type MeetingDocument } from './content.ts';
 import type { FolderDeletion } from './documentApi.ts';
 import { FileNameEditor, fileError } from './FileNameEditor.tsx';
 import { fileManagerLabel } from './FilePath.tsx';
+import { preloadFile } from './ProjectFiles.tsx';
 import {
   CaretRight,
   Check,
@@ -150,11 +151,13 @@ export function SidebarFiles({
   onFolderColor,
   onNavigate,
   onRelocate,
+  onRenameFolder,
   onToggle,
   prefs,
   prepareDeleteFolder,
   search,
   sectionExpanded,
+  textPaths,
 }: Navigation & {
   attached?: React.ReactNode;
   children: React.ReactNode;
@@ -169,11 +172,13 @@ export function SidebarFiles({
   onFolder: (folder: string, name: string) => Promise<void>;
   onFolderColor: (folder: string, color: Accent | null) => void;
   onRelocate: (path: string, destination: { folder: string } | { name: string }) => Promise<void>;
+  onRenameFolder: (folder: string, name: string) => Promise<void>;
   onToggle: (group: CollapsibleGroup, expanded: boolean) => void;
   prefs: Preferences;
   prepareDeleteFolder: (folder: string) => Promise<FolderDeletion>;
   search: string;
   sectionExpanded: WindowLayout['sectionExpanded'];
+  textPaths: ReadonlySet<string>;
 }) {
   const files: Array<FileRow> = [];
   const sections = new Map<CollapsibleGroup, Array<FileRow>>();
@@ -190,6 +195,16 @@ export function SidebarFiles({
     files.push(row);
   }
   const recent = prefs.browseBy === 'recent';
+  // Plain text is indexed by path only. Keep Recents ordered by known note
+  // timestamps without reading every text file just to populate the tree.
+  if (!recent || search) {
+    const filter = search.toLocaleLowerCase();
+    for (const path of textPaths) {
+      if (!filter || path.toLocaleLowerCase().includes(filter)) {
+        files.push({ empty: false, id: path, label: leaf(path), mtimeMs: 0, pinned: false });
+      }
+    }
+  }
   if (recent) {
     files.sort(
       (a, b) =>
@@ -221,7 +236,7 @@ export function SidebarFiles({
   const isOpen = (id: string) =>
     search
       ? searchFold.query !== search || !searchFold.closed.has(id)
-      : openFolders.has(id) || !!editing?.startsWith(id);
+      : openFolders.has(id) || (editing !== id && !!editing?.startsWith(id));
   const tree = recent ? [] : folderTree(files, search ? [] : directories, draft, isOpen);
   const entry = tree.find((row) => row.item.id === current)?.item.id ?? tree[0]?.item.id;
   function reveal(path: string) {
@@ -233,6 +248,17 @@ export function SidebarFiles({
       return next;
     });
   }
+  const createNote = (folder: string) => {
+    if (folder) {
+      reveal(folder + '/');
+    }
+    run(onCreate(folder));
+  };
+  const beginRename = (id: string) => {
+    setMenu(null);
+    setProblem(null);
+    onEdit({ path: id });
+  };
   const focusRow = (id: string) => {
     requestAnimationFrame(() => {
       const row = Array.from(
@@ -258,10 +284,9 @@ export function SidebarFiles({
   };
   function keydown(e: KeyboardEvent<HTMLButtonElement>, id: string, index: number) {
     const folder = id.endsWith('/');
-    if (!folder && (e.key === 'Enter' || e.key === 'F2')) {
+    if (!textPaths.has(id) && (e.key === 'Enter' || e.key === 'F2')) {
       e.preventDefault();
-      setProblem(null);
-      onEdit({ path: id });
+      beginRename(id);
       return;
     }
     if (e.key === 'ContextMenu' || (e.shiftKey && e.key === 'F10')) {
@@ -337,7 +362,8 @@ export function SidebarFiles({
   };
   function row({ children, detail, empty, id, label }: TreeItem & { empty?: boolean }, index = -1) {
     const branch = !!children;
-    const showTitle = !branch && prefs.fileDetails === 'title';
+    const plain = textPaths.has(id);
+    const showTitle = !branch && !plain && prefs.fileDetails === 'title';
     const folder = id.slice(0, -1);
     const open = branch && isOpen(id);
     const FolderIcon = open ? FolderOpen : Folder;
@@ -346,7 +372,7 @@ export function SidebarFiles({
     const rename = editing === id;
     const indent = nested ? 4 + 16 * (tree[index].level - 1) : 8;
     const closeEdit = () => {
-      reveal(id);
+      reveal(branch ? folder : id);
       onEdit(null);
       setProblem(null);
       if (document.activeElement?.classList.contains('fileNameEdit')) {
@@ -372,7 +398,7 @@ export function SidebarFiles({
           aria-setsize={nested ? tree[index].size : undefined}
           className={nested ? 'treeEntry' : 'fileRow'}
           data-entry={id}
-          draggable={!branch && !rename}
+          draggable={!branch && !plain && !rename}
           onClick={(event) => {
             event.currentTarget.focus();
             if (branch) {
@@ -389,7 +415,7 @@ export function SidebarFiles({
           }}
           onDragEnd={endDrag}
           onDragStart={(event) => {
-            if (branch || rename) {
+            if (branch || plain || rename) {
               event.preventDefault();
               return;
             }
@@ -397,7 +423,17 @@ export function SidebarFiles({
             event.dataTransfer.setData('application/x-notes-file', id);
             startDrag(id);
           }}
+          onFocus={plain ? () => preloadFile(id, current) : undefined}
           onKeyDown={(event) => keydown(event, id, index)}
+          onPointerEnter={
+            plain
+              ? (event) => {
+                  if (event.pointerType !== 'touch') {
+                    preloadFile(id, current);
+                  }
+                }
+              : undefined
+          }
           role={nested ? 'treeitem' : undefined}
           tabIndex={(nested && entry !== id) || rename ? -1 : 0}
           title={id}
@@ -452,7 +488,7 @@ export function SidebarFiles({
             </button>
             <button
               aria-label={'New note in ' + folder}
-              onClick={() => run(onCreate(folder))}
+              onClick={() => createNote(folder)}
               tabIndex={entry === id ? 0 : -1}
               title="New note"
               type="button"
@@ -467,16 +503,29 @@ export function SidebarFiles({
             name={label}
             onCancel={closeEdit}
             onCommit={async (name, restoreFocus) => {
-              if (branch) {
-                await onFolder(draft!, name);
+              const prefix = draft ?? parent(branch ? folder : id);
+              const next = (prefix ? prefix + '/' : '') + name + (branch ? '/' : '');
+              if (draft !== null) {
+                await onFolder(draft, name);
+              } else if (branch) {
+                if (name !== label) {
+                  await onRenameFolder(folder, name);
+                  setOpenFolders(
+                    (previous) =>
+                      new Set(
+                        [...previous].map((path) =>
+                          path.startsWith(id) ? next + path.slice(id.length) : path,
+                        ),
+                      ),
+                  );
+                }
               } else {
                 await onRelocate(id, { name });
               }
-              reveal(id);
+              reveal(branch ? next.slice(0, -1) : next);
               onEdit(null);
-              const prefix = branch ? draft! : parent(id);
               if (restoreFocus) {
-                focusRow((prefix ? prefix + '/' : '') + name + (branch ? '/' : ''));
+                focusRow(next);
               }
             }}
             onError={setProblem}
@@ -595,7 +644,7 @@ export function SidebarFiles({
               <DropdownMenu.Item
                 onClick={() => {
                   setMenu(null);
-                  run(onCreate(menu.id.slice(0, -1)));
+                  createNote(menu.id.slice(0, -1));
                 }}
               >
                 New note
@@ -610,6 +659,7 @@ export function SidebarFiles({
               </DropdownMenu.Item>
               {menu.id !== '/' && (
                 <>
+                  <DropdownMenu.Item onClick={() => beginRename(menu.id)}>Rename</DropdownMenu.Item>
                   <div className="nkzw-menu-separator" role="separator" />
                   <div aria-label="Folder color" className="folderColors" role="group">
                     {[null, ...accents].map((color) => {
@@ -657,16 +707,19 @@ export function SidebarFiles({
             </>
           ) : (
             <>
-              <DropdownMenu.Item
-                onClick={() => {
-                  setMenu(null);
-                  setProblem(null);
-                  onEdit({ path: menu.id });
-                }}
-              >
-                Rename
-              </DropdownMenu.Item>
-              {destinations(menu.id).length > 0 && (
+              {textPaths.has(menu.id) ? (
+                <DropdownMenu.Item
+                  onClick={() => {
+                    setMenu(null);
+                    onNavigate(menu.id);
+                  }}
+                >
+                  Open
+                </DropdownMenu.Item>
+              ) : (
+                <DropdownMenu.Item onClick={() => beginRename(menu.id)}>Rename</DropdownMenu.Item>
+              )}
+              {!textPaths.has(menu.id) && destinations(menu.id).length > 0 && (
                 <DropdownMenu.Item
                   onClick={() => {
                     setMenu(null);
@@ -687,19 +740,21 @@ export function SidebarFiles({
                   {fileManagerLabel()}
                 </DropdownMenu.Item>
               )}
-              <DropdownMenu.Item
-                className="deleteFile"
-                onClick={() => {
-                  setProblem(null);
-                  setMenu(null);
-                  const doc = documents.find((doc) => doc.path === menu.id);
-                  if (doc) {
-                    confirm({ hash: doc.hash, path: menu.id });
-                  }
-                }}
-              >
-                Delete…
-              </DropdownMenu.Item>
+              {!textPaths.has(menu.id) && (
+                <DropdownMenu.Item
+                  className="deleteFile"
+                  onClick={() => {
+                    setProblem(null);
+                    setMenu(null);
+                    const doc = documents.find((doc) => doc.path === menu.id);
+                    if (doc) {
+                      confirm({ hash: doc.hash, path: menu.id });
+                    }
+                  }}
+                >
+                  Delete…
+                </DropdownMenu.Item>
+              )}
             </>
           )}
         </DropdownMenu>

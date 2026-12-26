@@ -1,7 +1,15 @@
 import { Button, DropdownMenu, SearchField, SegmentedControl } from '@nkzw/design';
 import { MagnifyingGlassIcon } from '@phosphor-icons/react/MagnifyingGlass';
 import { SquareSplitHorizontalIcon } from '@phosphor-icons/react/SquareSplitHorizontal';
-import { useCallback, useEffect, useMemo, useRef, useState, useLayoutEffect } from 'react';
+import {
+  useCallback,
+  useEffect,
+  useEffectEvent,
+  useMemo,
+  useRef,
+  useState,
+  useLayoutEffect,
+} from 'react';
 import { flushSync } from 'react-dom';
 import { FateClient } from 'react-fate';
 import { Actions } from './Actions.tsx';
@@ -11,6 +19,7 @@ import { CloudNotice, OfflineNotes, useCloud } from './Cloud.tsx';
 import { usePreferenceSync } from './cloudPreferences.tsx';
 import {
   applyStoredDocumentChanges,
+  createMeetingDocument,
   createMeetingDocuments,
   replaceDocument,
   resolveMarkdownPath,
@@ -199,6 +208,7 @@ function NotesWindow({
 }: AppProps & { initialDocuments: Array<MeetingDocument> }) {
   const [documents, setDocuments] = useState(initialDocuments);
   const [folders, setFolders] = useState(initialWorkspace?.folders ?? []);
+  const [textPaths, setTextPaths] = useState(() => new Set(initialWorkspace?.textPaths));
   const [changingFile, setChangingFile] = useState(false);
   const fileLock = useRef(false);
   const { actions: windowActions, state } = useNotesWindow();
@@ -608,6 +618,7 @@ function NotesWindow({
         }
         if (metadataRevision === metadataRevisionRef.current) {
           setFolders(workspace.folders ?? []);
+          setTextPaths(new Set(workspace.textPaths));
         }
         setWorkspacePath(workspace.workspacePath);
         setPrefs(readPreferences(workspace.workspacePath ?? ''));
@@ -781,6 +792,7 @@ function NotesWindow({
         }
 
         setFolders(change.metadata.folders);
+        setTextPaths(new Set(change.metadata.textPaths));
         setWorkspaceMetadataError(change.error ?? null);
       }),
     [setWorkspaceMetadataError],
@@ -1109,6 +1121,10 @@ function NotesWindow({
         throw new Error('Could not create the note.');
       }
       const { document } = result;
+      // A newly allocated name can have belonged to an earlier, renamed draft.
+      if (latestSave.current?.path === document.path) {
+        latestSave.current = null;
+      }
       intentionalDocumentDeletionsRef.current.delete(document.path);
       setLoadError(null);
       // Commit the disk snapshot and Fate navigation together. Otherwise a missing
@@ -1138,6 +1154,77 @@ function NotesWindow({
       setFolders((current) => [...new Set([...current, result.folder])]);
     }
   };
+
+  const applyFolderRename = (from: string, to: string, remote = false) => {
+    const inside = (path: string) => path.startsWith(from + '/');
+    const move = (path: string) =>
+      path === from || inside(path) ? to + path.slice(from.length) : path;
+    const moveKeys = <T,>(values: Record<string, T>) =>
+      Object.fromEntries(Object.entries(values).map(([path, value]) => [move(path), value]));
+    if (!remote) {
+      update({
+        covers: moveKeys(prefs.covers),
+        folderColors: moveKeys(prefs.folderColors),
+        pins: prefs.pins.map(move),
+      });
+    }
+    const active = activePathRef.current;
+    // Keep a live draft in a second window mounted if it hasn't saved yet.
+    const pendingNote =
+      remote && active && inside(active) && editorRef.current?.hasUnsavedChanges();
+    const pendingText = remote && textPath && inside(textPath) && text.current?.hasUnsavedChanges();
+    if (latestSave.current && inside(latestSave.current.path)) {
+      latestSave.current = null;
+    }
+    flushSync(() => {
+      setFolders((current) => [...new Set(current.map(move))]);
+      setTextPaths((current) => new Set([...current].map(move)));
+      setDocuments((current) =>
+        current.map((doc) =>
+          inside(doc.path) && !(pendingNote && doc.path === active)
+            ? createMeetingDocument({ ...doc, path: move(doc.path) })
+            : doc,
+        ),
+      );
+      setTabs((paths) =>
+        paths.map((path) =>
+          (pendingNote && path === active) || (pendingText && path === textPath)
+            ? path
+            : move(path),
+        ),
+      );
+      if (textPath && inside(textPath) && !pendingText) {
+        setTextPath(move(textPath));
+      }
+      if (active && inside(active)) {
+        if (pendingNote) {
+          setDeletedActivePath(active);
+        } else {
+          setDeletedActivePath(null);
+          navigateTo(move(active), true);
+          if (mobileNavigationOpen) {
+            setMobileNavigationOpen(true);
+          }
+        }
+      }
+      if (!remote) {
+        setQuery('');
+      }
+    });
+  };
+  const onFolderRenamed = useEffectEvent(({ from, to }: { from: string; to: string }) => {
+    applyFolderRename(from, to, true);
+  });
+  useEffect(() => window.meetings?.onFolderRenamed?.((change) => onFolderRenamed(change)), []);
+
+  const renameFolder = (folder: string, name: string) =>
+    changeFiles(async () => {
+      const result = await manageFile({ folder, name, type: 'renameFolder' });
+      if (!('folder' in result)) {
+        throw new Error('Could not rename the folder.');
+      }
+      applyFolderRename(folder, result.folder);
+    });
 
   const relocate = (path: string, destination: { folder: string } | { name: string }) =>
     changeFiles(async () => {
@@ -1475,7 +1562,7 @@ function NotesWindow({
             ) : (
               <SidebarFiles
                 attached={attached}
-                current={current}
+                current={textPath && !companion ? textPath : current}
                 documents={filteredDocuments}
                 edit={fileEdit}
                 folders={folders}
@@ -1503,11 +1590,13 @@ function NotesWindow({
                 }}
                 onNavigate={handleNavigate}
                 onRelocate={relocate}
+                onRenameFolder={renameFolder}
                 onToggle={handleSectionExpandedChange}
                 prefs={prefs}
                 prepareDeleteFolder={prepareDeleteFolder}
                 search={query.trim()}
                 sectionExpanded={sectionExpanded}
+                textPaths={textPaths}
               >
                 <header className="sidebar-header">
                   <WorkspaceButton name={name} onClick={openSpaces} />
@@ -1544,7 +1633,13 @@ function NotesWindow({
                     </kbd>
                   )}
                 </div>
-                {supportsFiles && !query && <FileStrip nav={nav} sidebar />}
+                {supportsFiles && !query && (
+                  <FileStrip
+                    nav={nav}
+                    sidebar
+                    treePaths={prefs.browseBy === 'recent' ? undefined : textPaths}
+                  />
+                )}
               </SidebarFiles>
             )}
 

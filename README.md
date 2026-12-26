@@ -8,9 +8,9 @@ Idee is a local-first Markdown and text editor built with [Apollo](https://desig
 
 Choose a folder on your device or in iCloud Drive and switch between a formatted document and Markdown source. The desktop app uses Electron. The [iPhone project](ios/Idee.xcodeproj) wraps the same editor in WebKit.
 
-## Install the beta
+## Install Idee
 
-[Download Idee for Mac, Windows or Linux](https://github.com/nkzw-tech/idee/releases). Choose the latest release named Idee.
+[Download Idee for Mac, Windows or Linux](https://github.com/nkzw-tech/idee/releases/latest).
 
 - **Mac with Apple Silicon** — On macOS 13 or newer, unzip the Mac download and drag `Idee.app` into Applications.
 - **Windows x64** — Extract the ZIP and open `Idee.exe`.
@@ -34,15 +34,15 @@ Open **Schedule** or **People** to group notes by time or person. New entries ke
 
 Use <kbd>⌘</kbd><kbd>P</kbd> to search and switch between files. Use <kbd>⌘</kbd><kbd>K</kbd> to open the command palette. With text selected in either editor, it opens the link editor instead. Paste a URL over selected text to link it directly. With text selected, <kbd>⌘</kbd><kbd>Shift</kbd><kbd>B</kbd> toggles a blockquote. With no selection it toggles the sidebar. On Windows/Linux, use <kbd>Ctrl</kbd> instead of <kbd>⌘</kbd>.
 
-In Markdown source, Tab indents a list item or selected lines and Shift+Tab outdents them. Press Escape followed by Tab to move focus out of the editor.
+In the document editor, use Tab and Shift+Tab to nest and lift list items, indent and outdent code, or move between table cells. In Markdown source, the same keys indent and outdent list items or selected lines. In either editor, press Escape followed by Tab or Shift+Tab to move focus out.
 
 Use ⌘F to search the active editor and Enter or Shift+Enter to jump between matches. Press Escape to return to the editor. In Markdown source and code, ⌘⌥F opens find and replace. Use ⌘⇧F to focus the sidebar search.
 
-On desktop, use ⌘+ and ⌘− to adjust editor text in the current window. Press ⌘0 to restore the default size. You can also change it in **Settings → Theme → Text size**. Use Ctrl on Windows and Linux.
+On desktop, use ⌘+ and ⌘− to adjust editor text in the current window. Press ⌘0 to restore the default size. You can also change it in **Settings → General → Document text size**. Use Ctrl on Windows and Linux.
 
-On desktop, ⌘S or Ctrl+S formats Markdown and supported source files with Oxfmt. **Settings → Tools → Format on save** changes this for all windows on this device. Idee reads the closest static Oxfmt configuration or Vite+ `fmt` block in the folder or its parents without running project code. The fallback uses single quotes, sorted imports without blank lines between groups and sorted package scripts.
+On desktop, ⌘S or Ctrl+S formats Markdown and supported source files with Oxfmt. **Settings → General → Format on save** changes this for all windows on this device. Idee reads the closest static Oxfmt configuration or Vite+ `fmt` block in the folder or its parents without running project code. The fallback uses single quotes, sorted imports without blank lines between groups and sorted package scripts.
 
-**Settings → Theme** switches between light and dark or follows the system. It applies to all windows and workspaces on this device.
+**Settings → General → Theme** switches between light and dark or follows the system. It applies to all windows and workspaces on this device.
 
 Idee autosaves after 100 ms of inactivity without formatting. Saves add a missing final newline, including when formatting is off. Simply opening a file leaves it untouched.
 
@@ -61,6 +61,10 @@ Choose your tools, then pick a folder on your device or in iCloud Drive. Idee fi
 - **Choose another folder** leaves the selection untouched.
 
 Idee finds visible `.md` and `.markdown` files in the folder and its subfolders. It skips hidden paths, symbolic links, `node_modules`, template filenames starting with `_` and the root `AGENTS.md`. Opening a folder adds no templates or configuration. Creating a tool-specific note can create its corresponding folder on demand.
+
+On desktop, the folder tree also shows `.txt` files and files named `README` without an extension. Search for them by name or path and edit them as plain text. The tree respects `.gitignore` for these files.
+
+Use the pen beside a folder to create a note inside it. To rename a note or folder, right-click it and choose **Rename**, or focus its name and press Return or F2.
 
 ### Group notes by tool
 
@@ -85,18 +89,21 @@ Use **File → Open File…** (⌘O or Ctrl+O) to edit individual Markdown, text
 
 On macOS, run `pnpm package:app` and `pnpm install:cli` in this checkout once. The helper links into `~/.local/bin` and opens this build of Idee.
 
+Run `idee` on its own to open the app. On first launch, Idee guides you through choosing a workspace. Pass a file or folder to skip setup and open it directly, even if you’ve never used Idee.
+
 ```sh
+idee
 idee .
 idee ../project README.md
 idee src/main.ts
 idee "Project notes/Plan.markdown"
 ```
 
-From the terminal, each folder opens in its own window. Opening it again brings that window forward. A new project starts with the root README when available and shows only visible Markdown and its parent folders. Idee leaves your workspace list and the folder contents alone. A single file opens without a sidebar.
+From the terminal, each folder opens in its own window. Opening it again brings that window forward. A new project starts with the root README when available and shows visible folders, including empty ones, alongside notes and plain text. Use ⌘P or Ctrl+P to open other text files. Idee leaves your workspace list and the folder contents alone. A single file opens without a sidebar.
 
 To work in the same window, drag one or more folders into Idee or choose **File → Add Folder to Window…**. Each folder has its own sidebar tree. Use its menu to show only open files, change how Markdown opens, open a separate window or close the folder. Closing a folder saves pending edits and removes its tabs without deleting any files. These folders belong to the window and stay out of your workspace list. A Git repository can still be a regular notes workspace.
 
-On desktop, use **Quick open** (⌘P or Ctrl+P) to find a file across the window by name, path or workspace note title. Opening a file from the sidebar or Quick open adds a tab to the toolbar. Reopening the same file selects its tab. The sidebar keeps the Markdown tree and lists other open files separately. Switch tabs with Ctrl+Tab and close a tab with ⌘W or Ctrl+W. You can also keep the note beside the code.
+On desktop, use **Quick open** (⌘P or Ctrl+P) to find a file across the window by name, path or workspace note title. Opening a file from the sidebar or Quick open adds a tab to the toolbar. Reopening the same file selects its tab. Open files outside the folder tree appear separately in the sidebar. Switch tabs with Ctrl+Tab and close a tab with ⌘W or Ctrl+W. You can also keep the note beside the code.
 
 Quick open skips ignored and hidden project files. Use the file picker to open one directly. Idee edits UTF-8 and BOM-marked UTF-16 text files up to 8 MiB. Code and plain text retain their original line-ending convention and encoding.
 
@@ -109,7 +116,7 @@ pnpm electron -- --workspace=/absolute/path/to/workspace
 
 ## Sharing folders and files
 
-Use **Settings → Workspaces → Add workspace** for each folder. Choose a name and accent color when adding the folder or change them later in **Settings → Workspaces**. Workspace names always stay on this device.
+Use **Settings → Workspaces → Add workspace** for each folder. Choose a name and accent color when adding the folder. Change its name in **Settings → Workspaces** and its accent color in **Settings → General**. Workspace names always stay on this device.
 
 To use a folder shared from another Apple Account, accept the iCloud Drive invitation in Files or Finder and add the folder on each device. Idee uses the folders available to the device and has no Apple Account sign-in of its own.
 

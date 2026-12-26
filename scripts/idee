@@ -21,13 +21,18 @@ if [[ ${1-} == --install ]]; then
   print "Installed $target"
   exit 0
 fi
-if (( ! $# )) || [[ $1 == --help || $1 == -h ]]; then
-  print 'Usage: idee <folder or text file> ...'
+if [[ ${1-} == --help || ${1-} == -h ]]; then
+  print 'Usage: idee [folder or text file ...]'
+  print 'With no arguments, open Idee. Pass files or folders to open them directly.'
   exit 0
 fi
 if [[ ! -x $app/Contents/MacOS/Idee ]]; then
   print -u2 "Build Idee first with pnpm package:app in ${script:h:h}."
   exit 1
+fi
+
+if (( ! $# )); then
+  exec open "$app"
 fi
 
 typeset -a targets

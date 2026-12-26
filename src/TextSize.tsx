@@ -23,13 +23,13 @@ export function TextSize({
   const base = useSyncExternalStore(subscribe, defaultSize);
   return (
     <div className="row between editorSetting">
-      <strong>Text size</strong>
+      <strong>Document text size</strong>
       <div className="row">
         <Button disabled={!offset} onClick={() => onChange(0)} variant="quiet">
           Reset
         </Button>
         <Scrubber
-          label="Text size"
+          label="Document text size"
           max={base + textSizeRange.max}
           min={base + textSizeRange.min}
           onChange={(size) => onChange(size - base)}

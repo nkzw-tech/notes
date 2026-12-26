@@ -52,6 +52,7 @@ const loadMainHarness = (
   workspaceAvailable = true,
   restoredWindows: WindowSession[] = [],
   savedDefault: SavedWindowState | null = null,
+  launchPaths: string[] = [],
 ) => {
   const electronDirectory = dirname(fileURLToPath(import.meta.url));
   const mainPath = join(electronDirectory, 'main.cjs');
@@ -253,7 +254,9 @@ const loadMainHarness = (
     deleteDocument,
     formatDocumentContent: vi.fn(),
     hashContent: (content: string) => createHash('sha256').update(content).digest('hex'),
-    isWorkspaceRoot: () => workspaceAvailable,
+    isWorkspaceRoot: (path: string) =>
+      workspaceAvailable || (launchPaths.includes(path) && !path.endsWith('.md')),
+    resolveDocumentPath: (root: string, file: string) => ({ absolutePath: join(root, file) }),
     listDocuments,
     scanWorkspace: async () => ({
       folders: ['docs'],
@@ -363,6 +366,9 @@ const loadMainHarness = (
     setTimeout,
   });
 
+  for (const path of launchPaths) {
+    appEvents.get('open-file')?.({ preventDefault: vi.fn() }, path);
+  }
   appEvents.get('ready')?.();
 
   return {
@@ -430,6 +436,9 @@ afterEach(() => {
   vi.restoreAllMocks();
 });
 
+const savedSessions = (harness: MainHarness) =>
+  harness.writeOpenWindows.mock.results.at(-1)!.value as WindowSession[];
+
 describe('Electron persistence safety', () => {
   const hiddenLayout: WindowLayout = {
     editorMode: 'Markdown',
@@ -484,9 +493,6 @@ describe('Electron persistence safety', () => {
     window.handlers.get('closed')?.();
     harness.windows.splice(harness.windows.indexOf(window), 1);
   };
-  const savedSessions = (harness: MainHarness) =>
-    harness.writeOpenWindows.mock.results.at(-1)!.value as WindowSession[];
-
   test('New Window starts blank and keeps the source window unchanged', () => {
     const harness = loadMainHarness('darwin');
     const first = harness.windows[0]!;
@@ -1353,6 +1359,26 @@ describe('Electron persistence safety', () => {
 });
 
 describe('opening a project from the terminal', () => {
+  test.each([false, true])(
+    'opens only requested paths without a workspace (unfinished setup: %s)',
+    (unfinished) => {
+      const folder = '/tmp/Example folder';
+      const harness = loadMainHarness(
+        'darwin',
+        false,
+        unfinished ? [{ recoveryId: 'primary', workspaceRoot: '' }] : [],
+        null,
+        [folder, '/tmp/Plan.md'],
+      );
+      expect(harness.windows).toHaveLength(2);
+      expect(savedSessions(harness)).toMatchObject([
+        { project: true, workspaceRoot: folder },
+        { activePath: 'Plan.md', fileName: 'Plan.md', workspaceRoot: '/tmp' },
+      ]);
+      expect(harness.writeWorkspacePath).not.toHaveBeenCalled();
+    },
+  );
+
   test('reuses a project window and leaves workspaces and project files alone', async () => {
     const harness = loadMainHarness('darwin');
     const event = { preventDefault: vi.fn() };
@@ -1377,7 +1403,7 @@ describe('opening a project from the terminal', () => {
       { content: '# Plan', hash: 'abc', mtimeMs: 1, path: 'Plan.md' },
     ]);
     expect(await harness.ipcHandlers.get('meetings:load-workspace')!({ sender })).toMatchObject({
-      folders: [],
+      folders: ['docs'],
       workspacePath: folder,
     });
     expect(harness.writeWorkspacePath).not.toHaveBeenCalled();

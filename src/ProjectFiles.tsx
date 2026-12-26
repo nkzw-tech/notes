@@ -7,8 +7,7 @@ import { useEffect, useLayoutEffect, useRef, useState, type RefObject } from 're
 import { isAttached, displayPath, type AttachedFolder } from './attached.ts';
 import type { StoredDocument } from './content.ts';
 import { clearRecoveryDraft, readRecoveryDraft, textDraftStorage } from './draftRecovery.ts';
-import {
-  EditableMarkdown,
+import EditableMarkdown, {
   type EditableMarkdownHandle,
   type SaveStatus,
 } from './EditableMarkdown.tsx';
@@ -80,10 +79,18 @@ export type Navigation = {
   tabs: Array<string>;
 };
 
-export function FileStrip({ nav, sidebar = false }: { nav: Navigation; sidebar?: boolean }) {
+export function FileStrip({
+  nav,
+  sidebar = false,
+  treePaths,
+}: {
+  nav: Navigation;
+  sidebar?: boolean;
+  treePaths?: ReadonlySet<string>;
+}) {
   const [folded, fold] = useState(false);
   const items = sidebar
-    ? nav.tabs.filter((path) => !isMarkdown(path) && !isAttached(path))
+    ? nav.tabs.filter((path) => !isMarkdown(path) && !isAttached(path) && !treePaths?.has(path))
     : nav.tabs;
   const active = useRef<HTMLButtonElement>(null);
   useLayoutEffect(() => {

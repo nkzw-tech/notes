@@ -70,6 +70,7 @@ const {
   resolveText,
   formatText,
 } = require('./text-files.cjs');
+const { isSidebarText } = require('./text-paths.cjs');
 const appRoot = dirname(__dirname);
 const backgroundTest = process.env.NOTES_TEST_BACKGROUND === '1';
 if (backgroundTest && process.platform === 'darwin') app.setActivationPolicy('prohibited');
@@ -141,7 +142,7 @@ const captureWindowBounds = (window) => ({
 });
 
 const sessionKey = (root, fileName) => (fileName ? join(root, fileName) : root);
-const getWorkspaceSession = (root, fileName = undefined, project = false) => {
+const getWorkspaceSession = (root, fileName = undefined) => {
   const key = sessionKey(root, fileName);
   if (!workspaceSessions.has(key)) {
     workspaceSessions.set(
@@ -158,7 +159,6 @@ const getWorkspaceSession = (root, fileName = undefined, project = false) => {
             );
           }),
         fileName,
-        project,
         (path) => {
           for (const [id, current] of windowSessions) {
             if (
@@ -198,7 +198,7 @@ const sessionForSender = (sender) => {
   if (!session) {
     throw new Error('This Idee window is no longer available.');
   }
-  return getWorkspaceSession(session.workspaceRoot, session.fileName, session.project);
+  return getWorkspaceSession(session.workspaceRoot, session.fileName);
 };
 const resolveWorkspaceRoot = () => {
   const workspaceArgumentIndex = process.argv.indexOf('--workspace');
@@ -468,8 +468,8 @@ const createWindow = ({ sourceWindow, restoredSession, startBlank = false } = {}
     titleBarStyle: useMacVibrancy ? 'hiddenInset' : 'default',
     ...(useMacVibrancy
       ? {
-          // Center the 12px native controls in the 60px renderer title bar.
-          trafficLightPosition: { x: 12, y: 24 },
+          // Center the 12px native controls in the 48px first toolbar row.
+          trafficLightPosition: { x: 12, y: 18 },
           transparent: true,
           vibrancy: 'under-window',
           visualEffectState: 'followWindow',
@@ -498,7 +498,7 @@ const createWindow = ({ sourceWindow, restoredSession, startBlank = false } = {}
   windowAppearances.set(windowWebContentsId, { ...defaultWindowAppearance });
   session.bounds = captureWindowBounds(window);
   windowSessions.set(windowWebContentsId, session);
-  getWorkspaceSession(session.workspaceRoot, session.fileName, session.project);
+  getWorkspaceSession(session.workspaceRoot, session.fileName);
   persistOpenWindows();
   // Show the committed editor (or workspace/error screen) as the first frame.
   // ready-to-show can fire on the empty HTML before renderer initialization.
@@ -756,7 +756,16 @@ ipcMain.handle('meetings:cloud', async (event, path, action) => {
   return result;
 });
 ipcMain.handle('meetings:share', async (event, path, reveal = false) => {
-  const root = sessionForSender(event.sender).documentRoot(path);
+  const session = sessionForSender(event.sender);
+  const root = session.documentRoot(path);
+  if (reveal && isSidebarText(path)) {
+    const files = await session.textIndex();
+    if (session !== sessionForSender(event.sender) || !files.has(path)) {
+      throw Error('File is unavailable or ignored.');
+    }
+    shell.showItemInFolder(resolveText(root, path));
+    return;
+  }
   const file = path === '' ? root : resolveDocumentPath(root, path).absolutePath;
   if (realpathSync(file) !== (path === '' ? realpathSync(root) : join(realpathSync(root), path)))
     throw new Error('Cannot share a linked file.');
@@ -784,6 +793,7 @@ ipcMain.handle('meetings:create-document', async (event, request) => {
 });
 ipcMain.handle('meetings:manage-file', async (event, request) => {
   const session = sessionForSender(event.sender);
+  if (windowSessions.get(event.sender.id)?.fileName) throw Error('Open a folder to manage files.');
   const result = await manageFile(session.requireWorkspaceRoot(), request, (path) =>
     shell.trashItem(path),
   );
@@ -791,6 +801,9 @@ ipcMain.handle('meetings:manage-file', async (event, request) => {
     session.rememberWrite(result.document);
     session.publishSavedDocument(result.document, event.sender);
   } else {
+    if (request.type === 'renameFolder' && request.folder !== result.folder) {
+      session.folderRenamed(request.folder, result.folder, event.sender);
+    }
     session.scheduleWorkspaceMetadataChange();
   }
   return result;
@@ -1097,6 +1110,9 @@ if (squirrelStartup || !lock) {
     const files = [...pendingFiles, ...fileArguments(process.argv, process.cwd())];
     if (openWindows.length) {
       for (const session of openWindows) {
+        // Quitting during setup saves an empty window. An explicit open
+        // should bypass it while still restoring real files and workspaces.
+        if (files.length && !session.workspaceRoot) continue;
         createWindow({ restoredSession: session });
       }
       if (

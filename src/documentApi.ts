@@ -20,11 +20,12 @@ export type DocumentChangeEvent =
 
 export type WorkspaceMetadataChangeEvent =
   | { error: string; metadata?: never }
-  | { error?: string; metadata: { folders: Array<string> } };
+  | { error?: string; metadata: { folders: Array<string>; textPaths?: Array<string> } };
 
 export type WorkspaceSnapshot = {
   documents: Array<StoredDocument>;
   folders?: Array<string>;
+  textPaths?: Array<string>;
   workspacePath: string | null;
 };
 

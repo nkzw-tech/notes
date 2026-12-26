@@ -27,6 +27,7 @@ const {
 } = require('node:fs/promises');
 const { basename, dirname, relative, resolve, sep } = require('node:path');
 const { prepareWorkspaceDocument } = require('./document-creation.cjs');
+const { isIgnored, isSidebarText, rulesForDirectory } = require('./text-paths.cjs');
 const { formatFile } = require('./format-options.cjs');
 
 const MAX_DOCUMENT_BYTES = 2 * 1024 * 1024;
@@ -208,7 +209,12 @@ const readDocumentSync = (root, documentPath) => {
 };
 
 /** @param {string} root */
-const scanWorkspace = async (root) => {
+const scanWorkspace = async (root, includeText = false) => {
+  const textPaths = [];
+  // Ignored directories can still contain Markdown. Only apply the text
+  // index's ignore rules to the additional names, never to the notes.
+  const textRules = new Map();
+  if (includeText) textRules.set('', []);
   const paths = [];
   const folders = [''];
   // Walk independent directories together without flooding disk or iCloud.
@@ -218,23 +224,33 @@ const scanWorkspace = async (root) => {
     await Promise.all(
       batch.map(async (folder) => {
         const entries = await readdir(resolve(root, folder), { withFileTypes: true });
+        const prefix = folder ? folder + '/' : '';
+        const parents = textRules.get(folder);
+        const rules = parents
+          ? await rulesForDirectory(root, prefix, entries, parents).catch(() => null)
+          : null;
         for (const entry of entries) {
-          const path = folder ? folder + '/' + entry.name : entry.name;
-          if (entry.isDirectory() && visibleDirectory(entry.name)) folders.push(path);
-          if (entry.isFile() && normalizeDocumentPath(path) === path) paths.push(path);
+          const path = prefix + entry.name;
+          if (entry.isDirectory() && visibleDirectory(entry.name)) {
+            folders.push(path);
+            if (rules && !isIgnored(rules, path + '/')) textRules.set(path, rules);
+          } else if (entry.isFile()) {
+            if (normalizeDocumentPath(path) === path) paths.push(path);
+            else if (rules && isSidebarText(path) && !isIgnored(rules, path)) textPaths.push(path);
+          }
         }
       }),
     );
   }
-  return { folders: folders.slice(1).sort(), paths: paths.sort() };
+  return { folders: folders.slice(1).sort(), paths: paths.sort(), textPaths: textPaths.sort() };
 };
 
 /** @param {string} root */
 const listDocumentPaths = async (root) => (await scanWorkspace(root)).paths;
 
 /** @param {string} root */
-const readWorkspaceFiles = async (root) => {
-  const { paths, folders } = await scanWorkspace(root);
+const readWorkspaceFiles = async (root, includeText = false) => {
+  const { paths, folders, textPaths } = await scanWorkspace(root, includeText);
   const documents = [];
   // Bound concurrent reads when opening an existing library on iCloud Drive.
   for (let offset = 0; offset < paths.length; offset += 32) {
@@ -244,7 +260,7 @@ const readWorkspaceFiles = async (root) => {
       )),
     );
   }
-  return { documents, folders };
+  return { documents, folders, textPaths };
 };
 
 /** @param {string} root */
@@ -350,7 +366,7 @@ async function removeNoteFolder(root, plan, trash) {
 }
 
 /**
- * @typedef {FolderDeletion | {type: 'create'; folder: string; content?: string} | {type: 'folder'; folder: string; name: string} |
+ * @typedef {FolderDeletion | {type: 'create'; folder: string; content?: string} | {type: 'folder' | 'renameFolder'; folder: string; name: string} |
  *   {type: 'move'; path: string; folder: string; baseHash: string} |
  *   {type: 'rename'; path: string; name: string; baseHash: string}} FileRequest
  * @param {string} root
@@ -379,6 +395,37 @@ async function manageFile(root, request, trash) {
     }
   }
   try {
+    if (request.type === 'renameFolder') {
+      const { folder, name } = request;
+      if (!folder) throw new Error('Choose a folder inside this workspace.');
+      checkName(name);
+      folderPrefix(root, folder);
+      const next = folder.slice(0, folder.lastIndexOf('/') + 1) + name;
+      if (folder === next) return { folder };
+      const source = resolve(root, folder);
+      const target = resolve(root, next);
+      const existing = lstatSync(target, { throwIfNoEntry: false });
+      if (existing) {
+        const info = lstatSync(source);
+        // A case-only rename on a case-insensitive disk has the same identity.
+        if (
+          existing.dev !== info.dev ||
+          existing.ino !== info.ino ||
+          folder.toLowerCase() !== next.toLowerCase()
+        ) {
+          throw new Error('That name is already in use.');
+        }
+      }
+      for (const path of pendingDocumentWrites.keys()) {
+        if (path.startsWith(source + sep) || path.startsWith(target + sep)) {
+          throw new Error('Wait for the files to finish saving and try again.');
+        }
+      }
+      // Keep the checks and move together. Renaming the directory preserves
+      // everything inside it, including files not listed in the notes tree.
+      renameSync(source, target);
+      return { folder: next };
+    }
     if (request.type === 'folder') {
       checkName(request.name);
       const folder = folderPrefix(root, request.folder) + request.name;

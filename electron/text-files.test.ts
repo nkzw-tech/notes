@@ -56,6 +56,48 @@ test('indexes names with nested ignore rules, without adding notes, dependencies
   expect(validTextPath('src/index.ts', true)).toBe(false);
 });
 
+test('the workspace tree lists note-like text paths without treating them as Markdown', async () => {
+  const { createWorkspaceSession } = require('./workspace-session.cjs');
+  await mkdir(join(root, 'drafts'));
+  await mkdir(join(root, 'ignored'));
+  await writeFile(join(root, '.gitignore'), 'ignored/\n*.txt\n!story.txt\n');
+  await writeFile(join(root, 'drafts/.gitignore'), '!keep.txt\n');
+  for (const name of [
+    'README',
+    'drafts/readme',
+    'drafts/keep.txt',
+    'story.txt',
+    'drafts/hide.txt',
+    'ignored/README',
+    'ignored/Note.md',
+    'page.md',
+    '_draft.txt',
+    'private.TXT',
+    'LICENSE',
+    'Makefile',
+    'README.js',
+    '.secret.txt',
+    'drafts/code.ts',
+  ])
+    await writeFile(join(root, name), 'Example');
+  await symlink(join(root, 'README'), join(root, 'drafts/README-link.txt'));
+  await writeFile(join(root, 'drafts/keep.txt'), Buffer.from([0xff, 0xfe, 65, 0]));
+  const session = createWorkspaceSession(root, () => []);
+  try {
+    const { documents, textPaths } = await session.loadWorkspaceSnapshot();
+    expect(documents.map(({ path }: { path: string }) => path)).toEqual([
+      'ignored/Note.md',
+      'page.md',
+    ]);
+    expect(textPaths).toEqual(['README', 'drafts/keep.txt', 'drafts/readme', 'story.txt']);
+    const index = await session.textIndex();
+    for (const path of textPaths) expect(index.has(path)).toBe(true);
+    expect((await readText(root, 'drafts/keep.txt')).content).toBe('A');
+  } finally {
+    session.stopWorkspaceWatchers();
+  }
+});
+
 test('keeps executable bits, BOM, line endings and the absence of a final newline', async () => {
   const path = 'script';
   const target = join(root, path);

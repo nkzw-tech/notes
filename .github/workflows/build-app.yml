@@ -159,6 +159,8 @@ jobs:
 
   ios:
     needs: publish
+    # Apple already has the separately prepared iOS 1.0 build for review.
+    if: (inputs.release_tag || github.ref_name) != 'idee-v1.0.0'
     uses: ./.github/workflows/build-ios.yml
     permissions:
       contents: read

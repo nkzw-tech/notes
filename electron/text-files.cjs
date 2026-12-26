@@ -2,7 +2,7 @@ const { createHash } = require('node:crypto');
 const { lstatSync, realpathSync } = require('node:fs');
 const { readdir, readFile, stat } = require('node:fs/promises');
 const { resolve, join } = require('node:path');
-const ignore = require('ignore');
+const { isIgnored, rulesForDirectory } = require('./text-paths.cjs');
 const { formatFile } = require('./format-options.cjs');
 const { atomicReplace, serializeWrite, normalizeDocumentPath } = require('./document-service.cjs');
 
@@ -49,12 +49,7 @@ async function listTextFiles(root, includeMarkdown = false) {
   async function visit(prefix, parents) {
     const folder = join(root, prefix);
     const entries = await readdir(folder, { withFileTypes: true });
-    const rules = [...parents];
-    if (entries.some((e) => e.isFile() && e.name === '.gitignore')) {
-      const ruleFile = join(folder, '.gitignore');
-      if ((await stat(ruleFile)).size <= 1024 * 1024)
-        rules.push([prefix, ignore().add(await readFile(ruleFile, 'utf8'))]);
-    }
+    const rules = await rulesForDirectory(root, prefix, entries, parents);
     for (const e of entries) {
       if (
         e.name.startsWith('.') ||
@@ -68,13 +63,7 @@ async function listTextFiles(root, includeMarkdown = false) {
         continue;
       const path = prefix + e.name;
       const candidate = e.isDirectory() ? path + '/' : path;
-      let excluded = false;
-      for (const [base, rule] of rules) {
-        const result = rule.test(candidate.slice(base.length));
-        if (result.ignored) excluded = true;
-        if (result.unignored) excluded = false;
-      }
-      if (excluded) continue;
+      if (isIgnored(rules, candidate)) continue;
       if (e.isDirectory()) {
         queue.push([candidate, rules]);
       } else if (

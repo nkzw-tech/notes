@@ -376,6 +376,11 @@ test('grouping by tool only replaces folders for enabled sections and leaves fil
   await act(async () =>
     document.querySelector<HTMLButtonElement>('[aria-label="Settings"]')!.click(),
   );
+  await act(async () =>
+    [...document.querySelectorAll<HTMLButtonElement>('.nkzw-settings nav button')]
+      .find((button) => button.textContent === 'Tools')!
+      .click(),
+  );
   const toggle = [...document.querySelectorAll<HTMLInputElement>('[role="switch"]')].find(
     (input) => input.closest('label')?.textContent === 'Group notes by tool',
   )!;
@@ -475,7 +480,6 @@ test('recent and compact are independent and keep pins above recently edited fil
     )!;
     await act(async () => item.click());
   };
-  await pick('Sidebar');
   await pick('Compact');
   expect(rows()).toHaveLength(3);
   expect(document.querySelector('.navigation small')).toBeNull();
@@ -674,6 +678,69 @@ test.each([true, false])(
   },
 );
 
+test('plain text in the tree opens in a single tab without duplicating the sidebar entry', async () => {
+  width = 1180;
+  flush.mockResolvedValue(true);
+  const readText = vi.fn(async (path: string) => ({
+    content: 'Example',
+    hash: 'one',
+    mtimeMs: 1,
+    path,
+  }));
+  const preloadText = vi.fn();
+  vi.stubGlobal('meetings', {
+    listTextFiles: vi.fn(async () => ['README', 'docs/Plan.TXT', 'index.js']),
+    onChooseWorkspaceRequested: vi.fn(),
+    onCloseBlocked: vi.fn(),
+    onTextChange: vi.fn(() => vi.fn()),
+    preloadText,
+    readText,
+  });
+  await act(async () =>
+    root.render(
+      <App
+        initialWorkspace={{
+          ...workspace,
+          textPaths: ['README', 'docs/Plan.TXT'],
+        }}
+      />,
+    ),
+  );
+  expect(document.querySelector('[data-entry="README"]')).toBeTruthy();
+  expect(document.querySelector('[data-entry="index.js"]')).toBeNull();
+  expect(document.querySelector('[data-entry="docs/Plan.TXT"]')).toBeNull();
+  const filter = document.querySelector<HTMLInputElement>('.sidebarSearch')!;
+  const search = (value: string) =>
+    act(async () => {
+      Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value')!.set!.call(
+        filter,
+        value,
+      );
+      filter.dispatchEvent(new Event('input', { bubbles: true }));
+    });
+  await search('plan');
+  expect(document.querySelector('[data-entry="README"]')).toBeNull();
+  const file = document.querySelector<HTMLButtonElement>('[data-entry="docs/Plan.TXT"]')!;
+  await act(async () => file.dispatchEvent(new MouseEvent('pointerover', { bubbles: true })));
+  expect(preloadText).toHaveBeenCalledWith('docs/Plan.TXT');
+  expect(readText).not.toHaveBeenCalled();
+  await click('docs/Plan.TXT');
+  expect(readText).toHaveBeenCalledExactlyOnceWith('docs/Plan.TXT');
+  expect(active()).toBe('docs/Plan.TXT');
+  expect(document.querySelector('.textPane')).toBeTruthy();
+  await search('');
+  if (!document.querySelector('[data-entry="docs/Plan.TXT"]')) {
+    await click('docs/');
+  }
+  expect(
+    document.querySelector('[data-entry="docs/Plan.TXT"]')?.getAttribute('aria-selected'),
+  ).toBe('true');
+  expect(document.querySelector('.openFiles')).toBeNull();
+  await click('README');
+  expect(active()).toBe('README');
+  expect(document.querySelector('.openFiles')).toBeNull();
+});
+
 test('a slow text open keeps the note visible and cannot replace a later selection', async () => {
   width = 1180;
   flush.mockResolvedValue(true);
@@ -704,4 +771,129 @@ test('a slow text open keeps the note visible and cannot replace a later selecti
   await act(async () => pending.reject(new Error('Stale read')));
   expect(document.body.textContent).not.toContain('Stale read');
   expect(document.querySelector('textarea')).toBe(editor);
+});
+
+test.each([false, true])(
+  'creating in a folder reveals the note and selects the stem (search active: %s)',
+  async (search) => {
+    width = 1000;
+    const initial = { content: '', hash: 'blank', mtimeMs: 1, path: 'Trips/untitled.md' };
+    const manageFile = vi
+      .fn()
+      .mockResolvedValueOnce({ document: initial })
+      .mockResolvedValueOnce({ document: { ...initial, path: 'Trips/Map.md' } });
+    flush.mockResolvedValue(true);
+    vi.stubGlobal('meetings', {
+      listTextFiles: vi.fn(async () => []),
+      manageFile,
+      onChooseWorkspaceRequested: vi.fn(),
+      onCloseBlocked: vi.fn(),
+      project: true,
+    });
+    const documents = search ? [{ ...workspace.documents[0], path: 'Trips/Route.md' }] : [];
+    await act(async () =>
+      root.render(<App initialWorkspace={{ ...workspace, documents, folders: ['Trips'] }} />),
+    );
+    expect(document.querySelector('[data-entry="Trips/"]')?.getAttribute('aria-expanded')).toBe(
+      'false',
+    );
+    if (search) {
+      const filter = document.querySelector<HTMLInputElement>('.sidebarSearch')!;
+      await act(async () => {
+        Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value')!.set!.call(
+          filter,
+          'Route',
+        );
+        filter.dispatchEvent(new Event('input', { bubbles: true }));
+      });
+      expect(filter.value).toBe('Route');
+    }
+    await act(async () =>
+      document.querySelector<HTMLButtonElement>('[aria-label="New note in Trips"]')!.click(),
+    );
+    expect(manageFile).toHaveBeenCalledWith({ folder: 'Trips', type: 'create' });
+    const input = document.querySelector<HTMLInputElement>('[aria-label="File name"]')!;
+    expect(document.activeElement).toBe(input);
+    expect(input.value.slice(input.selectionStart!, input.selectionEnd!)).toBe('untitled');
+    expect(document.querySelector('[data-entry="Trips/"]')?.getAttribute('aria-expanded')).toBe(
+      'true',
+    );
+    input.value = 'Map.md';
+    await press('Enter');
+    expect(manageFile).toHaveBeenLastCalledWith({
+      baseHash: 'blank',
+      name: 'Map.md',
+      path: initial.path,
+      type: 'rename',
+    });
+    expect(document.querySelector('[data-entry="Trips/Map.md"]')?.getAttribute('aria-level')).toBe(
+      '2',
+    );
+    expect(active()).toBe('Trips/Map.md');
+  },
+);
+
+test('renaming a folder keeps its expanded subtree, tabs and workspace preferences', async () => {
+  width = 1000;
+  flush.mockResolvedValue(true);
+  const manageFile = vi.fn().mockResolvedValue({ folder: 'Travel' });
+  const key = 'notes.settings:' + workspace.workspacePath;
+  const path = 'Trips/Spring/Route.md';
+  localStorage.setItem(
+    key,
+    JSON.stringify({
+      covers: { [path]: 'fictional-cover' },
+      folderColors: { Trips: 'blue', 'Trips/Spring': 'red' },
+      pins: [path],
+    }),
+  );
+  window.history.replaceState(null, '', '#/' + path);
+  vi.stubGlobal('meetings', {
+    listTextFiles: vi.fn(async () => []),
+    manageFile,
+    onChooseWorkspaceRequested: vi.fn(),
+    onCloseBlocked: vi.fn(),
+    project: true,
+    tabs: [path, 'Trips-extra/data.ts', 'Trips/list.txt'],
+  });
+  await act(async () =>
+    root.render(
+      <App
+        initialWorkspace={{
+          ...workspace,
+          documents: [{ ...workspace.documents[0], path }],
+          folders: ['Trips', 'Trips/Spring', 'Trips-extra'],
+        }}
+      />,
+    ),
+  );
+  await click('Trips/');
+  await click('Trips/Spring/');
+  const folder = document.querySelector<HTMLButtonElement>('[data-entry="Trips/"]')!;
+  folder.focus();
+  await press('F2');
+  const input = document.querySelector<HTMLInputElement>('[aria-label="Folder name"]')!;
+  expect(input.value.slice(input.selectionStart!, input.selectionEnd!)).toBe('Trips');
+  input.value = '../Unsafe';
+  await press('Enter');
+  expect(manageFile).not.toHaveBeenCalled();
+  input.value = 'Travel';
+  await press('Enter');
+  expect(manageFile).toHaveBeenCalledExactlyOnceWith({
+    folder: 'Trips',
+    name: 'Travel',
+    type: 'renameFolder',
+  });
+  const next = 'Travel/Spring/Route.md';
+  expect(active()).toBe(next);
+  expect(tabs()).toEqual([next, 'Trips-extra/data.ts', 'Travel/list.txt']);
+  expect(window.location.hash).toBe('#/' + next);
+  expect(
+    document.querySelector('[data-entry="Travel/Spring/Route.md"]')?.getAttribute('aria-selected'),
+  ).toBe('true');
+  expect(JSON.parse(localStorage.getItem(key)!)).toMatchObject({
+    covers: { [next]: 'fictional-cover' },
+    folderColors: { Travel: 'blue', 'Travel/Spring': 'red' },
+    pins: [next],
+  });
 });
