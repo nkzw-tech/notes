@@ -12,12 +12,21 @@ import {
   type EditableMarkdownHandle,
   type SaveStatus,
 } from './EditableMarkdown.tsx';
+import { EditorNotice, errorMessage, RetryButton } from './EditorNotice.tsx';
 import { FilePath } from './FilePath.tsx';
 import { basename } from './paletteSearch.ts';
 import { CaretRight, FileText, X } from './symbols.ts';
 import './projectFiles.css';
 
 export const isMarkdown = (path: string) => /\.(md|markdown)$/i.test(path);
+// Workspace Markdown is already in memory. Only loose text and attached
+// files need an opportunistic read, without a navigation or a write grant.
+export const needsTextRead = (path: string) => isAttached(path) || !isMarkdown(path);
+export function preloadFile(path: string | undefined, active?: string) {
+  if (path && path !== active && needsTextRead(path)) {
+    window.meetings?.preloadText?.(path);
+  }
+}
 const parent = (path: string) => path.slice(0, Math.max(0, path.lastIndexOf('/')));
 const languages: Record<string, string> = {
   cjs: 'JavaScript',
@@ -52,7 +61,15 @@ export function FileIcon({ path }: { path: string }) {
           : lang === 'JSON'
             ? BracketsCurlyIcon
             : FileCodeIcon;
-  return <Icon aria-hidden className="projectIcon" data-language={lang} size={18} />;
+  return (
+    <Icon
+      aria-hidden
+      className="projectIcon"
+      data-file-path={path}
+      data-language={lang}
+      size={18}
+    />
+  );
 }
 
 export type Navigation = {
@@ -104,6 +121,12 @@ export function FileStrip({ nav, sidebar = false }: { nav: Navigation; sidebar?:
                 aria-current={current ? 'page' : undefined}
                 aria-label={label}
                 onClick={() => nav.open(path)}
+                onFocus={() => preloadFile(path, nav.active)}
+                onPointerEnter={(event) => {
+                  if (event.pointerType !== 'touch') {
+                    preloadFile(path, nav.active);
+                  }
+                }}
                 ref={current ? active : undefined}
                 title={label}
                 type="button"
@@ -128,20 +151,22 @@ export function FileStrip({ nav, sidebar = false }: { nav: Navigation; sidebar?:
 
 export function TextFile({
   editor,
+  initialFile,
   location,
   markdownMode,
   onStatusChange,
   path,
 }: {
   editor: RefObject<EditableMarkdownHandle | null>;
+  initialFile?: StoredDocument;
   location: string;
   markdownMode?: AttachedFolder['mode'];
   onStatusChange: (status: SaveStatus) => void;
   path: string;
 }) {
-  const [file, loaded] = useState<StoredDocument | null>(null);
+  const [file, loaded] = useState<StoredDocument | null>(initialFile ?? null);
   const [error, failed] = useState('');
-  const [attempt, retry] = useState(0);
+  const retry = useRef<() => Promise<void>>(null);
   const [draft, offer] = useState(() => readRecoveryDraft(textDraftStorage));
   useEffect(() => {
     let alive = true;
@@ -172,33 +197,52 @@ export function TextFile({
         timer = setTimeout(() => void read(), 80);
       }
     });
-    void read();
+    retry.current = read;
+    if (!initialFile) {
+      void read();
+    }
     return () => {
+      retry.current = null;
       alive = false;
       clearTimeout(timer);
       unsubscribe();
     };
-  }, [attempt, editor, path]);
+  }, [editor, initialFile, path]);
+  useEffect(() => {
+    if (file || error) {
+      window.meetings?.rendererReady?.();
+    }
+  }, [file, error]);
   return (
     <div className="textPane">
       {error && (
-        <div className="notes-editor-notice" data-kind="error" role="alert">
-          <span>{error.replace(/^Error invoking remote method .*?: Error: /, '')}</span>
-          <Button onClick={() => retry(attempt + 1)}>Retry</Button>
-          {!file && draft?.path === path && (
+        <EditorNotice
+          actions={
             <>
-              <pre>{draft.content}</pre>
-              <Button
-                onClick={() => {
-                  clearRecoveryDraft(path, textDraftStorage);
-                  offer(null);
+              <RetryButton
+                action={async () => {
+                  await retry.current?.();
                 }}
-              >
-                Discard recovered text
-              </Button>
+              />
+              {!file && draft?.path === path && (
+                <Button
+                  onClick={() => {
+                    clearRecoveryDraft(path, textDraftStorage);
+                    offer(null);
+                  }}
+                  tone="danger"
+                  variant="quiet"
+                >
+                  Discard recovered text
+                </Button>
+              )}
             </>
-          )}
-        </div>
+          }
+          title={file ? 'Couldn’t refresh the file' : 'Couldn’t open the file'}
+        >
+          {errorMessage(error)}
+          {!file && draft?.path === path && <pre>{draft.content}</pre>}
+        </EditorNotice>
       )}
       {file && (
         <EditableMarkdown

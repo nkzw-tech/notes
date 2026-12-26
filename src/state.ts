@@ -47,7 +47,6 @@ type Session = WindowLayout & {
   paperTools: boolean;
   prefs: Preferences;
   query: string;
-  saveIssue: 'conflict' | 'error' | null;
   tabs: Array<string>;
   textPath: string | null;
   windowAppearance: WindowAppearance;
@@ -77,7 +76,6 @@ const fields = {
   paperTools: true,
   prefs: true,
   query: true,
-  saveIssue: true,
   sectionExpanded: true,
   sidebarCollapsed: true,
   sidebarWidth: true,
@@ -141,6 +139,16 @@ export function useNotesWindow() {
       browse: setter('library'),
       chooseKind: setter('initialKind'),
       enter: setter('gate'),
+      openFile: (path: string | null, text: boolean) =>
+        change({
+          ...(text ? {} : { activePath: path }),
+          companion: false,
+          documentPaletteScope: null,
+          library: null,
+          mobileNavigationOpen: false,
+          panel: null,
+          textPath: text ? path : null,
+        }),
       setActivePath: setter('activePath'),
       setAttachments: setter('attachments'),
       setClipboardError: setter('clipboardError'),
@@ -156,7 +164,6 @@ export function useNotesWindow() {
       setPaperTools: setter('paperTools'),
       setPrefs: setter('prefs'),
       setQuery: setter('query'),
-      setSaveIssue: setter('saveIssue'),
       setSectionExpanded: setter('sectionExpanded'),
       setSidebarCollapsed: setter('sidebarCollapsed'),
       setSidebarWidth: setter('sidebarWidth'),

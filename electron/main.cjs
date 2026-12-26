@@ -63,9 +63,8 @@ const {
 } = require('./liquid-glass.cjs');
 
 const {
-  readText,
+  createTextReader,
   saveText,
-  listTextFiles,
   normalizeTabs,
   validTextPath,
   resolveText,
@@ -300,7 +299,7 @@ const chooseWorkspace = async (browserWindow, request = {}) => {
   delete session.fileName;
   delete session.textPath;
   delete session.tabs;
-  indexed.delete(session);
+  textReaders.delete(session);
   granted.delete(session);
   session.workspaceRoot = selectedWorkspace;
   delete session.activePath;
@@ -850,43 +849,55 @@ ipcMain.handle('meetings:restore-document', async (event, request) => {
 
 // Only a native picker or Finder drop grants access outside a workspace. The main
 // process owns the index, so a renderer cannot invent a path to read or save.
-const indexed = new WeakMap();
-const indexProject = async (session) => {
-  if (!session?.workspaceRoot || session.fileName) throw Error('Open a project first.');
-  const root = session.workspaceRoot;
-  const files = await listTextFiles(root);
-  if (session.workspaceRoot !== root) throw Error('The project changed.');
-  indexed.set(session, new Set(files));
-  return files;
-};
-ipcMain.handle('notes:index', (event) => {
+const textReaders = new WeakMap();
+ipcMain.handle('notes:index', async (event) => {
   const session = windowSessions.get(event.sender.id);
   if (session?.fileName) return validTextPath(session.fileName, true) ? [session.fileName] : [];
-  return indexProject(session);
+  const workspace = sessionForSender(event.sender);
+  const files = await workspace.textIndex();
+  if (workspace !== sessionForSender(event.sender)) throw Error('The project changed.');
+  return [...files];
 });
-ipcMain.handle('notes:read-text', async (event, path) => {
+async function openText(event, path, preload) {
   const session = windowSessions.get(event.sender.id);
   if (!session?.workspaceRoot) throw Error('Choose a file first.');
   const root = session.workspaceRoot;
   const target = attachedTarget(session.attachments, path);
+  const directory = target?.folder.root ?? root;
+  // Even listing cloud folders can require fetching remote metadata.
+  if (preload && /\/Library\/(Mobile Documents|CloudStorage)(\/|$)/.test(directory)) return;
   if (target) {
     const files = await indexFolder(event.sender, session, target.folder);
     if (!files.has(target.path)) throw Error('File is unavailable or ignored.');
   } else if (session.fileName) {
     if (session.fileName !== path) throw Error('Choose that file in the picker.');
   } else {
-    if (!indexed.has(session)) await indexProject(session);
-    if (!indexed.get(session)?.has(path)) throw Error('File is unavailable or ignored.');
+    const files = await sessionForSender(event.sender).textIndex();
+    if (!files.has(path)) throw Error('File is unavailable or ignored.');
   }
-  const document = target
-    ? await readText(target.folder.root, target.path, 'attachment')
-    : await readText(root, path, !!session.fileName);
+  const file = target?.path ?? path;
+  const scope = target ? 'attachment' : !!session.fileName;
+  if (session.workspaceRoot !== root || (target && !session.attachments?.includes(target.folder))) {
+    throw Error('The folder changed.');
+  }
+  if (!textReaders.has(session)) textReaders.set(session, createTextReader());
+  const reader = textReaders.get(session);
+  if (preload) {
+    reader.preload(directory, file, scope);
+    return;
+  }
+  const document = await reader.open(directory, file, scope);
   if (target && !session.attachments?.includes(target.folder)) throw Error('Folder closed.');
   if (session.workspaceRoot !== root) throw Error('The project changed.');
   const opened = granted.get(session) ?? new Set();
   opened.add(path);
   granted.set(session, opened);
   return { ...document, path };
+}
+ipcMain.handle('notes:read-text', (event, path) => openText(event, path, false));
+ipcMain.on('notes:preload-text', (event, path) => {
+  // Stale search hits, removed folders and unreadable files are normal here.
+  void openText(event, path, true).catch(() => {});
 });
 ipcMain.handle('notes:save-text', async (event, request) => {
   const session = windowSessions.get(event.sender.id);

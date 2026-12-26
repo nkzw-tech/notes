@@ -1,9 +1,9 @@
-import { useCallback, useEffect, useMemo, useRef, type RefObject } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState, type RefObject } from 'react';
 import { isAttached, folderFor, prefix, type AttachedFolder } from './attached.ts';
-import type { MeetingDocument } from './content.ts';
+import type { MeetingDocument, StoredDocument } from './content.ts';
 import { readRecoveryDraft, textDraftStorage } from './draftRecovery.ts';
 import type { EditableMarkdownHandle } from './EditableMarkdown.tsx';
-import { isMarkdown, type Navigation } from './ProjectFiles.tsx';
+import { isMarkdown, needsTextRead, type Navigation } from './ProjectFiles.tsx';
 import { useNotesWindow } from './state.ts';
 
 type Editor = RefObject<EditableMarkdownHandle | null>;
@@ -14,15 +14,8 @@ export function useFileTabs(
   navigate: (path: string | null) => void,
 ) {
   const { actions, state } = useNotesWindow();
-  const {
-    browse,
-    setCompanion,
-    setDocumentPaletteScope,
-    setMobileNavigationOpen,
-    setTabs,
-    setTextPath,
-    show,
-  } = actions;
+  const { openFile, setCompanion, setLoadError, setTabs, setTextPath } = actions;
+  const [openedFile, setOpenedFile] = useState<StoredDocument>();
   const { attachments, tabs, textPath } = state;
   const text = useRef<EditableMarkdownHandle>(null);
   const active = textPath || note;
@@ -84,35 +77,37 @@ export function useFileTabs(
       if (id !== pending.current) {
         return;
       }
-      recordTab(path, closing);
-      setMobileNavigationOpen(false);
-      setDocumentPaletteScope(null);
-      browse(null);
-      show(null);
-      setCompanion(false);
-      if (!path || (isMarkdown(path) && !isAttached(path))) {
-        setTextPath(null);
-        if (path !== note) {
-          navigate(path);
+      // Keep the previous editor mounted while the next file is being read.
+      // A later click or an edit during the read takes precedence.
+      const read = !!path && needsTextRead(path);
+      if (read && path !== textPath) {
+        let next: StoredDocument;
+        try {
+          next = await window.meetings!.readText!(path);
+        } catch (error) {
+          if (id === pending.current) {
+            setLoadError(error instanceof Error ? error.message : 'Could not open the file.');
+          }
+          return;
         }
-      } else {
-        setTextPath(path);
+        if (
+          id !== pending.current ||
+          text.current?.hasUnsavedChanges() ||
+          markdown.current?.hasUnsavedChanges()
+        ) {
+          return;
+        }
+        setOpenedFile(next);
+      } else if (!read) {
+        setOpenedFile(undefined);
+      }
+      recordTab(path, closing);
+      openFile(path, read);
+      if (!read && path !== note) {
+        navigate(path);
       }
     },
-    [
-      browse,
-      flushText,
-      markdown,
-      navigate,
-      note,
-      setCompanion,
-      setDocumentPaletteScope,
-      setMobileNavigationOpen,
-      recordTab,
-      setTextPath,
-      show,
-      textPath,
-    ],
+    [flushText, markdown, navigate, note, openFile, recordTab, setLoadError, textPath],
   );
 
   async function closeFolder(folder: AttachedFolder) {
@@ -127,6 +122,7 @@ export function useFileTabs(
     }
     setTabs((prev) => prev.filter((path) => !belongs(path)));
     if (current) {
+      setOpenedFile(undefined);
       const file = window.meetings?.fileName;
       setTextPath(file && !isMarkdown(file) ? file : null);
       setCompanion(false);
@@ -200,5 +196,5 @@ export function useFileTabs(
     open: (path) => void switchFile(path),
     tabs: visible,
   };
-  return { closeFolder, flushText, nav, recordTab, switchFile, text };
+  return { closeFolder, flushText, nav, openedFile, recordTab, switchFile, text };
 }

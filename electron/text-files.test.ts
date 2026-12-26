@@ -17,6 +17,7 @@ import { afterEach, beforeEach, expect, test } from 'vite-plus/test';
 
 const require = createRequire(import.meta.url);
 const {
+  createTextReader,
   formatText,
   listTextFiles,
   readText,
@@ -211,4 +212,21 @@ test('indexes visible attached Markdown with code, keeping workspace and ignored
   expect(await readFile(join(project, path), 'utf8')).toBe('updated\n');
   expect(await readFile(join(root, path), 'utf8')).toBe('note');
   await expect(readText(project, '../README.md', 'attachment')).rejects.toThrow();
+});
+
+test('speculative reads tolerate missing files and revalidate changes and links before opening', async () => {
+  const reader = createTextReader();
+  const path = 'sample.ts';
+  const target = join(root, path);
+  await expect(reader.preload(root, path)).resolves.toBeNull();
+  await writeFile(target, 'first');
+  expect((await reader.open(root, path)).content).toBe('first');
+  await reader.preload(root, path);
+  await writeFile(target, 'changed');
+  expect((await reader.open(root, path)).content).toBe('changed');
+  await reader.preload(root, path);
+  await rm(target);
+  await writeFile(join(root, 'other.ts'), 'other');
+  await symlink('other.ts', target);
+  await expect(reader.open(root, path)).rejects.toThrow('Linked files');
 });

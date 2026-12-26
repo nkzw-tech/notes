@@ -41,6 +41,7 @@ let initialWorkspace = ipcRenderer.invoke('meetings:load-workspace');
 // Keep a failed request available for the renderer to report without an
 // unhandled rejection if the editor bundle is still loading.
 void initialWorkspace.catch(() => {});
+if (bootstrap.textPath) ipcRenderer.send('notes:preload-text', bootstrap.textPath);
 let rendererReady = false;
 
 const applyAppearance = () => {
@@ -109,6 +110,7 @@ const meetings = {
   textPath: bootstrap.textPath,
   tabs: bootstrap.tabs,
   listTextFiles: () => ipcRenderer.invoke('notes:index'),
+  preloadText: (path) => ipcRenderer.send('notes:preload-text', path),
   readText: (path) => ipcRenderer.invoke('notes:read-text', path),
   saveText: (request) => ipcRenderer.invoke('notes:save-text', request),
   onTextChange: (callback) => listen('notes:text-changed', callback),

@@ -16,6 +16,11 @@ type SaveDocumentResult =
 
 declare global {
   interface Window {
+    ideeSidebarPan?: (
+      phase: 'start' | 'move' | 'end' | 'cancel',
+      distance: number,
+      velocity: number,
+    ) => void;
     meetings?: {
       attachments?: Array<import('./attached.ts').AttachedFolder>;
       cancelClose?: () => void;
@@ -76,11 +81,13 @@ declare global {
           reveal?: boolean;
         }) => void,
       ) => () => void;
+      onSidebarPan?: (open: boolean, pan: NonNullable<Window['ideeSidebarPan']>) => () => void;
       onTextChange?: (callback: (path: string) => void) => () => void;
       onWorkspaceMetadataChange: (
         callback: (change: WorkspaceMetadataChangeEvent) => void,
       ) => () => void;
       openMarkdown?: () => Promise<void>;
+      preloadText?: (path: string) => void;
       project?: boolean;
       readText?: (path: string) => Promise<StoredDocument>;
       readyToClose: () => void;

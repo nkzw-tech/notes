@@ -1,7 +1,10 @@
 import { Button, Popover } from '@nkzw/design';
+import { CircleNotchIcon } from '@phosphor-icons/react/CircleNotch';
 import { CloudIcon } from '@phosphor-icons/react/Cloud';
+import { CloudArrowDownIcon } from '@phosphor-icons/react/CloudArrowDown';
 import { CloudWarningIcon } from '@phosphor-icons/react/CloudWarning';
 import { useCallback, useEffect, useRef, useState } from 'react';
+import { EditorNotice, EditorOverlay, errorMessage } from './EditorNotice.tsx';
 import './cloud.css';
 
 export type CloudState = {
@@ -20,8 +23,23 @@ export type CloudState = {
 type Action = 'status' | 'download' | 'keep' | 'refresh';
 export type CloudRequest = (path: string, action: Action) => Promise<CloudState>;
 
+const downloadTimeout = 30_000;
+const stalled = 'iCloud is taking longer than usual.';
+
 function blocksEditing(state: CloudState) {
   return !!(state.conflict || state.readOnly || state.missing);
+}
+
+// A delivered document supersedes the placeholder, but only a successful
+// iCloud check can clear a conflict or a read-only share.
+function currentState(
+  snapshot: { placeholder?: boolean; state: CloudState },
+  placeholder: boolean,
+) {
+  const { state } = snapshot;
+  return snapshot.placeholder && !placeholder
+    ? { conflict: state.conflict, readOnly: state.readOnly }
+    : state;
 }
 
 // A save changes the file hash while iCloud is still catching up. Check on
@@ -30,7 +48,9 @@ export function useCloud(path: string, placeholder: boolean) {
   const [snapshot, set] = useState<{
     checks?: number;
     path: string;
+    placeholder?: boolean;
     quiet?: boolean;
+    requestedAt?: number;
     state: CloudState;
   }>();
   const inFlight = useRef<{ path: string; placeholder: boolean } | null>(null);
@@ -53,19 +73,55 @@ export function useCloud(path: string, placeholder: boolean) {
       try {
         state = await request(path, action);
       } catch {
-        state = { error: 'Could not check iCloud.' };
+        state = {
+          error:
+            action === 'download' ? 'Could not start the download.' : 'Could not check iCloud.',
+        };
       }
       if (job !== inFlight.current) {
         return;
       }
       inFlight.current = null;
+      const now = Date.now();
       set((previous) => {
-        const prior = previous?.path === path ? previous.state : undefined;
+        const last = previous?.path === path ? previous : undefined;
+        const prior = last && currentState(last, placeholder);
+        // iCloud acknowledges the request before it starts transferring. Keep
+        // the same action busy until the workspace actually delivers the note.
+        if (placeholder || state.missing) {
+          const requestedAt = action === 'download' ? now : last?.requestedAt;
+          if (state.error) {
+            return { path, placeholder, requestedAt, state: { ...prior, ...state } };
+          }
+          // A successful status lookup alone does not resolve a failed download.
+          if (
+            background &&
+            state.missing &&
+            !state.downloading &&
+            last?.requestedAt !== undefined &&
+            last.state.error
+          ) {
+            return last;
+          }
+          if (requestedAt !== undefined || state.downloading) {
+            const since = requestedAt ?? now;
+            return {
+              path,
+              placeholder,
+              requestedAt: since,
+              state:
+                now - since >= downloadTimeout
+                  ? { ...state, error: stalled }
+                  : { ...state, downloading: true },
+            };
+          }
+          return { path, placeholder, state };
+        }
         // A failed lookup cannot tell us that a pending conflict is resolved.
         if (state.error && !state.cloud && prior && blocksEditing(prior)) {
           return { path, state: { ...prior, ...state } };
         }
-        if (background && !placeholder && !blocksEditing(state) && !state.kept) {
+        if (background && !blocksEditing(state) && !state.kept) {
           if (!state.error && !state.excluded && !state.stale && !state.pending) {
             return undefined;
           }
@@ -110,20 +166,63 @@ export function useCloud(path: string, placeholder: boolean) {
       document.removeEventListener('visibilitychange', poll);
     };
   }, [check, path, request, placeholder]);
-  const state = snapshot?.path === path && !snapshot.quiet ? snapshot.state : {};
+  const state =
+    snapshot?.path === path && !snapshot.quiet ? currentState(snapshot, placeholder) : {};
   return { check, readOnly: blocksEditing(state), state };
+}
+
+function DownloadButton({
+  action,
+  busy,
+  children = 'Download',
+}: {
+  action: () => Promise<void>;
+  busy: boolean;
+  children?: string;
+}) {
+  return (
+    <Button
+      action={action}
+      aria-busy={busy}
+      className="cloudDownload"
+      disabled={busy}
+      icon={
+        <span>
+          <CloudArrowDownIcon />
+          <CircleNotchIcon />
+        </span>
+      }
+    >
+      {children}
+    </Button>
+  );
 }
 
 export function CloudNotice({
   check,
-  placeholder = false,
+  filename,
   state,
 }: {
   check: (action: Action) => Promise<void>;
-  placeholder?: boolean;
+  filename?: string;
   state: CloudState;
 }) {
-  const missing = placeholder || state.missing;
+  const missing = !!filename || state.missing;
+  const downloading = !!state.downloading && !state.error;
+  const download = missing && (
+    <DownloadButton action={() => check('download')} busy={downloading} />
+  );
+  if (filename) {
+    return (
+      <div className="app-state cloudPlaceholder">
+        <CloudIcon size={36} />
+        <strong>{filename}</strong>
+        <span role="status">{downloading ? 'Downloading from iCloud…' : 'Stored in iCloud'}</span>
+        {download}
+        {state.error && <small role="alert">{errorMessage(state.error)}</small>}
+      </div>
+    );
+  }
   if (!missing && !blocksEditing(state) && !state.kept) {
     const warning =
       state.error ||
@@ -138,50 +237,65 @@ export function CloudNotice({
       return null;
     }
     return (
-      <div className="cloudWarning">
-        <Popover
-          align="end"
-          label="iCloud sync"
-          side="top"
-          trigger={
-            <Button
-              aria-label="Check iCloud sync"
-              icon={<CloudWarningIcon />}
-              iconOnly
-              title={warning}
-            />
-          }
-        >
-          <div className="nkzw-stack cloudDetails">
-            <span>{warning}</span>
-            <Button action={() => check('status')}>Check again</Button>
-          </div>
-        </Popover>
-      </div>
+      <EditorOverlay>
+        <div className="cloudWarning">
+          <Popover
+            align="end"
+            label="iCloud sync"
+            side="top"
+            trigger={
+              <Button
+                aria-label="Check iCloud sync"
+                icon={<CloudWarningIcon />}
+                iconOnly
+                title={warning}
+              />
+            }
+          >
+            <div className="nkzw-stack cloudDetails">
+              <span>{warning}</span>
+              <Button action={() => check('status')}>Check again</Button>
+            </div>
+          </Popover>
+        </div>
+      </EditorOverlay>
     );
   }
-  const message = state.kept
+  const title = state.kept
     ? 'Other versions saved beside this note.'
-    : state.error ||
-      (missing
-        ? state.downloading
-          ? 'Downloading from iCloud…'
-          : 'Download this note from iCloud to use it offline.'
-        : state.readOnly
-          ? 'You have view-only access. Ask the owner for permission to edit.'
-          : 'iCloud has other versions. Keep each as a separate note before saving.');
+    : missing
+      ? downloading
+        ? 'Downloading from iCloud…'
+        : 'This note is in iCloud'
+      : state.readOnly
+        ? 'View-only access'
+        : 'iCloud has other versions';
   return (
-    <div className="ideeCloud" role={state.kept || state.downloading ? 'status' : 'alert'}>
-      <CloudIcon size={20} />
-      <span>{message}</span>
-      {state.conflict && !missing && !state.readOnly ? (
-        <Button action={() => check('keep')}>Keep all versions</Button>
-      ) : missing && (!state.downloading || state.error) ? (
-        <Button action={() => check('download')}>Download</Button>
-      ) : state.error || state.readOnly ? (
-        <Button action={() => check('status')}>Check again</Button>
-      ) : null}
-    </div>
+    <EditorNotice
+      actions={
+        state.conflict && !missing && !state.readOnly ? (
+          <Button action={() => check('keep')} shimmer>
+            Keep all versions
+          </Button>
+        ) : missing ? (
+          download
+        ) : state.error || state.readOnly ? (
+          <Button action={() => check('status')} shimmer>
+            Check again
+          </Button>
+        ) : null
+      }
+      icon={state.error ? <CloudWarningIcon /> : <CloudIcon />}
+      kind={state.kept || downloading ? 'info' : 'conflict'}
+      title={title}
+    >
+      {(state.error && errorMessage(state.error)) ||
+        (state.readOnly
+          ? 'Ask the owner for permission to edit.'
+          : state.conflict && !missing
+            ? 'Keep each version as a separate note before saving.'
+            : null)}
+    </EditorNotice>
   );
 }
 
@@ -190,42 +304,65 @@ export function OfflineNotes({
 }: {
   documents: ReadonlyArray<{ hash: string; path: string }>;
 }) {
-  const [message, set] = useState('');
+  const [batch, setBatch] = useState<{
+    failed: Set<string>;
+    paths: Set<string>;
+    stalled?: boolean;
+  }>();
   const request = window.meetings?.cloud;
-  if (!request) {
-    return null;
-  }
   const missing = documents.filter((doc) => doc.hash === 'cloud-only');
-  if (!missing.length && !message) {
+  const remaining = missing.filter(({ path }) => batch?.paths.has(path));
+  const failed = remaining.filter(({ path }) => batch?.failed.has(path)).length;
+  const busy = !!batch && !batch.stalled && remaining.length > failed;
+
+  // Reset the timeout on actual progress, even for large batches.
+  useEffect(() => {
+    if (!busy) {
+      return;
+    }
+    const timer = window.setTimeout(() => {
+      setBatch((current) => current && { ...current, stalled: true });
+    }, downloadTimeout);
+    return () => window.clearTimeout(timer);
+  }, [busy, remaining.length]);
+
+  if (!request || (!missing.length && !batch)) {
     return null;
   }
+  const status = !batch
+    ? ''
+    : busy
+      ? batch.paths.size - remaining.length + ' of ' + batch.paths.size + ' notes downloaded'
+      : failed
+        ? 'Some notes couldn’t be downloaded.'
+        : remaining.length
+          ? stalled
+          : 'Notes available offline.';
   return (
-    <div className="col">
+    <div className="col cloudBatch">
       {missing.length > 0 && (
-        <Button
+        <DownloadButton
           action={async () => {
-            let failures = 0;
-            for (const doc of missing) {
+            const paths = new Set(missing.map(({ path }) => path));
+            const failures = new Set<string>();
+            for (const path of paths) {
               try {
-                const result = await request(doc.path, 'download');
+                const result = await request(path, 'download');
                 if (result.error) {
-                  failures++;
+                  failures.add(path);
                 }
               } catch {
-                failures++;
+                failures.add(path);
               }
             }
-            set(
-              failures
-                ? 'Some downloads could not start. Check iCloud and retry.'
-                : 'Downloads requested. Use Keep Downloaded in Finder or Files to keep files offline.',
-            );
+            setBatch({ failed: failures, paths });
           }}
+          busy={busy}
         >
           Download remaining notes
-        </Button>
+        </DownloadButton>
       )}
-      {message && <small role="status">{message}</small>}
+      <small role="status">{status}</small>
     </div>
   );
 }

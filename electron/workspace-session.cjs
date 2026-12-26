@@ -1,5 +1,6 @@
 // @ts-check
 
+const { listTextFiles } = require('./text-files.cjs');
 const { existsSync, watch } = require('node:fs');
 const { dirname, resolve } = require('node:path');
 const {
@@ -198,6 +199,21 @@ const createWorkspaceSession = (
     }, 40);
   };
 
+  // All windows on this root can reuse the same inventory. File contents
+  // still go through the per-window reader and permission checks.
+  let index;
+  const textIndex = () => {
+    if (!workspaceRoot || fileName) throw Error('Open a project first.');
+    if (!index) {
+      const request = listTextFiles(workspaceRoot).then((paths) => new Set(paths));
+      index = request;
+      request.catch(() => {
+        if (index === request) index = undefined;
+      });
+    }
+    return index;
+  };
+
   const startWorkspaceWatchers = () => {
     if (!workspaceRoot) {
       return;
@@ -206,7 +222,10 @@ const createWorkspaceSession = (
     const watcher = watch(
       workspaceRoot,
       { persistent: false, recursive: !fileName },
-      (_event, filename) => {
+      (event, filename) => {
+        if (!filename || event === 'rename' || String(filename).endsWith('.gitignore')) {
+          index = undefined;
+        }
         if (!filename) {
           notifyText?.();
           void reconcileWorkspaceDocuments();
@@ -219,6 +238,7 @@ const createWorkspaceSession = (
       },
     );
     watcher.on('error', (error) => {
+      index = undefined;
       console.error('Failed to watch notes:', errorMessage(error));
       void reconcileWorkspaceDocuments();
     });
@@ -391,6 +411,7 @@ const createWorkspaceSession = (
     saveDocument,
     saveDocumentSync,
     stopWorkspaceWatchers,
+    textIndex,
   };
 };
 

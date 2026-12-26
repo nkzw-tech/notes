@@ -154,6 +154,125 @@ test('opens on primary pointer press without waiting for release, with a keyboar
   expect(isOpen()).toBe(false);
 });
 
+const touch = (target: Element, type: string, x: number, time: number, y = 200, count = 1) => {
+  const event = new Event(type, { bubbles: true, cancelable: true });
+  Object.defineProperties(event, {
+    timeStamp: { value: time },
+    touches: { value: Array.from({ length: count }, () => ({ clientX: x, clientY: y })) },
+  });
+  target.dispatchEvent(event);
+  return event.defaultPrevented;
+};
+
+test('the narrow sidebar tracks the finger and settles on distance or a quick flick', async () => {
+  await render();
+  const main = document.querySelector('main')!;
+  const sidebar = document.querySelector<HTMLElement>('#sidebar')!;
+  const backdrop = document.querySelector<HTMLElement>('.sidebar-backdrop')!;
+  vi.spyOn(sidebar, 'getBoundingClientRect').mockImplementation(
+    () => new DOMRect(isOpen() ? 0 : -310, 0, 310, 800),
+  );
+  touch(main, 'touchstart', 85, 0);
+  expect(touch(main, 'touchmove', 240, 200)).toBe(true);
+  expect(sidebar.style.transform).toBe('translateX(-50%)');
+  expect(backdrop.style.opacity).toBe('0.5');
+  expect(isOpen()).toBe(false);
+  await act(async () => {
+    touch(main, 'touchend', 240, 340);
+  });
+  expect(isOpen()).toBe(true);
+  expect(sidebar.style.transform).toBe('');
+  expect(menu().getAttribute('aria-expanded')).toBe('true');
+  touch(sidebar, 'touchstart', 250, 400);
+  touch(sidebar, 'touchmove', 201, 443);
+  await act(async () => {
+    touch(sidebar, 'touchend', 201, 450);
+  });
+  expect(isOpen()).toBe(false);
+  expect(flush).not.toHaveBeenCalled();
+});
+
+test('iOS uses one native pan, including its final distance and release velocity', async () => {
+  let pan!: NonNullable<Window['ideeSidebarPan']>;
+  const unsubscribe = vi.fn();
+  const onSidebarPan = vi.fn((_open: boolean, next: typeof pan) => {
+    pan = next;
+    return unsubscribe;
+  });
+  vi.stubGlobal('meetings', {
+    onChooseWorkspaceRequested: vi.fn(),
+    onCloseBlocked: vi.fn(),
+    onSidebarPan,
+  });
+  await render();
+  const sidebar = document.querySelector<HTMLElement>('#sidebar')!;
+  vi.spyOn(sidebar, 'getBoundingClientRect').mockImplementation(
+    () => new DOMRect(isOpen() ? 0 : -310, 0, 310, 800),
+  );
+  expect(onSidebarPan).toHaveBeenLastCalledWith(false, pan);
+  const main = document.querySelector('main')!;
+  touch(main, 'touchstart', 5, 0);
+  expect(touch(main, 'touchmove', 220, 150)).toBe(false);
+  pan('start', 12, 240);
+  pan('move', 155, 400);
+  expect(sidebar.style.transform).toBe('translateX(-50%)');
+  pan('cancel', 155, 0);
+  expect(sidebar.style.transform).toBe('');
+  expect(isOpen()).toBe(false);
+  pan('start', 15, 800);
+  await act(async () => {
+    pan('end', 65, 750);
+    // No snap to the closed position while the new Fate state is in flight.
+    expect(sidebar.style.transform).not.toBe('');
+    expect(
+      Number(document.querySelector<HTMLElement>('.sidebar-backdrop')!.style.opacity),
+    ).toBeCloseTo(65 / 310);
+  });
+  expect(sidebar.style.transform).toBe('');
+  expect(isOpen()).toBe(true);
+  expect(unsubscribe).toHaveBeenCalled();
+  expect(onSidebarPan).toHaveBeenLastCalledWith(true, pan);
+  pan('start', -20, -100);
+  await act(async () => {
+    pan('end', -170, 0);
+    expect(sidebar.style.transform).not.toBe('');
+  });
+  expect(sidebar.style.transform).toBe('');
+  expect(isOpen()).toBe(false);
+});
+
+test('scrolling, selection, cancellation and short pulls leave the drawer closed', async () => {
+  await render();
+  const main = document.querySelector('main')!;
+  const sidebar = document.querySelector<HTMLElement>('#sidebar')!;
+  vi.spyOn(sidebar, 'getBoundingClientRect').mockImplementation(
+    () => new DOMRect(isOpen() ? 0 : -310, 0, 310, 800),
+  );
+  for (const [x, y, time, count] of [
+    [120, 200, 40, 1],
+    [10, 480, 40, 1],
+    [10, 200, 400, 1],
+    [10, 200, 40, 2],
+  ]) {
+    touch(main, 'touchstart', x, 0);
+    expect(touch(main, 'touchmove', 220, time, y, count)).toBe(false);
+  }
+  touch(main, 'touchstart', 8, 0);
+  touch(main, 'touchmove', 280, 60);
+  touch(main, 'touchcancel', 280, 70);
+  expect(sidebar.style.transform).toBe('');
+  touch(main, 'touchstart', 8, 0);
+  touch(main, 'touchmove', 88, 60);
+  await act(async () => {
+    touch(main, 'touchend', 88, 250);
+  });
+  expect(isOpen()).toBe(false);
+  width = 1100;
+  touch(main, 'touchstart', 8, 0);
+  expect(touch(main, 'touchmove', 260, 50)).toBe(false);
+  expect(isCollapsed()).toBe(false);
+});
+
 test('ignores unrelated shortcut modifiers', async () => {
   await render();
   for (const modifiers of [{ metaKey: true }, { altKey: true, metaKey: true, shiftKey: true }]) {
@@ -463,6 +582,7 @@ test.each([390, 1100])(
 
 test('an attached tree waits for expansion and only reveals one level', async () => {
   width = 1000;
+  const preloadText = vi.fn();
   const listFolder = vi.fn(async () => ['src/feature/main.ts', 'README.md']);
   vi.stubGlobal('meetings', {
     attachments: [{ id: 'sample', mode: 'Markdown', name: 'Sample', view: 'tree' }],
@@ -470,6 +590,7 @@ test('an attached tree waits for expansion and only reveals one level', async ()
     onChooseWorkspaceRequested: vi.fn(),
     onCloseBlocked: vi.fn(),
     onFolderIndex: vi.fn(() => () => {}),
+    preloadText,
   });
   await render();
   const section = document.querySelector('[data-attachment="sample"]')!;
@@ -482,6 +603,12 @@ test('an attached tree waits for expansion and only reveals one level', async ()
   expect(section.textContent).toContain('src');
   expect(section.textContent).not.toContain('feature');
   expect(section.textContent).not.toContain('main.ts');
+  const row = section.querySelector<HTMLButtonElement>('[role=treeitem]:last-child')!;
+  expect(preloadText).not.toHaveBeenCalled();
+  await act(async () => row.dispatchEvent(new MouseEvent('pointerover', { bubbles: true })));
+  expect(preloadText).toHaveBeenCalledExactlyOnceWith(':sample/README.md');
+  expect(flush).not.toHaveBeenCalled();
+  expect(window.location.hash).toBe('#/docs/todo.md');
 });
 
 const tabs = () =>
@@ -546,3 +673,35 @@ test.each([true, false])(
     expect(document.querySelector('[role="dialog"]')).toBeNull();
   },
 );
+
+test('a slow text open keeps the note visible and cannot replace a later selection', async () => {
+  width = 1180;
+  flush.mockResolvedValue(true);
+  const pending = Promise.withResolvers<unknown>();
+  const readText = vi.fn(() => pending.promise);
+  const preloadText = vi.fn();
+  vi.stubGlobal('meetings', {
+    listTextFiles: vi.fn(async () => ['sample.ts']),
+    onChooseWorkspaceRequested: vi.fn(),
+    onCloseBlocked: vi.fn(),
+    preloadText,
+    readText,
+    tabs: ['sample.ts', 'docs/todo.md'],
+  });
+  await render();
+  const editor = document.querySelector('textarea')!;
+  const tab = document.querySelector<HTMLButtonElement>('.fileTabs [aria-label="sample.ts"]')!;
+  await act(async () => tab.focus());
+  expect(preloadText).toHaveBeenCalledWith('sample.ts');
+  expect(readText).not.toHaveBeenCalled();
+  await act(async () => tab.click());
+  expect(readText).toHaveBeenCalledOnce();
+  expect(document.querySelector('textarea')).toBe(editor);
+  expect(active()).toBe('docs/todo.md');
+  await act(async () =>
+    document.querySelector<HTMLButtonElement>('.fileTabs [aria-current]')!.click(),
+  );
+  await act(async () => pending.reject(new Error('Stale read')));
+  expect(document.body.textContent).not.toContain('Stale read');
+  expect(document.querySelector('textarea')).toBe(editor);
+});

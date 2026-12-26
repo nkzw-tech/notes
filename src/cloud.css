@@ -1,45 +1,72 @@
-.ideeCloud {
-  display: flex;
-  align-items: center;
-  gap: var(--nkzw-space-12);
-  flex-wrap: wrap;
-  padding: var(--nkzw-space-12) var(--nkzw-space-16);
-  margin: 0;
-  max-width: min(640px, calc(100% - 32px));
-  background: color-mix(in srgb, var(--nkzw-accent) 7%, var(--nkzw-surface));
-  border: 1px solid color-mix(in srgb, var(--nkzw-accent) 18%, transparent);
-  border-radius: var(--nkzw-panel-radius);
-  font-size: 14px;
-  line-height: 1.5;
-}
-.ideeCloud > svg {
-  color: var(--nkzw-accent);
-  flex: none;
-}
-.ideeCloud > span {
-  flex: 1 1 180px;
-}
-
 .cloudDetails {
   max-width: min(280px, 100vw - 64px);
   overflow-wrap: anywhere;
 }
-.cloudWarning,
-.ideeCloud {
-  position: absolute;
-  bottom: calc(var(--nkzw-space-16) + env(safe-area-inset-bottom, 0px));
-  z-index: 4;
-}
 .cloudWarning {
-  right: var(--nkzw-space-16);
+  align-self: end;
 }
-.ideeCloud {
-  left: 50%;
-  transform: translateX(-50%);
-  width: max-content;
+.app-state.cloudPlaceholder {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  grid-template-rows: 1fr auto auto auto auto 1fr;
+  justify-items: center;
   overflow-wrap: anywhere;
-  box-shadow: 0 4px 20px #0001;
+  min-height: 0;
+  overflow: auto;
 }
-.main:has(> .deskFoot) :is(.cloudWarning, .ideeCloud) {
-  bottom: calc(60px + env(safe-area-inset-bottom, 0px));
+.cloudPlaceholder::before {
+  content: '';
+}
+.cloudPlaceholder > svg {
+  color: var(--nkzw-accent);
+}
+.cloudPlaceholder strong {
+  color: var(--nkzw-text);
+  font-size: 18px;
+}
+.cloudPlaceholder > span,
+.cloudPlaceholder small {
+  font-size: 14px;
+  line-height: 1.5;
+}
+.cloudPlaceholder .cloudDownload {
+  margin-top: var(--nkzw-space-8);
+}
+.cloudPlaceholder small {
+  align-self: start;
+  max-width: 36ch;
+}
+@media (pointer: coarse) {
+  .cloudDownload {
+    min-height: 44px;
+  }
+}
+.cloudDownload[aria-busy='true'] {
+  opacity: 1;
+}
+.cloudDownload[aria-busy='true'] svg:last-child {
+  color: var(--nkzw-accent);
+}
+.cloudDownload .nkzw-button-icon > span {
+  display: grid;
+}
+.cloudDownload svg {
+  grid-area: 1 / 1;
+}
+.cloudDownload[aria-busy='true'] svg:first-child,
+.cloudDownload:not([aria-busy='true']) svg:last-child {
+  visibility: hidden;
+}
+.cloudBatch small {
+  min-height: 1.5em;
+}
+@media (prefers-reduced-motion: no-preference) {
+  .cloudDownload[aria-busy='true'] svg:last-child {
+    animation: downloadSpin 800ms linear infinite;
+  }
+}
+@keyframes downloadSpin {
+  to {
+    transform: rotate(1turn);
+  }
 }

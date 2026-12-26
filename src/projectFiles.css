@@ -41,16 +41,6 @@
   min-width: 0;
   overflow: hidden;
 }
-.textPane .notes-editor-notice {
-  overflow: auto;
-  max-height: 64%;
-  flex-shrink: 0;
-}
-.textPane .notes-editor-notice pre {
-  max-width: 100%;
-  overflow: auto;
-  user-select: text;
-}
 .main:has(.fileTabs, .textPane) {
   container: desk / inline-size;
 }

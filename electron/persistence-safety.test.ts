@@ -73,6 +73,8 @@ const loadMainHarness = (
 
   const readDocument = vi.fn<(root: string, path: string) => Promise<StoredDocument>>();
   const listDocuments = vi.fn().mockResolvedValue([]);
+  const listTextFiles = vi.fn().mockResolvedValue(['main.ts']);
+  const preload = vi.fn();
   const writeDocumentSync =
     vi.fn<
       (request: { baseHash: string; content: string; path: string; root: string }) => StoredDocument
@@ -275,6 +277,13 @@ const loadMainHarness = (
         inspectFolder: async () => ({ paths: ['Plan.md'], populated: true }),
         organizeFolder: vi.fn(),
       };
+    if (specifier === './text-files.cjs') {
+      return {
+        ...require(specifier),
+        listTextFiles,
+        createTextReader: () => ({ preload }),
+      };
+    }
     if (specifier === './workspace-session.cjs') {
       const nestedModule = { exports: {} };
       vm.runInNewContext(readFileSync(join(electronDirectory, 'workspace-session.cjs'), 'utf8'), {
@@ -368,6 +377,8 @@ const loadMainHarness = (
     nativeTheme: electron.nativeTheme,
     systemPreferences: electron.systemPreferences,
     listDocuments,
+    listTextFiles,
+    preload,
     readDocument,
     showOpenDialog,
     sentChanges,
@@ -630,6 +641,31 @@ describe('Electron persistence safety', () => {
       activePath: 'docs/current.md',
     });
     expect(harness.writeWindowState).not.toHaveBeenCalled();
+  });
+
+  test('preloading only reads indexed paths and never authorizes a save', async () => {
+    const harness = loadMainHarness();
+    const event = { sender: harness.windows[0]!.webContents };
+    const index = harness.ipcHandlers.get('notes:index')!;
+    const preview = harness.ipcListeners.get('notes:preload-text')!;
+    const save = harness.ipcHandlers.get('notes:save-text')!;
+    await Promise.all([index(event), index(event)]);
+    preview(event, 'main.ts');
+    preview(event, 'unlisted.ts');
+    await index(event);
+    expect(harness.listTextFiles).toHaveBeenCalledOnce();
+    expect(harness.preload).toHaveBeenCalledExactlyOnceWith(
+      '/tmp/notes-workspace',
+      'main.ts',
+      false,
+    );
+    await expect(save(event, { path: 'main.ts' })).rejects.toThrow('Open the file before saving.');
+    harness.listTextFiles.mockResolvedValueOnce(['new.ts']);
+    harness.watcherCallbacks[0]('rename', 'new.ts');
+    expect(await index(event)).toEqual(['new.ts']);
+    harness.listTextFiles.mockResolvedValueOnce([]);
+    harness.watcherCallbacks[0]('change', '.gitignore');
+    expect(await index(event)).toEqual([]);
   });
 
   test('shares simultaneous startup reads without retaining a stale snapshot', async () => {

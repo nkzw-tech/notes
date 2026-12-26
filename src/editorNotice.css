@@ -1,0 +1,122 @@
+.editorMessages {
+  --notice-gap: var(--nkzw-space-16);
+  position: absolute;
+  z-index: 5;
+  inset-inline: 0;
+  bottom: var(--keyboard-inset, 0px);
+  max-height: min(48%, 100% - var(--titlebar-height) - var(--keyboard-inset, 0px));
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: var(--nkzw-space-8);
+  padding: var(--notice-gap);
+  overflow: auto;
+  overscroll-behavior: contain;
+  pointer-events: none;
+  scrollbar-width: none;
+}
+.editorMessages:empty {
+  display: none;
+}
+.main:has(.deskFoot) .editorMessages {
+  bottom: max(44px, var(--keyboard-inset, 0px));
+}
+.editorMessages > * {
+  pointer-events: auto;
+  flex: none;
+}
+.editorNotice {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: var(--nkzw-space-12);
+  padding: var(--nkzw-space-12);
+  width: fit-content;
+  max-width: min(100%, 560px);
+  font-size: 14px;
+  line-height: 1.4;
+}
+.noticeText {
+  display: flex;
+  align-items: flex-start;
+  gap: var(--nkzw-space-8);
+  min-width: 0;
+  flex: 1 1 200px;
+}
+.noticeText > span {
+  color: var(--nkzw-accent);
+  display: flex;
+  font-size: 20px;
+}
+.noticeText > div {
+  min-width: 0;
+  flex: 1;
+}
+.noticeText > .nkzw-button {
+  margin: -6px;
+}
+.noticeDetail {
+  color: var(--nkzw-muted);
+  font-size: 13px;
+  margin-top: var(--nkzw-space-4);
+}
+.noticeDetail pre,
+.conflictReview pre {
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  font: 13px/1.5 var(--nkzw-mono);
+  margin: 0;
+  user-select: text;
+}
+.noticeDetail pre {
+  max-height: 8lh;
+  overflow: auto;
+}
+.noticeActions {
+  display: flex;
+  gap: var(--nkzw-space-8);
+  flex-wrap: wrap;
+  max-width: 100%;
+  margin-inline-start: auto;
+}
+.noticeActions .nkzw-button {
+  max-width: 100%;
+  white-space: normal;
+}
+@media (pointer: coarse) {
+  .noticeActions .nkzw-button {
+    min-height: 44px;
+  }
+}
+
+.conflictReview .nkzw-dialog-content {
+  display: flex;
+  flex-direction: column;
+  gap: var(--nkzw-space-16);
+}
+.conflictReview .nkzw-dialog-content > * {
+  flex: none;
+}
+.conflictReview .noticeActions {
+  margin-inline: 0;
+}
+.compare {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 210px), 1fr));
+  gap: var(--nkzw-space-12);
+}
+.compare button {
+  --nkzw-card-padding: var(--nkzw-space-12);
+  min-width: 0;
+  box-shadow: none;
+}
+.compare button[aria-pressed='true'] {
+  border-color: var(--nkzw-accent);
+}
+.compare button > span {
+  display: block;
+  margin-top: var(--nkzw-space-8);
+  font: 13px/1.5 var(--nkzw-mono);
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}

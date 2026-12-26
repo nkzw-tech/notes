@@ -5,17 +5,38 @@ import WebKit
 
 @main
 final class Application: UIResponder, UIApplicationDelegate {
-  var window: UIWindow?
   func application(
     _ application: UIApplication,
     didFinishLaunchingWithOptions options: [UIApplication.LaunchOptionsKey: Any]? = nil
   ) -> Bool {
     // Cancel requests left on this device by earlier versions of Notes.
     UNUserNotificationCenter.current().removeAllPendingNotificationRequests()
-    window = UIWindow(frame: UIScreen.main.bounds)
-    window?.rootViewController = IdeeController()
-    window?.makeKeyAndVisible()
     return true
+  }
+
+  func application(
+    _ application: UIApplication,
+    configurationForConnecting session: UISceneSession,
+    options: UIScene.ConnectionOptions
+  ) -> UISceneConfiguration {
+    let configuration = UISceneConfiguration(name: nil, sessionRole: session.role)
+    configuration.delegateClass = SceneDelegate.self
+    return configuration
+  }
+}
+
+final class SceneDelegate: UIResponder, UIWindowSceneDelegate {
+  var window: UIWindow?
+
+  func scene(
+    _ scene: UIScene, willConnectTo session: UISceneSession,
+    options: UIScene.ConnectionOptions
+  ) {
+    guard let scene = scene as? UIWindowScene else { return }
+    let window = UIWindow(windowScene: scene)
+    window.rootViewController = IdeeController()
+    self.window = window
+    window.makeKeyAndVisible()
   }
 }
 
@@ -25,8 +46,11 @@ final class Resources: NSObject, WKURLSchemeHandler {
       guard let url = task.request.url, url.host == "app" else {
         throw Problem("Invalid resource.")
       }
-      let dist = Bundle.main.bundleURL.appendingPathComponent("dist")
-      let item = dist.appendingPathComponent(url.path).standardizedFileURL
+      // On device the bundle may be under /private/var while Foundation
+      // returns /var for a standardized child. Compare canonical paths.
+      let dist = Bundle.main.bundleURL.appendingPathComponent("dist", isDirectory: true)
+        .resolvingSymlinksInPath()
+      let item = dist.appendingPathComponent(url.path).resolvingSymlinksInPath()
       guard item.path.hasPrefix(dist.path + "/") else { throw Problem("Invalid resource.") }
       let bytes = try Data(contentsOf: item)
       let mime =
@@ -46,9 +70,11 @@ final class Resources: NSObject, WKURLSchemeHandler {
 typealias Reply = (Any?, String?) -> Void
 
 final class IdeeController: UIViewController, WKScriptMessageHandlerWithReply,
-  UIDocumentPickerDelegate, WKNavigationDelegate, WKUIDelegate
+  UIDocumentPickerDelegate, WKNavigationDelegate, WKUIDelegate, UIGestureRecognizerDelegate
 {
   var web: WKWebView?
+  private let sidebarPan = UIPanGestureRecognizer()
+  private var sidebarOpen = false
   let defaults = UserDefaults.standard
   let queue = DispatchQueue(label: "notes.files")
   var folder: Folder?
@@ -74,9 +100,47 @@ final class IdeeController: UIViewController, WKScriptMessageHandlerWithReply,
     browser.uiDelegate = self
     browser.scrollView.contentInsetAdjustmentBehavior = .never
     view.addSubview(browser)
+    sidebarPan.addTarget(self, action: #selector(panSidebar))
+    sidebarPan.delegate = self
+    sidebarPan.maximumNumberOfTouches = 1
+    sidebarPan.allowedTouchTypes = [NSNumber(value: UITouch.TouchType.direct.rawValue)]
+    sidebarPan.isEnabled = false
+    browser.addGestureRecognizer(sidebarPan)
     web = browser
     browser.load(URLRequest(url: URL(string: "notes://app/index.html")!))
   }
+  // Gate on the initial touch, before the pan threshold moves it out of the leading quarter.
+  func gestureRecognizer(_ recognizer: UIGestureRecognizer, shouldReceive touch: UITouch) -> Bool {
+    guard let web, web.bounds.width <= 780, web.scrollView.zoomScale == 1,
+      presentedViewController == nil else { return false }
+    return sidebarOpen || touch.location(in: web).x <= min(112, web.bounds.width / 4)
+  }
+
+  func gestureRecognizerShouldBegin(_ recognizer: UIGestureRecognizer) -> Bool {
+    let velocity = sidebarPan.velocity(in: web)
+    return (sidebarOpen ? -velocity.x : velocity.x) > abs(velocity.y)
+  }
+
+  // Let vertical drags through to the nested WebKit scroll views as soon as direction is known.
+  func gestureRecognizer(
+    _ recognizer: UIGestureRecognizer, shouldBeRequiredToFailBy other: UIGestureRecognizer
+  ) -> Bool {
+    other === (other.view as? UIScrollView)?.panGestureRecognizer
+  }
+
+  @objc private func panSidebar() {
+    let phase: String
+    switch sidebarPan.state {
+    case .began: phase = "start"
+    case .changed: phase = "move"
+    case .ended: phase = "end"
+    default: phase = "cancel"
+    }
+    let distance = sidebarPan.translation(in: web).x
+    let velocity = sidebarPan.velocity(in: web).x
+    web?.evaluateJavaScript("window.ideeSidebarPan?.('\(phase)', \(distance), \(velocity))")
+  }
+
   func webView(
     _ webView: WKWebView, decidePolicyFor action: WKNavigationAction,
     decisionHandler: @escaping (WKNavigationActionPolicy) -> Void
@@ -200,7 +264,12 @@ final class IdeeController: UIViewController, WKScriptMessageHandlerWithReply,
     }
     do {
       switch method {
+      case "sidebar":
+        sidebarOpen = args["open"] as? Bool ?? false
+        sidebarPan.isEnabled = args["open"] is Bool
+        reply(true, nil)
       case "bootstrap":
+        sidebarPan.isEnabled = false
         folder = nil
         fileID = nil
         if let file = defaults.dictionary(forKey: "openFile"), let data = file["bookmark"] as? Data,

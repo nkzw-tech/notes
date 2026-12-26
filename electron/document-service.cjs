@@ -211,13 +211,20 @@ const readDocumentSync = (root, documentPath) => {
 const scanWorkspace = async (root) => {
   const paths = [];
   const folders = [''];
-  for (const folder of folders) {
-    const entries = await readdir(resolve(root, folder), { withFileTypes: true });
-    for (const entry of entries) {
-      const path = folder ? folder + '/' + entry.name : entry.name;
-      if (entry.isDirectory() && visibleDirectory(entry.name)) folders.push(path);
-      if (entry.isFile() && normalizeDocumentPath(path) === path) paths.push(path);
-    }
+  // Walk independent directories together without flooding disk or iCloud.
+  for (let offset = 0; offset < folders.length;) {
+    const batch = folders.slice(offset, offset + 12);
+    offset += batch.length;
+    await Promise.all(
+      batch.map(async (folder) => {
+        const entries = await readdir(resolve(root, folder), { withFileTypes: true });
+        for (const entry of entries) {
+          const path = folder ? folder + '/' + entry.name : entry.name;
+          if (entry.isDirectory() && visibleDirectory(entry.name)) folders.push(path);
+          if (entry.isFile() && normalizeDocumentPath(path) === path) paths.push(path);
+        }
+      }),
+    );
   }
   return { folders: folders.slice(1).sort(), paths: paths.sort() };
 };

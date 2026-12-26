@@ -45,6 +45,7 @@ function resolveText(root, path, scope = false) {
 // Index names only. Never run Git, project tooling or repository configuration.
 async function listTextFiles(root, includeMarkdown = false) {
   const paths = [];
+  const queue = [];
   async function visit(prefix, parents) {
     const folder = join(root, prefix);
     const entries = await readdir(folder, { withFileTypes: true });
@@ -75,11 +76,7 @@ async function listTextFiles(root, includeMarkdown = false) {
       }
       if (excluded) continue;
       if (e.isDirectory()) {
-        try {
-          await visit(candidate, rules);
-        } catch (error) {
-          if (!['EACCES', 'EPERM', 'ENOENT'].includes(error.code)) throw error;
-        }
+        queue.push([candidate, rules]);
       } else if (
         e.isFile() &&
         !binary.test(path) &&
@@ -90,14 +87,28 @@ async function listTextFiles(root, includeMarkdown = false) {
   }
   if (!root) throw Error('Open a project first.');
   await visit('', []);
+  for (let offset = 0; offset < queue.length;) {
+    const batch = queue.slice(offset, offset + 12);
+    offset += batch.length;
+    await Promise.all(
+      batch.map(async ([path, rules]) => {
+        try {
+          await visit(path, rules);
+        } catch (error) {
+          if (!['EACCES', 'EPERM', 'ENOENT'].includes(error.code)) throw error;
+        }
+      }),
+    );
+  }
   return paths.sort();
 }
 const hash = (bytes) => createHash('sha256').update(bytes).digest('hex');
-async function read(root, path, scope = false) {
+async function read(root, path, scope = false, { forWrite, signal } = {}) {
   const target = resolveText(root, path, scope);
   const info = await stat(target);
   if (info.size > maxBytes) throw Error('This file exceeds the 8 MB editing limit.');
-  const raw = await readFile(target);
+  const raw = await readFile(target, { signal });
+  signal?.throwIfAborted();
   const encoding =
     raw[0] === 255 && raw[1] === 254
       ? 'utf-16le'
@@ -119,21 +130,73 @@ async function read(root, path, scope = false) {
     throw Error('This file is binary or has an unsupported encoding.');
   }
   if (/[\x00-\x08\x0e-\x1f]/.test(text)) throw Error('Binary files cannot be edited in Idee.');
-  const endings = text.match(/\r\n|\r|\n/g) ?? [];
+  // Only a write needs a per-line map of the original line endings.
+  const endings = forWrite ? (text.match(/\r\n|\r|\n/g) ?? []) : [];
   return {
+    info,
     target,
     encoding,
     bom,
     endings,
     document: {
       path,
-      content: text.replace(/\r\n?/g, '\n'),
+      content: text.includes('\r') ? text.replace(/\r\n?/g, '\n') : text,
       hash: hash(raw),
       mtimeMs: info.mtimeMs,
     },
   };
 }
 const readText = async (root, path, scope) => (await read(root, path, scope)).document;
+// A speculative read never grants write access. Keep only the most recent
+// candidate per window and revalidate its path and identity on actual open.
+function createTextReader() {
+  let candidate;
+  let timer;
+  function matches(root, path, scope) {
+    return (
+      candidate && candidate.root === root && candidate.path === path && candidate.scope === scope
+    );
+  }
+  function discard() {
+    clearTimeout(timer);
+    candidate?.controller.abort();
+    candidate = undefined;
+  }
+  return {
+    preload(root, path, scope) {
+      if (matches(root, path, scope)) return candidate.result;
+      discard();
+      const controller = new AbortController();
+      const result = read(root, path, scope, { signal: controller.signal }).catch(() => null);
+      candidate = { root, path, scope, controller, result };
+      timer = setTimeout(discard, 10_000);
+      timer.unref();
+      return result;
+    },
+    async open(root, path, scope) {
+      if (matches(root, path, scope)) {
+        clearTimeout(timer);
+        const { result } = candidate;
+        candidate = undefined;
+        const cached = await result;
+        if (cached) {
+          const info = await stat(resolveText(root, path, scope));
+          if (
+            ['dev', 'ino', 'size', 'mtimeMs', 'ctimeMs'].every(
+              (key) => info[key] === cached.info[key],
+            )
+          ) {
+            return cached.document;
+          }
+        }
+      } else {
+        discard();
+      }
+      return readText(root, path, scope);
+    },
+  };
+}
+
 async function formatText(root, { path, content }, scope = false) {
   const formatted = await formatFile(resolveText(root, path, scope), content, maxBytes);
   return formatted.replace(/\r\n?/g, '\n');
@@ -147,7 +210,7 @@ function saveText(root, { path, content, baseHash }, scope = false) {
     throw Error('Invalid text.');
   const target = resolveText(root, path, scope);
   return serializeWrite(target, async () => {
-    const { document, endings, encoding, bom } = await read(root, path, scope);
+    const { document, endings, encoding, bom } = await read(root, path, scope, { forWrite: true });
     if (document.hash !== baseHash) return { status: 'conflict', document };
     if (content === document.content) return { status: 'saved', document };
     let line = 0;
@@ -186,6 +249,7 @@ function normalizeTabs(paths, accept = () => false) {
     : [];
 }
 module.exports = {
+  createTextReader,
   formatText,
   listTextFiles,
   validTextPath,

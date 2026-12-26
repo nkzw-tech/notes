@@ -1,3 +1,4 @@
+import { Button } from '@nkzw/design';
 import { forwardRef, useEffect, useImperativeHandle, useRef, useState } from 'react';
 import { isAttached } from './attached.ts';
 import type { StoredDocument } from './content.ts';
@@ -17,6 +18,7 @@ import {
   withFinalNewline,
   writeRecoveryDraft,
 } from './draftRecovery.ts';
+import { EditorNotice } from './EditorNotice.tsx';
 import { captureEditorView, restoreEditorView } from './editorView.ts';
 import {
   PersistentMarkdownEditor,
@@ -364,47 +366,54 @@ export const EditableMarkdown = forwardRef<
 
   return (
     <div className={literal ? 'textScroll' : 'document-scroll'}>
-      {recoveryDraft ? (
-        <div className="notes-editor-notice" data-kind="conflict" role="alert">
-          <span>
-            Unsaved text from the previous session was recovered, but the file also changed on disk.
-          </span>
-          <div>
-            <button
-              onClick={() => {
-                const editor = editorRef.current;
-                if (editor) {
-                  editor.setMarkdown(recoveryDraft.content);
+      {recoveryDraft && (
+        <EditorNotice
+          actions={
+            <>
+              <Button
+                onClick={() => {
+                  const editor = editorRef.current;
+                  if (editor) {
+                    editor.setMarkdown(recoveryDraft.content);
+                    setRecoveryDraft(null);
+                    void editor.flush();
+                  }
+                }}
+              >
+                Restore recovered text
+              </Button>
+              <Button
+                onClick={() => {
+                  clearRecoveryDraft(document.path, storage);
                   setRecoveryDraft(null);
-                  void editor.flush();
-                }
-              }}
-              type="button"
-            >
-              Restore recovered text
-            </button>
-            <button
-              onClick={() => {
-                clearRecoveryDraft(document.path, storage);
-                setRecoveryDraft(null);
-              }}
-              type="button"
-            >
-              Discard recovered text
-            </button>
-          </div>
-        </div>
-      ) : null}
-      {formatError && (
-        <div className="notes-editor-notice" role="status">
-          Saved without formatting because Oxfmt couldn’t format this file.
-        </div>
+                }}
+                tone="danger"
+                variant="quiet"
+              >
+                Discard recovered text
+              </Button>
+            </>
+          }
+          kind="conflict"
+          title="Unsaved text from the previous session was recovered"
+        >
+          The file also changed on disk.
+        </EditorNotice>
       )}
-      {recoveryStorageError ? (
-        <div className="notes-editor-notice" data-kind="error" role="alert">
-          Crash recovery storage is unavailable. Keep Idee open until the save succeeds.
-        </div>
-      ) : null}
+      {formatError && (
+        <EditorNotice
+          kind="info"
+          onDismiss={() => setFormatError(false)}
+          title="Saved without formatting"
+        >
+          Oxfmt couldn’t format this file.
+        </EditorNotice>
+      )}
+      {recoveryStorageError && (
+        <EditorNotice title="Crash recovery is unavailable">
+          Keep Idee open until the save succeeds.
+        </EditorNotice>
+      )}
       {header}
       <PersistentMarkdownEditor
         adapter={external ? textAdapter : persistenceAdapter}

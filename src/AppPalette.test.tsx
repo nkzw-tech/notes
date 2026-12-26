@@ -387,12 +387,16 @@ test.each(['save', 'delete'])('a failed %s keeps the document and window open', 
 test.each(['p', 'k'])(
   'Cmd+%s ranks a nested Markdown filename above project path matches',
   async (key) => {
+    const preloadText = vi.fn();
+    const readText = vi.fn();
     const listTextFiles = vi.fn(async () => ['fate/3.ts', 'lib/formatJSON.ts']);
     window.meetings = {
       listTextFiles,
       onChooseWorkspaceRequested: vi.fn(),
       onCloseBlocked: vi.fn(),
+      preloadText,
       project: true,
+      readText,
     } as unknown as Window['meetings'];
     const target = 'docs/posts/fate-3.0.md';
     const documents = [
@@ -415,7 +419,11 @@ test.each(['p', 'k'])(
     expect(palette()!.textContent?.includes('Create document')).toBe(key === 'k');
     await search('fmtjs');
     expect(palette()!.querySelector('.selected')?.textContent).toContain('formatJSON.ts');
+    expect(preloadText).toHaveBeenLastCalledWith('lib/formatJSON.ts');
     await search('fate 3');
+    expect(preloadText).not.toHaveBeenCalledWith(target);
+    expect(readText).not.toHaveBeenCalled();
+    expect(flush).not.toHaveBeenCalled();
     expect(listTextFiles).toHaveBeenCalledTimes(1);
     expect(palette()!.querySelector('.selected strong')?.textContent).toBe('fate-3.0.md');
     expect(palette()!.querySelector('.selected .pathLabel')?.getAttribute('title')).toBe(target);

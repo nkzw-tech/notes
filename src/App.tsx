@@ -42,15 +42,14 @@ import {
   textDraftStorage,
   type RecoveryDraft,
 } from './draftRecovery.ts';
-import EditableMarkdown, {
-  type EditableMarkdownHandle,
-  type SaveStatus,
-} from './EditableMarkdown.tsx';
+import EditableMarkdown, { type EditableMarkdownHandle } from './EditableMarkdown.tsx';
+import { EditorFeedback, EditorNotice, errorMessage } from './EditorNotice.tsx';
 import { fileManagerLabel, FilePath } from './FilePath.tsx';
 import { FindInFile } from './FindInFile.tsx';
 import { Library, Tool, WorkspaceButton } from './Library.tsx';
 import { FileStrip, TextFile, isMarkdown } from './ProjectFiles.tsx';
 import { SidebarFiles } from './SidebarFiles.tsx';
+import { bindSidebarSwipe } from './sidebarSwipe.ts';
 import { isSidebarToggleShortcut } from './sidebarVisibility.ts';
 import {
   createNotesClient,
@@ -108,13 +107,6 @@ const navigateTo = (path: string | null, replace = false) => {
 };
 
 const normalizeSearchText = (value: string) => value.toLocaleLowerCase();
-
-type SaveIssue = Extract<SaveStatus, 'conflict' | 'error'>;
-
-const saveIssueLabel: Record<SaveIssue, string> = {
-  conflict: 'Conflict',
-  error: 'Save failed',
-};
 
 type AppProps = { initialLoadError?: string | null; initialWorkspace?: WorkspaceSnapshot };
 function App({ initialLoadError = null, initialWorkspace }: AppProps) {
@@ -176,7 +168,6 @@ function App({ initialLoadError = null, initialWorkspace }: AppProps) {
       paperTools: readSwitch(paperToolsKey),
       prefs: readPreferences(root),
       query: '',
-      saveIssue: null,
       windowAppearance: window.meetings?.initialWindowAppearance ?? defaultWindowAppearance,
       workspaceMetadataError: null,
       workspacePath: initialWorkspace ? initialWorkspace.workspacePath : '',
@@ -226,7 +217,6 @@ function NotesWindow({
     paperTools,
     prefs,
     query,
-    saveIssue,
     sectionExpanded,
     sidebarCollapsed,
     sidebarWidth,
@@ -258,7 +248,6 @@ function NotesWindow({
     setPaperTools,
     setPrefs,
     setQuery,
-    setSaveIssue,
     setSectionExpanded,
     setSidebarCollapsed,
     setSidebarWidth,
@@ -423,7 +412,7 @@ function NotesWindow({
     : createdNote.generation + 1;
   const cloudOnly = activeDocument?.hash === 'cloud-only';
   const cloud = useCloud(activeDocument?.path ?? '', cloudOnly);
-  const { closeFolder, flushText, nav, recordTab, switchFile, text } = useFileTabs(
+  const { closeFolder, flushText, nav, openedFile, recordTab, switchFile, text } = useFileTabs(
     documents,
     activeDocument?.path ?? '',
     editorRef,
@@ -524,6 +513,24 @@ function NotesWindow({
     textPath,
   ]);
 
+  const blockSwipe = !!panel || adding || !!documentPaletteScope || changingFile;
+  const sidebarSwipe = useCallback(
+    (shell: HTMLDivElement | null) =>
+      shell
+        ? bindSidebarSwipe(shell, mobileNavigationOpen, setMobileNavigationOpen, blockSwipe)
+        : undefined,
+    [blockSwipe, mobileNavigationOpen, setMobileNavigationOpen],
+  );
+  useEffect(() => {
+    if (!mobileNavigationOpen) {
+      return;
+    }
+    const media = window.matchMedia('(max-width: 780px)');
+    const close = () => setMobileNavigationOpen(false);
+    media.addEventListener?.('change', close);
+    return () => media.removeEventListener?.('change', close);
+  }, [mobileNavigationOpen, setMobileNavigationOpen]);
+
   const toggleSidebar = useCallback(() => {
     if (window.matchMedia('(max-width: 780px)').matches) {
       setMobileNavigationOpen((current) => !current);
@@ -618,10 +625,10 @@ function NotesWindow({
   }, [setActivePath, setWorkspacePath, setLoadError, setPrefs, initialLoadError, initialWorkspace]);
 
   useEffect(() => {
-    if (workspacePath !== '' || loadError) {
+    if ((!textPath && workspacePath !== '') || loadError) {
       window.meetings?.rendererReady?.();
     }
-  }, [workspacePath, loadError]);
+  }, [workspacePath, loadError, textPath]);
 
   useEffect(() => {
     if (!window.meetings) {
@@ -798,13 +805,13 @@ function NotesWindow({
 
   useEffect(() => {
     const onKeyDown = (event: KeyboardEvent) => {
-      if (panel || adding || gate) {
+      if (panel || adding || gate || document.querySelector('.conflictReview[role="dialog"]')) {
         return;
       }
       if (documentPaletteScope && event.key === 'Escape') {
         return;
       }
-      if (library && event.key === 'Escape') {
+      if (library && !mobileNavigationOpen && event.key === 'Escape') {
         browse(null);
         return;
       }
@@ -941,6 +948,7 @@ function NotesWindow({
     adding,
     gate,
     library,
+    mobileNavigationOpen,
     panel,
     solo,
     fileName,
@@ -1395,6 +1403,7 @@ function NotesWindow({
       onPointerDownCapture={(event) =>
         event.currentTarget.toggleAttribute('data-pointer-input', true)
       }
+      ref={solo ? undefined : sidebarSwipe}
       style={
         sidebarCollapsed || solo
           ? undefined
@@ -1408,7 +1417,7 @@ function NotesWindow({
           <aside
             className={`sidebar${mobileNavigationOpen ? ' mobile-open' : ''}`}
             id="sidebar"
-            inert={!!library || adding}
+            inert={(!!library && !mobileNavigationOpen) || adding}
           >
             {fileName ? (
               <>
@@ -1483,14 +1492,12 @@ function NotesWindow({
                     />
                     <Tool icon={<IconNotePencil />} label="New note" onClick={() => newNote()} />
                   </div>
-                  {mobileNavigationOpen && (
-                    <Tool
-                      className="mobile-close"
-                      icon={<IconX />}
-                      label="Close navigation"
-                      onClick={() => setMobileNavigationOpen(false)}
-                    />
-                  )}
+                  <Tool
+                    className="mobile-close"
+                    icon={<IconX />}
+                    label="Close navigation"
+                    onClick={() => setMobileNavigationOpen(false)}
+                  />
                 </header>
                 <div className="sidebarFilter">
                   <SearchField
@@ -1542,13 +1549,19 @@ function NotesWindow({
                     <Tool
                       icon={<IconCalendarBlank />}
                       label="Schedule"
-                      onClick={() => browse('Schedule')}
+                      onClick={() => {
+                        setMobileNavigationOpen(false);
+                        browse('Schedule');
+                      }}
                     />
                   )}
                   <Tool
                     icon={<IconSquaresFour />}
                     label="Library"
-                    onClick={() => browse('Gallery')}
+                    onClick={() => {
+                      setMobileNavigationOpen(false);
+                      browse('Gallery');
+                    }}
                   />
                 </>
               )}
@@ -1567,7 +1580,7 @@ function NotesWindow({
           />
         </>
       )}
-      <main className="main" inert={!!library || adding || changingFile}>
+      <main className="main" inert={mobileNavigationOpen || !!library || adding || changingFile}>
         <header className="toolbar">
           {fileName && window.meetings?.closeMarkdown && (
             <Tool
@@ -1748,13 +1761,6 @@ function NotesWindow({
               )}
             </>
           )}
-          <div className="toolbar-actions">
-            {saveIssue ? (
-              <span className={`save-status ${saveIssue}`} role="status">
-                {saveIssueLabel[saveIssue]}
-              </span>
-            ) : null}
-          </div>
           {!library &&
             !adding &&
             !panel &&
@@ -1772,158 +1778,177 @@ function NotesWindow({
             )}
         </header>
 
-        {activeDocument && (!textPath || companion) && !activeDeletedPath && (
-          <CloudNotice {...cloud} placeholder={cloudOnly} />
-        )}
-        {loadError ||
-        workspaceMetadataError ||
-        closeBlockedError ||
-        clipboardError ||
-        activeDeletedPath ? (
-          <div className="load-error" role="alert">
-            {loadError ??
-              workspaceMetadataError ??
-              closeBlockedError ??
-              clipboardError ??
-              (activeDeletedPath ? (
+        <EditorFeedback>
+          {activeDocument && !cloudOnly && (!textPath || companion) && !activeDeletedPath && (
+            <CloudNotice {...cloud} key={activeDocument.path} />
+          )}
+          {loadError && <EditorNotice onDismiss={() => setLoadError(null)} title={loadError} />}
+          {workspaceMetadataError && (
+            <EditorNotice
+              onDismiss={() => setWorkspaceMetadataError(null)}
+              title="Couldn’t refresh the workspace"
+            >
+              {errorMessage(workspaceMetadataError)}
+            </EditorNotice>
+          )}
+          {closeBlockedError && (
+            <EditorNotice onDismiss={() => setCloseBlockedError(null)} title={closeBlockedError} />
+          )}
+          {clipboardError && (
+            <EditorNotice onDismiss={() => setClipboardError(null)} title={clipboardError} />
+          )}
+          {activeDeletedPath && (
+            <EditorNotice
+              actions={
+                <Button
+                  action={async () => {
+                    const restored = await editorRef.current?.restoreDeletedDocument();
+                    if (restored) {
+                      setDeletedActivePath((current) =>
+                        current === activeDeletedPath ? null : current,
+                      );
+                    } else {
+                      setLoadError('Couldn’t restore the file.');
+                    }
+                  }}
+                  shimmer
+                >
+                  Restore deleted file
+                </Button>
+              }
+              title="This file was deleted"
+            >
+              Your current text is preserved.
+            </EditorNotice>
+          )}
+
+          {orphanedRecoveryDraft && (
+            <EditorNotice
+              actions={
                 <>
-                  The active file was deleted. Your current text is preserved.{' '}
-                  <button
-                    onClick={() => {
-                      void editorRef.current?.restoreDeletedDocument().then((restored) => {
-                        if (restored) {
-                          setDeletedActivePath((current) =>
-                            current === activeDeletedPath ? null : current,
-                          );
-                        }
-                      });
+                  <Button
+                    action={async () => {
+                      try {
+                        const restored = await restoreDocument({
+                          content: withFinalNewline(orphanedRecoveryDraft.content),
+                          path: orphanedRecoveryDraft.path,
+                        });
+                        clearRecoveryDraft(restored.path);
+                        setDocuments((current) => replaceDocument(current, restored));
+                        setOrphanedRecoveryDraft(null);
+                        navigateTo(restored.path);
+                      } catch (error) {
+                        setLoadError(
+                          error instanceof Error
+                            ? error.message
+                            : 'Failed to restore recovered text.',
+                        );
+                      }
                     }}
-                    type="button"
+                    shimmer
                   >
-                    Restore deleted file
-                  </button>
+                    Restore recovered file
+                  </Button>
+                  <Button
+                    onClick={() => {
+                      clearRecoveryDraft(orphanedRecoveryDraft.path);
+                      setOrphanedRecoveryDraft(null);
+                    }}
+                    tone="danger"
+                    variant="quiet"
+                  >
+                    Discard recovered text
+                  </Button>
                 </>
-              ) : null)}
-          </div>
-        ) : null}
-
-        {orphanedRecoveryDraft ? (
-          <div className="load-error" role="alert">
-            <div>
-              Recovered unsaved text for a file that no longer exists.
+              }
+              kind="conflict"
+              title="Recovered text from a deleted file"
+            >
               <FilePath path={orphanedRecoveryDraft.path} />
-            </div>
-            <button
-              onClick={() => {
-                void restoreDocument({
-                  content: withFinalNewline(orphanedRecoveryDraft.content),
-                  path: orphanedRecoveryDraft.path,
-                })
-                  .then((document) => {
-                    clearRecoveryDraft(document.path);
-                    setDocuments((current) => replaceDocument(current, document));
-                    setOrphanedRecoveryDraft(null);
-                    navigateTo(document.path);
-                  })
-                  .catch((error: unknown) => {
-                    setLoadError(
-                      error instanceof Error ? error.message : 'Failed to restore recovered text.',
-                    );
-                  });
-              }}
-              type="button"
-            >
-              Restore recovered file
-            </button>{' '}
-            <button
-              onClick={() => {
-                clearRecoveryDraft(orphanedRecoveryDraft.path);
-                setOrphanedRecoveryDraft(null);
-              }}
-              type="button"
-            >
-              Discard recovered text
-            </button>
-          </div>
-        ) : null}
+            </EditorNotice>
+          )}
 
-        <div
-          className="documentPanes"
-          data-companion={!!(textPath && companion && activeDocument)}
-          style={{ '--text-size-offset': textSizeOffset + 'px' } as React.CSSProperties}
-        >
-          {editorDocument && (!textPath || companion) ? (
-            cloudOnly ? (
-              <div className="app-state">{editorDocument.path.split('/').at(-1)}</div>
-            ) : (
-              <EditableMarkdown
-                cloudReadOnly={cloud.readOnly}
-                document={editorDocument}
-                header={
-                  cover !== null && (
-                    <button
-                      aria-label="Change cover"
-                      className="hero"
-                      onClick={() => show('Cover')}
-                      type="button"
-                    >
-                      <CoverImage cover={cover} />
-                    </button>
-                  )
+          <div
+            className="documentPanes"
+            data-companion={!!(textPath && companion && activeDocument)}
+            style={{ '--text-size-offset': textSizeOffset + 'px' } as React.CSSProperties}
+          >
+            {editorDocument && (!textPath || companion) ? (
+              cloudOnly ? (
+                <CloudNotice
+                  {...cloud}
+                  filename={editorDocument.path.split('/').at(-1)}
+                  key={editorDocument.path}
+                />
+              ) : (
+                <EditableMarkdown
+                  cloudReadOnly={cloud.readOnly}
+                  document={editorDocument}
+                  header={
+                    cover !== null && (
+                      <button
+                        aria-label="Change cover"
+                        className="hero"
+                        onClick={() => show('Cover')}
+                        type="button"
+                      >
+                        <CoverImage cover={cover} />
+                      </button>
+                    )
+                  }
+                  key={editorKey}
+                  mode={editorMode}
+                  onLocalChange={handleLocalChange}
+                  onNavigate={(path) => void handleNavigate(path)}
+                  onStatusChange={(status) => {
+                    if (status === 'saved') {
+                      setCloseBlockedError(null);
+                    }
+                  }}
+                  onStoredChange={handleStoredChange}
+                  ref={editorRef}
+                  resolveLink={resolveLink}
+                />
+              )
+            ) : null}
+            {textPath && (
+              <TextFile
+                editor={text}
+                initialFile={openedFile?.path === textPath ? openedFile : undefined}
+                key={textPath}
+                location={
+                  isAttached(textPath)
+                    ? displayPath(textPath, attachments)
+                    : fileName
+                      ? root
+                      : textPath
                 }
-                key={editorKey}
-                mode={editorMode}
-                onLocalChange={handleLocalChange}
-                onNavigate={(path) => void handleNavigate(path)}
+                markdownMode={activeFolder?.mode}
                 onStatusChange={(status) => {
                   if (status === 'saved') {
                     setCloseBlockedError(null);
                   }
-                  setSaveIssue(status === 'conflict' || status === 'error' ? status : null);
                 }}
-                onStoredChange={handleStoredChange}
-                ref={editorRef}
-                resolveLink={resolveLink}
+                path={textPath}
               />
-            )
-          ) : null}
-          {textPath && (
-            <TextFile
-              editor={text}
-              key={textPath}
-              location={
-                isAttached(textPath)
-                  ? displayPath(textPath, attachments)
-                  : fileName
-                    ? root
-                    : textPath
-              }
-              markdownMode={activeFolder?.mode}
-              onStatusChange={(status) => {
-                if (status === 'saved') {
-                  setCloseBlockedError(null);
-                }
-                setSaveIssue(status === 'conflict' || status === 'error' ? status : null);
-              }}
-              path={textPath}
-            />
+            )}
+          </div>
+          {activeDocument && fileName && !textPath && (
+            <footer className="row deskFoot">
+              <div className="row fileLocation">
+                {window.meetings?.share && !window.meetings.isIOS && (
+                  <Tool
+                    icon={<IconFolderOpen />}
+                    label={fileManagerLabel()}
+                    onClick={() => void window.meetings?.share?.(fileName, true)}
+                  />
+                )}
+                <FilePath path={window.meetings?.isIOS ? 'Files/' + fileName : root} />
+              </div>
+              {activeDocument.content.trim().split(/\s+/).filter(Boolean).length} words
+            </footer>
           )}
-        </div>
-        {activeDocument && fileName && !textPath && (
-          <footer className="row deskFoot">
-            <div className="row fileLocation">
-              {window.meetings?.share && !window.meetings.isIOS && (
-                <Tool
-                  icon={<IconFolderOpen />}
-                  label={fileManagerLabel()}
-                  onClick={() => void window.meetings?.share?.(fileName, true)}
-                />
-              )}
-              <FilePath path={window.meetings?.isIOS ? 'Files/' + fileName : root} />
-            </div>
-            {activeDocument.content.trim().split(/\s+/).filter(Boolean).length} words
-          </footer>
-        )}
+        </EditorFeedback>
       </main>
       {library && (
         <Library
@@ -1932,6 +1957,7 @@ function NotesWindow({
           close={() => browse(null)}
           docs={filteredDocuments}
           go={(path) => void handleNavigate(path)}
+          inert={mobileNavigationOpen}
           name={name}
           prefs={prefs}
           query={query}

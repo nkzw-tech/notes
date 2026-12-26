@@ -12,7 +12,7 @@ import type { MeetingDocument } from './content.ts';
 import type { CreateDocumentKind, CreateDocumentRequest } from './documentApi.ts';
 import { FilePath } from './FilePath.tsx';
 import { basename, fuzzyMatcher, palettePaths, rankedPaths } from './paletteSearch.ts';
-import { FileIcon, type Navigation } from './ProjectFiles.tsx';
+import { FileIcon, preloadFile, type Navigation } from './ProjectFiles.tsx';
 import { defaultWindowAppearance, type WindowAppearance } from './windowAppearance.ts';
 
 type PaletteMode = 'browse' | 'complete-interview' | 'delete-document' | 'kind' | 'name';
@@ -217,6 +217,10 @@ export function DocumentPalette({
           : 1;
   const clampedIndex = itemCount === 0 ? -1 : Math.min(selectedIndex, itemCount - 1);
 
+  const highlighted = mode === 'browse' ? results[clampedIndex - browseActionCount] : undefined;
+  useEffect(() => {
+    preloadFile(highlighted, project?.active);
+  }, [highlighted, project?.active]);
   const restoreEditorFocusRef = useRef(false);
   useEffect(
     () => () => {

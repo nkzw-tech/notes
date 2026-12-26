@@ -128,6 +128,7 @@ export const createPreviewWorkspacePoller = (
   };
 
   return {
+    poll,
     subscribeToDocumentChanges(listener: (change: DocumentChangeEvent) => void) {
       documentListeners.add(listener);
       const stop = start();

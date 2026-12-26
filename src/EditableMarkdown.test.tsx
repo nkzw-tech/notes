@@ -5,6 +5,7 @@ import { createRoot, type Root } from 'react-dom/client';
 import { afterEach, beforeEach, describe, expect, test, vi } from 'vite-plus/test';
 import { createMeetingDocument } from './content.ts';
 import { RECOVERY_DRAFT_KEY } from './draftRecovery.ts';
+import { EditorFeedback } from './EditorNotice.tsx';
 
 const api = vi.hoisted(() => ({
   formatDocument: vi.fn(),
@@ -269,4 +270,54 @@ describe('EditableMarkdown recovery integration', () => {
     );
     expect(window.localStorage.getItem(RECOVERY_DRAFT_KEY)).toBeNull();
   });
+});
+
+test('failed saves leave the editor in place and keep retry pending until the write completes', async () => {
+  const ref = createRef<EditableMarkdownHandle>();
+  const container = document.createElement('div');
+  document.body.append(container);
+  const root = createRoot(container);
+  roots.push(root);
+  const file = { content: 'Garden\n', hash: 'before', mtimeMs: 1, path: 'garden.md' };
+  const write = Promise.withResolvers<typeof file>();
+  api.saveDocument.mockRejectedValueOnce(new Error('Offline')).mockReturnValueOnce(write.promise);
+  await act(async () =>
+    root.render(
+      <EditorFeedback>
+        <EditableMarkdown
+          document={createMeetingDocument(file)}
+          onLocalChange={vi.fn()}
+          onNavigate={vi.fn()}
+          onStatusChange={vi.fn()}
+          onStoredChange={vi.fn()}
+          ref={ref}
+          resolveLink={() => null}
+        />
+      </EditorFeedback>,
+    ),
+  );
+  const editor = container.querySelector('.nkzw-markdown-content');
+  await act(async () => {
+    await ref.current!.append('New seedlings');
+  });
+  const alert = container.querySelector('.editorMessages [role="alert"]')!;
+  expect(alert.textContent).toContain('Offline');
+  expect(container.querySelector('.document-scroll [role="alert"]')).toBeNull();
+  const retry = alert.querySelector('button')!;
+  await act(async () => retry.click());
+  expect(retry.disabled).toBe(true);
+  expect(retry.getAttribute('aria-busy')).toBe('true');
+  expect(retry.isConnected).toBe(true);
+  expect(ref.current!.hasUnsavedChanges()).toBe(true);
+  await act(async () =>
+    write.resolve({
+      ...file,
+      content: api.saveDocument.mock.calls.at(-1)![0].content,
+      hash: 'after',
+    }),
+  );
+  expect(alert.isConnected).toBe(false);
+  expect(container.querySelector('.nkzw-markdown-content')).toBe(editor);
+  expect(ref.current!.hasUnsavedChanges()).toBe(false);
+  expect(api.saveDocument).toHaveBeenCalledTimes(2);
 });

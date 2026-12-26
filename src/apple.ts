@@ -1,3 +1,4 @@
+import type { CloudState } from './Cloud.tsx';
 import { createPreviewWorkspacePoller, type WorkspaceSnapshot } from './documentApi.ts';
 
 const noop = () => () => {};
@@ -26,7 +27,13 @@ export async function installApple() {
       history.replaceState(null, '', location.pathname);
       location.reload();
     },
-    cloud: (path, action) => call('cloud', { action, path }),
+    cloud: async (path, action) => {
+      const state = await call<CloudState>('cloud', { action, path });
+      if (action === 'refresh' && !state.missing && !state.error) {
+        void monitor.poll();
+      }
+      return state;
+    },
     cloudSettings: (request) => call('preferences', { request }),
     completeInterview: (request) => call('complete', request),
     copyMarkdown: (content) => call('copy', { content }),
@@ -40,6 +47,14 @@ export async function installApple() {
     onChooseWorkspaceRequested: noop,
     onCloseBlocked: noop,
     onDocumentChange: monitor.subscribeToDocumentChanges,
+    onSidebarPan: (open, pan) => {
+      window.ideeSidebarPan = pan;
+      void call('sidebar', { open });
+      return () => {
+        delete window.ideeSidebarPan;
+        void call('sidebar');
+      };
+    },
     onWorkspaceMetadataChange: monitor.subscribeToWorkspaceMetadataChanges,
     openMarkdown: async () => {
       const { canceled } = await call<{ canceled: boolean }>('openFile');

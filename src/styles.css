@@ -280,37 +280,6 @@ html[data-meetings-platform='darwin']:has(.nkzw-backdrop) .toolbar {
   white-space: nowrap;
 }
 
-.toolbar-actions {
-  align-items: center;
-  display: flex;
-  gap: 6px;
-}
-
-.save-status {
-  align-items: center;
-  color: var(--muted);
-  display: inline-flex;
-  font-size: 11px;
-  font-weight: 650;
-  min-height: 30px;
-  padding: 0 5px;
-}
-
-.save-status::before {
-  background: currentColor;
-  border-radius: 50%;
-  content: '';
-  corner-shape: squircle;
-  height: 6px;
-  margin-right: 6px;
-  width: 6px;
-}
-
-.save-status.conflict,
-.save-status.error {
-  color: #c74440;
-}
-
 .mobile-menu {
   display: none;
 }
@@ -324,72 +293,6 @@ html[data-meetings-platform='darwin']:has(.nkzw-backdrop) .toolbar {
   min-height: 0;
   overflow: auto;
   scroll-padding-top: 16px;
-}
-
-.notes-editor-notice {
-  align-items: center;
-  background: color-mix(in srgb, var(--card-bg) 88%, var(--app-bg));
-  border: 1px solid var(--card-border);
-  border-radius: 16px;
-  color: var(--text);
-  corner-shape: squircle;
-  display: flex;
-  font-size: 13px;
-  gap: 12px;
-  justify-content: space-between;
-  line-height: 1.4;
-  margin: 0 auto 10px;
-  max-width: 980px;
-  padding: 10px 12px;
-}
-
-.notes-editor-notice[data-kind='conflict'] {
-  border-color: color-mix(in srgb, var(--accent) 38%, transparent);
-}
-
-.notes-editor-notice[data-kind='error'] {
-  border-color: rgb(199 68 64 / 0.35);
-}
-
-.notes-editor-notice > div {
-  display: flex;
-  gap: 6px;
-}
-
-.notes-editor-notice button {
-  background: transparent;
-  border: 1px solid var(--card-border);
-  border-radius: 12px;
-  color: var(--text);
-  corner-shape: squircle;
-  cursor: pointer;
-  min-height: 30px;
-  padding: 0 10px;
-}
-
-.notes-editor-notice button:hover {
-  background: var(--hover);
-}
-
-.load-error {
-  align-items: center;
-  background: color-mix(in srgb, var(--card-bg) 88%, var(--app-bg));
-  border: 1px solid var(--card-border);
-  border-radius: 16px;
-  color: var(--sidebar-text);
-  corner-shape: squircle;
-  display: flex;
-  font-size: 13px;
-  gap: 12px;
-  justify-content: space-between;
-  margin: 0 auto 10px;
-  max-width: 980px;
-  padding: 10px 12px;
-}
-
-.load-error {
-  border-color: rgb(199 68 64 / 0.35);
-  margin-top: 14px;
 }
 
 .app-state {
@@ -702,9 +605,9 @@ html[data-meetings-platform='darwin']:has(.nkzw-backdrop) .toolbar {
   .sidebar,
   .sidebar-backdrop {
     transition:
-      transform 180ms ease,
-      opacity 180ms ease,
-      visibility 0s linear 180ms;
+      transform var(--nkzw-duration-press) var(--nkzw-ease-enter),
+      opacity var(--nkzw-duration-press) var(--nkzw-ease-enter),
+      visibility 0s linear var(--nkzw-duration-press);
   }
 
   .sidebar {
@@ -712,13 +615,13 @@ html[data-meetings-platform='darwin']:has(.nkzw-backdrop) .toolbar {
     backdrop-filter: none;
     background: var(--app-bg);
     bottom: 0;
-    box-shadow: 18px 0 60px rgb(0 0 0 / 0.28);
+    will-change: transform;
     left: 0;
     max-width: calc(100vw - 42px);
     pointer-events: none;
     position: fixed;
     top: 0;
-    transform: translateX(-105%);
+    transform: translateX(-100%);
     visibility: hidden;
     width: 310px;
   }
@@ -732,6 +635,15 @@ html[data-meetings-platform='darwin']:has(.nkzw-backdrop) .toolbar {
     padding-left: 78px;
   }
 
+  .app-shell > .library {
+    z-index: 14;
+  }
+
+  .app-shell[data-sidebar-drag] > :is(.sidebar, .sidebar-backdrop) {
+    visibility: visible;
+    transition: none;
+  }
+
   .sidebar.mobile-open {
     pointer-events: auto;
     transform: translateX(0);
@@ -740,6 +652,7 @@ html[data-meetings-platform='darwin']:has(.nkzw-backdrop) .toolbar {
   }
 
   .sidebar-backdrop {
+    will-change: opacity;
     background: rgb(0 0 0 / 0.34);
     border: 0;
     display: block;
@@ -773,15 +686,6 @@ html[data-meetings-platform='darwin']:has(.nkzw-backdrop) .toolbar {
   .document-path span,
   .document-path svg {
     display: none;
-  }
-
-  .save-status {
-    display: none;
-  }
-
-  .notes-editor-notice {
-    align-items: stretch;
-    flex-direction: column;
   }
 }
 
@@ -1086,8 +990,7 @@ button:disabled {
 }
 .notebook .setup,
 .coverCard,
-.spacecard,
-.compare button {
+.spacecard {
   border: 1px solid var(--edge);
   border-radius: var(--round);
   background: var(--paper);
@@ -1177,9 +1080,6 @@ button:disabled {
 .toolbar {
   gap: 6px;
   padding-inline: 16px;
-}
-.toolbar-actions:empty {
-  display: none;
 }
 .toolbar .nkzw-segments {
   -webkit-app-region: no-drag;
@@ -1548,8 +1448,7 @@ button:disabled {
 .collapsible-section {
   margin-block: 8px;
 }
-.hero,
-.notes-editor-notice {
+.hero {
   flex: none;
   width: calc(100% - 2 * var(--document-gutter));
   max-width: var(--document-width);
@@ -1624,25 +1523,8 @@ button:disabled {
     --editor-right: var(--document-gutter);
   }
 }
-.compare {
-  display: grid;
-  grid-template-columns: repeat(2, minmax(0, 1fr));
-  gap: 24px;
-  max-width: none;
-}
 .document-scroll:has(.split) .hero {
   max-width: none;
-}
-.notes-editor-notice {
-  flex-direction: column;
-  align-items: stretch;
-}
-.notes-editor-notice pre {
-  white-space: pre-wrap;
-  overflow-wrap: anywhere;
-}
-.compare button {
-  padding: 12px;
 }
 .library {
   display: flex;

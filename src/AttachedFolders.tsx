@@ -3,7 +3,7 @@ import { useEffect, useMemo, useState } from 'react';
 import { prefix, type AttachedFolder, type FolderAction } from './attached.ts';
 import { FilePath } from './FilePath.tsx';
 import { rankedPaths } from './paletteSearch.ts';
-import { FileIcon, type Navigation } from './ProjectFiles.tsx';
+import { FileIcon, preloadFile, type Navigation } from './ProjectFiles.tsx';
 import { CaretRight, DotsThree, Folder, FolderOpen } from './symbols.ts';
 
 type Props = {
@@ -32,7 +32,7 @@ function fileTree(base: string, files: Array<string>) {
       }
       parent = children;
     }
-    parent.push({ icon: <FileIcon path={path} />, id: base + path, label });
+    parent.push({ icon: <FileIcon path={base + path} />, id: base + path, label });
   }
   for (const items of branches.values()) {
     items.sort(
@@ -116,8 +116,24 @@ function FolderSection({
       setError(error instanceof Error ? error.message : 'Could not update this folder.');
     }
   }
+  function preview(target: EventTarget) {
+    const row = (target as Element).closest('button');
+    preloadFile(
+      row?.querySelector('[data-file-path]')?.getAttribute('data-file-path') ?? undefined,
+      nav.active,
+    );
+  }
   return (
-    <section aria-label={folder.name} data-attachment={folder.id}>
+    <section
+      aria-label={folder.name}
+      data-attachment={folder.id}
+      onFocus={(event) => preview(event.target)}
+      onPointerOver={(event) => {
+        if (event.pointerType !== 'touch') {
+          preview(event.target);
+        }
+      }}
+    >
       <div className="attachedHead">
         <button
           aria-expanded={expanded}
@@ -171,7 +187,7 @@ function FolderSection({
                 onClick={() => nav.open(base + path)}
                 type="button"
               >
-                <FileIcon path={path} />
+                <FileIcon path={base + path} />
                 <FilePath label path={path} />
               </button>
             ))}

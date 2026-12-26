@@ -96,6 +96,7 @@ export function Library({
   close,
   docs,
   go,
+  inert,
   name,
   prefs,
   query,
@@ -109,6 +110,7 @@ export function Library({
   close: () => void;
   docs: Array<Doc>;
   go: (path: string) => void;
+  inert: boolean;
   name: string;
   prefs: Preferences;
   query: string;
@@ -155,7 +157,7 @@ export function Library({
     );
   }
   return (
-    <section className="library">
+    <section className="library" inert={inert}>
       <div className="row libraryHead">
         <WorkspaceButton name={name} onClick={spaces} />
         <div className="grow" />

@@ -1,8 +1,7 @@
 import { MarkdownEditor, type MarkdownEditorHandle } from '@nkzw/design-editor';
+import { CodeEditor } from '@nkzw/design-editor/code';
 import { MarkdownSource } from '@nkzw/design-editor/source';
 import {
-  lazy,
-  Suspense,
   useEffect,
   useEffectEvent,
   useImperativeHandle,
@@ -13,9 +12,7 @@ import {
 } from 'react';
 import { ConflictReview } from './ConflictReview.tsx';
 import { matchesStorage, withFinalNewline } from './draftRecovery.ts';
-const CodeEditor = lazy(async () => ({
-  default: (await import('@nkzw/design-editor/code')).CodeEditor,
-}));
+import { EditorNotice, errorMessage, RetryButton } from './EditorNotice.tsx';
 export type EditorMode = 'Document' | 'Markdown' | 'Split';
 export type MarkdownSaveStatus = 'conflict' | 'error' | 'saved' | 'saving' | 'unsaved';
 
@@ -140,6 +137,7 @@ export function PersistentMarkdownEditor<Document extends MarkdownDocument>({
     clearTimers();
     sessionRef.current.conflict = document;
     rememberBase(sessionRef.current.saved);
+    setError(null);
     setConflict(document);
     setStatus('conflict');
   };
@@ -177,6 +175,7 @@ export function PersistentMarkdownEditor<Document extends MarkdownDocument>({
             replaceContent(session.latest);
           }
           session.keepalive = false;
+          setError(null);
           setStatus('saved');
           return true;
         }
@@ -186,7 +185,6 @@ export function PersistentMarkdownEditor<Document extends MarkdownDocument>({
         const saveWithKeepalive = session.keepalive;
         session.keepalive = false;
         session.inFlightContent = content;
-        setError(null);
         setStatus('saving');
         const request = {
           content: withFinalNewline(content),
@@ -279,6 +277,7 @@ export function PersistentMarkdownEditor<Document extends MarkdownDocument>({
         session.latest = content;
         replaceContent(content);
         acceptDisk(document, content);
+        setError(null);
         setStatus('saved');
       }
     },
@@ -357,71 +356,55 @@ export function PersistentMarkdownEditor<Document extends MarkdownDocument>({
   return (
     <>
       {conflict ? (
-        <div className="notes-editor-notice" data-kind="conflict" role="alert">
-          <span>The file on disk changed while you were editing.</span>
-          <ConflictReview
-            base={base}
-            disk={conflict.content}
-            key={conflict.version}
-            mine={value}
-            onResolve={(merged) => {
-              clearConflict();
-              setError(null);
-              acceptDisk(conflict, conflict.content);
-              recordChange(merged);
-              void flush();
-            }}
-            saveCopy={saveCopy}
-          />
-          <div>
-            <button
-              onClick={() => {
-                const content = conflict.content;
-                sessionRef.current.latest = content;
-                replaceContent(content);
-                clearConflict();
-                setError(null);
-                acceptDisk(conflict, content);
-                setStatus('saved');
+        <ConflictReview
+          base={base}
+          disk={conflict.content}
+          key={conflict.version}
+          mine={value}
+          onResolve={(merged) => {
+            // A newer version may have arrived while a copy was being written.
+            if (sessionRef.current.conflict !== conflict) {
+              return;
+            }
+            clearConflict();
+            setError(null);
+            if (merged === conflict.content) {
+              sessionRef.current.latest = merged;
+              replaceContent(merged);
+              acceptDisk(conflict, merged);
+              setStatus('saved');
+              return;
+            }
+            acceptDisk(conflict, conflict.content);
+            recordChange(merged);
+            void flush();
+          }}
+          saveCopy={saveCopy}
+        />
+      ) : error ? (
+        <EditorNotice
+          actions={
+            <RetryButton
+              action={async () => {
+                await flush();
               }}
-              type="button"
-            >
-              Use disk version
-            </button>
-            <button
-              onClick={() => {
-                clearConflict();
-                setError(null);
-                acceptDisk(conflict, conflict.content);
-                void flush();
-              }}
-              type="button"
-            >
-              Keep my version
-            </button>
-          </div>
-        </div>
-      ) : null}
-      {error ? (
-        <div className="notes-editor-notice" data-kind="error" role="alert">
-          <span>{error}</span>
-          <button onClick={() => void flush()} type="button">
-            Retry
-          </button>
-        </div>
+            />
+          }
+          title="Changes haven’t been saved"
+        >
+          {errorMessage(error)}
+        </EditorNotice>
       ) : null}
       {textFile ? (
-        <Suspense fallback={null}>
-          <CodeEditor
-            autoFocus
-            filename={textFile}
-            onBlur={props.onBlur}
-            onChange={recordChange}
-            readOnly={props.readOnly}
-            value={value}
-            variant="plain"
-          />
-        </Suspense>
+        <CodeEditor
+          autoFocus
+          filename={textFile}
+          onBlur={props.onBlur}
+          onChange={recordChange}
+          readOnly={props.readOnly}
+          value={value}
+          variant="plain"
+        />
       ) : (
         <div
           className={mode === 'Split' ? 'writing split' : 'writing'}
