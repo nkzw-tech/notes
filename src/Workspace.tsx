@@ -53,6 +53,15 @@ const initial: Preferences = {
 const folderName = (path: string) =>
   path === 'preview' ? 'Idee' : path.split(/[/\\]/).at(-1) || 'Idee';
 
+export function AppleLinks() {
+  return window.meetings?.isIOS ? (
+    <div className="appleLinks">
+      <a href="https://github.com/nkzw-tech/idee/blob/main/docs/privacy.md">Privacy policy</a>
+      <a href="https://github.com/nkzw-tech/idee/blob/main/docs/support.md">Support</a>
+    </div>
+  ) : null;
+}
+
 export function readPreferences(root: string) {
   const displayName = window.meetings?.workspaceNames?.[root];
   try {
@@ -538,6 +547,7 @@ export function Setup({
           )}
           {(step === 'folder' || step === 'name') && problem && <p role="alert">{problem}</p>}
           {error && <p role="alert">{error}</p>}
+          {(step === 'gate' || step === 'tools') && <AppleLinks />}
         </div>
       </div>
     </main>

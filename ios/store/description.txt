@@ -1,0 +1,9 @@
+Write in a formatted document, switch to Markdown source, or keep both views open side by side. Your edits go straight to the same .md file.
+
+Open a folder in Files and keep the names and folders you already use. Start a new note, make a checklist, pin a favorite or add a cover you’ll recognize in the gallery.
+
+Keep notes on your device or choose iCloud Drive to use them across devices. If two edits conflict, compare the versions and merge the changes or keep both copies.
+
+For work, turn on tools for meetings, interviews and direct reports. Choose them separately for each workspace.
+
+Idee works offline with downloaded files. You don’t need an Idee account.

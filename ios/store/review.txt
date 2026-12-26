@@ -1,0 +1,7 @@
+No sign-in, subscription, external hardware or iCloud account is required.
+
+On first launch, choose “Continue with just notes”, then “Local folder” and “Choose folder”. In Files, create or select an empty folder under On My iPhone or On My iPad. Check the folder name and choose “Open as a Markdown folder”.
+
+Create a new note, type a heading and a checklist, then switch between Document and Markdown. Return to the gallery and reopen the note. The same .md file is visible in Files. You can also open an existing Markdown file directly from the welcome screen.
+
+The editor is bundled in the app and runs offline. The app uses the native document picker, file coordination, share sheet and sidebar gesture. Optional iCloud Drive syncing is managed by Files. The optional PDF tools work through the share sheet without a connected tablet.

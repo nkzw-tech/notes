@@ -25,6 +25,7 @@ import {
 import type { Theme } from './theme.ts';
 import {
   AccentPicker,
+  AppleLinks,
   creationKinds,
   Folders,
   Identity,
@@ -172,6 +173,7 @@ export function Actions({
         <div className="col">
           {themeSetting}
           {editorSettings}
+          <AppleLinks />
         </div>
       </Dialog>
     );
@@ -215,6 +217,7 @@ export function Actions({
                 label="reMarkable and PDF tools"
                 onChange={onPaperToolsChange}
               />
+              <AppleLinks />
             </>
           )}
           {section === 'sidebar' && (

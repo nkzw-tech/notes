@@ -21,3 +21,12 @@ vite.config.ts.timestamp-*
 tsconfig.*.tsbuildinfo
 xcuserdata/
 *.xcuserstate
+
+# Apple signing material and local exports
+*.p8
+*.p12
+*.mobileprovision
+*.xcarchive/
+*.ipa
+*.xcresult/
+.asc/
