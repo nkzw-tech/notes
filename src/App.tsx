@@ -77,7 +77,12 @@ import {
 import { useFileTabs } from './useFileTabs.ts';
 import { useResizableSidebar } from './useResizableSidebar.ts';
 import { defaultWindowAppearance, type WindowAppearance } from './windowAppearance.ts';
-import { readWindowLayout, persistWindowLayout, type CollapsibleGroup } from './windowLayout.ts';
+import {
+  readWindowLayout,
+  persistWindowLayout,
+  textSizeRange,
+  type CollapsibleGroup,
+} from './windowLayout.ts';
 import {
   creationKinds,
   labelFor,
@@ -463,16 +468,21 @@ function NotesWindow({
   const { abandonedPath: abandonedDeletedPath, activeDeletedPath } =
     reconcileDeletedDocumentNavigation(deletedActivePath, activePath);
 
+  const adjustTextSize = useCallback(
+    (step: -1 | 0 | 1) =>
+      setTextSizeOffset((current) =>
+        step === 0
+          ? 0
+          : Math.max(textSizeRange.min, Math.min(textSizeRange.max, (current ?? 0) + step)),
+      ),
+    [setTextSizeOffset],
+  );
   useEffect(() => {
     const subscribe = window.meetings?.onEditorTextSize;
     if (!subscribe) {
       return;
     }
-    const adjust = (step: -1 | 0 | 1) =>
-      setTextSizeOffset((current) =>
-        step === 0 ? 0 : Math.max(-5, Math.min(20, (current ?? 0) + step)),
-      );
-    const unsubscribe = subscribe(adjust);
+    const unsubscribe = subscribe(adjustTextSize);
     // Also accept the unshifted equals key and alternate keyboard layouts.
     function onKeyDown(event: KeyboardEvent) {
       const shortcut =
@@ -485,14 +495,14 @@ function NotesWindow({
       }
       event.preventDefault();
       event.stopPropagation();
-      adjust(key === '0' ? 0 : key === '-' ? -1 : 1);
+      adjustTextSize(key === '0' ? 0 : key === '-' ? -1 : 1);
     }
     window.addEventListener('keydown', onKeyDown, true);
     return () => {
       unsubscribe();
       window.removeEventListener('keydown', onKeyDown, true);
     };
-  }, [setTextSizeOffset]);
+  }, [adjustTextSize]);
 
   useLayoutEffect(() => {
     persistWindowLayout(
@@ -1338,6 +1348,7 @@ function NotesWindow({
           onEditorModeChange={setEditorMode}
           onFormatChange={changeFormat}
           onPaperToolsChange={changePaperTools}
+          onTextSizeChange={adjustTextSize}
           openFile={openFile}
           panel={panel}
           paperTools={paperTools}
@@ -1345,6 +1356,7 @@ function NotesWindow({
           prefs={prefs}
           root={root}
           show={show}
+          textSizeOffset={textSizeOffset}
           update={update}
         />
       )}

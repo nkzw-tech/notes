@@ -1849,6 +1849,11 @@ html[data-notes-transparent='true'] .nkzw-portal:has(.document-palette) > .nkzw-
 .editorSetting {
   flex-wrap: wrap;
 }
+.textSize output {
+  font-variant-numeric: tabular-nums;
+  min-width: 56px;
+  text-align: center;
+}
 .accentColors {
   display: flex;
   flex-wrap: wrap;

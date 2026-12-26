@@ -123,7 +123,10 @@ test('switching editor modes only updates this window, even as workspace setting
   }
 });
 
-test('editor shortcuts and View menu share a window-local text size without resizing the app', async () => {
+const click = (label: string) =>
+  act(async () => document.querySelector<HTMLButtonElement>(`[aria-label="${label}"]`)!.click());
+
+test('editor shortcuts, View menu and Settings share a window-local text size without resizing the app', async () => {
   let adjust!: (step: -1 | 0 | 1) => void;
   const updateWindowState = vi.fn();
   vi.stubGlobal('meetings', {
@@ -166,6 +169,30 @@ test('editor shortcuts and View menu share a window-local text size without resi
         layout: expect.objectContaining({ textSizeOffset: -1 }),
       }),
     );
+    await click('Settings');
+    const setting = document.querySelector('[role="group"][aria-label="Text size"]')!;
+    const value = () => setting.querySelector('output')!.textContent;
+    expect(value()).toBe('−1 px');
+    await click('Increase text size');
+    expect(value()).toBe('Default');
+    await click('Increase text size');
+    expect(value()).toBe('+1 px');
+    expect(offset()).toBe('1px');
+    await act(async () => adjust(1));
+    expect(value()).toBe('+2 px');
+    await act(async () =>
+      [...setting.querySelectorAll('button')]
+        .find((button) => button.textContent === 'Reset')!
+        .click(),
+    );
+    expect(offset()).toBe('0px');
+    for (let step = 0; step < 5; step++) {
+      await click('Decrease text size');
+    }
+    expect(offset()).toBe('-5px');
+    expect(
+      setting.querySelector<HTMLButtonElement>('[aria-label="Decrease text size"]')!.disabled,
+    ).toBe(true);
     expect(document.querySelector('.toolbar')?.closest('.documentPanes')).toBeNull();
     expect(document.querySelector('.sidebar')?.closest('.documentPanes')).toBeNull();
   } finally {

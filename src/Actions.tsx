@@ -19,8 +19,11 @@ import type { EditorMode } from './PersistentMarkdownEditor.tsx';
 import {
   FolderOpen as IconFolderOpen,
   GearSix as IconGearSix,
+  Minus as IconMinus,
+  Plus as IconPlus,
   SidebarSimple as IconSidebar,
 } from './symbols.ts';
+import { textSizeRange } from './windowLayout.ts';
 import {
   AccentPicker,
   creationKinds,
@@ -61,6 +64,7 @@ export function Actions({
   onEditorModeChange,
   onFormatChange,
   onPaperToolsChange,
+  onTextSizeChange,
   openFile,
   panel,
   paperTools,
@@ -68,6 +72,7 @@ export function Actions({
   prefs,
   root,
   show,
+  textSizeOffset,
   update,
 }: {
   add: () => void;
@@ -83,6 +88,7 @@ export function Actions({
   onEditorModeChange: (mode: EditorMode) => void;
   onFormatChange: (enabled: boolean) => void;
   onPaperToolsChange: (enabled: boolean) => void;
+  onTextSizeChange: (step: -1 | 0 | 1) => void;
   openFile?: () => Promise<void>;
   panel: Panel;
   paperTools: boolean;
@@ -90,6 +96,7 @@ export function Actions({
   prefs: Preferences;
   root: string;
   show: (panel: Panel | null) => void;
+  textSizeOffset: number;
   update: Update;
 }) {
   const [title, set] = useState('');
@@ -128,6 +135,37 @@ export function Actions({
           value={editorMode}
         />
       </div>
+      {window.meetings?.onEditorTextSize && (
+        <div className="row between editorSetting">
+          <strong>Text size</strong>
+          <div aria-label="Text size" className="row textSize" role="group">
+            <Button
+              aria-label="Decrease text size"
+              disabled={textSizeOffset <= textSizeRange.min}
+              onClick={() => onTextSizeChange(-1)}
+              variant="quiet"
+            >
+              <IconMinus />
+            </Button>
+            <output>
+              {textSizeOffset
+                ? `${textSizeOffset > 0 ? '+' : '−'}${Math.abs(textSizeOffset)} px`
+                : 'Default'}
+            </output>
+            <Button
+              aria-label="Increase text size"
+              disabled={textSizeOffset >= textSizeRange.max}
+              onClick={() => onTextSizeChange(1)}
+              variant="quiet"
+            >
+              <IconPlus />
+            </Button>
+            <Button disabled={!textSizeOffset} onClick={() => onTextSizeChange(0)} variant="quiet">
+              Reset
+            </Button>
+          </div>
+        </div>
+      )}
 
       {!window.meetings?.isIOS && (
         <Switch checked={formatOnSave} label="Format on save" onChange={onFormatChange} />

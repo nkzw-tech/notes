@@ -10,6 +10,7 @@ export { PaperclipIcon as Paperclip } from '@phosphor-icons/react/Paperclip';
 export { CaretLeftIcon as CaretLeft } from '@phosphor-icons/react/CaretLeft';
 export { CaretRightIcon as CaretRight } from '@phosphor-icons/react/CaretRight';
 export { DownloadSimpleIcon as DownloadSimple } from '@phosphor-icons/react/DownloadSimple';
+export { MinusIcon as Minus } from '@phosphor-icons/react/Minus';
 export { PlusIcon as Plus } from '@phosphor-icons/react/Plus';
 export { CheckIcon as Check } from '@phosphor-icons/react/Check';
 export { XIcon as X } from '@phosphor-icons/react/X';
