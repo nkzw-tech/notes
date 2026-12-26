@@ -1,6 +1,12 @@
 # Idee
 
-Idee is a local-first Markdown and text editor built with [Apollo](https://design.nakazawa.tech). Choose a folder on your device or in iCloud Drive and switch between a formatted document and Markdown source. The desktop app uses Electron. The [iPhone project](ios/Idee.xcodeproj) wraps the same editor in WebKit.
+Idee is a local-first Markdown and text editor built with [Apollo](https://design.nakazawa.tech).
+
+![A hiking checklist open in Idee beside the same ridge.md file in Finder](docs/idee.png)
+
+[Download the 18-second launch video](https://github.com/nkzw-tech/idee/releases/download/idee-v1.0.0-beta.2/Idee-launch.mp4) (MP4, 17 MB)
+
+Choose a folder on your device or in iCloud Drive and switch between a formatted document and Markdown source. The desktop app uses Electron. The [iPhone project](ios/Idee.xcodeproj) wraps the same editor in WebKit.
 
 ## Install the beta
 
