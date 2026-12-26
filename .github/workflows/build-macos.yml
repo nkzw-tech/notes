@@ -2,6 +2,15 @@ name: build-macos
 
 on:
   workflow_call:
+    secrets:
+      APPLE_CERTIFICATE_BASE64:
+        required: true
+      APPLE_CERTIFICATE_PASSWORD:
+        required: true
+      APPLE_ID:
+        required: true
+      APPLE_PASSWORD:
+        required: true
     inputs:
       release_tag:
         required: true
