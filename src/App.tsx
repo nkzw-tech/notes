@@ -484,21 +484,18 @@ function NotesWindow({
   const { abandonedPath: abandonedDeletedPath, activeDeletedPath } =
     reconcileDeletedDocumentNavigation(deletedActivePath, activePath);
 
-  const adjustTextSize = useCallback(
-    (step: -1 | 0 | 1) =>
-      setTextSizeOffset((current) =>
-        step === 0
-          ? 0
-          : Math.max(textSizeRange.min, Math.min(textSizeRange.max, (current ?? 0) + step)),
-      ),
-    [setTextSizeOffset],
-  );
   useEffect(() => {
     const subscribe = window.meetings?.onEditorTextSize;
     if (!subscribe) {
       return;
     }
-    const unsubscribe = subscribe(adjustTextSize);
+    const adjust = (step: -1 | 0 | 1) =>
+      setTextSizeOffset((current) =>
+        step === 0
+          ? 0
+          : Math.max(textSizeRange.min, Math.min(textSizeRange.max, (current ?? 0) + step)),
+      );
+    const unsubscribe = subscribe(adjust);
     // Also accept the unshifted equals key and alternate keyboard layouts.
     function onKeyDown(event: KeyboardEvent) {
       const shortcut =
@@ -511,14 +508,14 @@ function NotesWindow({
       }
       event.preventDefault();
       event.stopPropagation();
-      adjustTextSize(key === '0' ? 0 : key === '-' ? -1 : 1);
+      adjust(key === '0' ? 0 : key === '-' ? -1 : 1);
     }
     window.addEventListener('keydown', onKeyDown, true);
     return () => {
       unsubscribe();
       window.removeEventListener('keydown', onKeyDown, true);
     };
-  }, [adjustTextSize]);
+  }, [setTextSizeOffset]);
 
   useLayoutEffect(() => {
     persistWindowLayout(
@@ -1364,7 +1361,7 @@ function NotesWindow({
           onEditorModeChange={setEditorMode}
           onFormatChange={changeFormat}
           onPaperToolsChange={changePaperTools}
-          onTextSizeChange={adjustTextSize}
+          onTextSizeChange={setTextSizeOffset}
           onThemeChange={changeTheme}
           openFile={openFile}
           panel={panel}

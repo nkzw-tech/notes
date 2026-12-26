@@ -20,12 +20,10 @@ import {
   CircleHalf as IconCircleHalf,
   FolderOpen as IconFolderOpen,
   GearSix as IconGearSix,
-  Minus as IconMinus,
-  Plus as IconPlus,
   SidebarSimple as IconSidebar,
 } from './symbols.ts';
+import { TextSize } from './TextSize.tsx';
 import type { Theme } from './theme.ts';
-import { textSizeRange } from './windowLayout.ts';
 import {
   AccentPicker,
   AppleLinks,
@@ -93,7 +91,7 @@ export function Actions({
   onEditorModeChange: (mode: EditorMode) => void;
   onFormatChange: (enabled: boolean) => void;
   onPaperToolsChange: (enabled: boolean) => void;
-  onTextSizeChange: (step: -1 | 0 | 1) => void;
+  onTextSizeChange: (offset: number) => void;
   onThemeChange: (theme: Theme) => void;
   openFile?: () => Promise<void>;
   panel: Panel;
@@ -145,35 +143,7 @@ export function Actions({
         />
       </div>
       {window.meetings?.onEditorTextSize && (
-        <div className="row between editorSetting">
-          <strong>Text size</strong>
-          <div aria-label="Text size" className="row textSize" role="group">
-            <Button
-              aria-label="Decrease text size"
-              disabled={textSizeOffset <= textSizeRange.min}
-              onClick={() => onTextSizeChange(-1)}
-              variant="quiet"
-            >
-              <IconMinus />
-            </Button>
-            <output>
-              {textSizeOffset
-                ? `${textSizeOffset > 0 ? '+' : '−'}${Math.abs(textSizeOffset)} px`
-                : 'Default'}
-            </output>
-            <Button
-              aria-label="Increase text size"
-              disabled={textSizeOffset >= textSizeRange.max}
-              onClick={() => onTextSizeChange(1)}
-              variant="quiet"
-            >
-              <IconPlus />
-            </Button>
-            <Button disabled={!textSizeOffset} onClick={() => onTextSizeChange(0)} variant="quiet">
-              Reset
-            </Button>
-          </div>
-        </div>
+        <TextSize offset={textSizeOffset} onChange={onTextSizeChange} />
       )}
     </>
   );
