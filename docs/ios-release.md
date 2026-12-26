@@ -31,6 +31,10 @@ At the last prompt paste a single JSON object with the review contact’s actual
 
 You can also enter the review contact directly for a version in App Store Connect. Set the secret for future unattended submissions.
 
+## Build with the selected SDK
+
+The iOS job uses the `xcode-27` runner and selects Xcode 27.3 explicitly. When upgrading, update `DEVELOPER_DIR` and the expected SDK version together in the workflow. The release script checks the SDK recorded in the archive and keeps the deployment target at iOS 17.0.
+
 ## Prepare the first build
 
 Run these from the repository. The first command checks the screenshots and unsigned archive without Apple credentials. The second signs, uploads and prepares the version without submitting for review.

@@ -28,10 +28,11 @@ concurrency:
 
 jobs:
   ios:
-    runs-on: macos-26
+    runs-on: xcode-27
     timeout-minutes: 75
     environment: ios-release
     env:
+      DEVELOPER_DIR: /Applications/Xcode_27.3.app/Contents/Developer
       MODE: ${{ inputs.mode || 'release' }}
       RELEASE_TAG: ${{ inputs.release_tag || (github.ref_type == 'tag' && github.ref_name) || '' }}
       RESUME_BUILD: ${{ inputs.build_number }}
@@ -49,6 +50,12 @@ jobs:
           if [[ "$MODE" == release ]]; then
             test "$(gh release view "$RELEASE_TAG" -R "$GITHUB_REPOSITORY" --json isDraft --jq .isDraft)" = false
           fi
+
+      - name: Verify the iOS toolchain
+        run: |
+          xcodebuild -version
+          xcrun --sdk iphoneos --show-sdk-build-version
+          test "$(xcrun --sdk iphoneos --show-sdk-version)" = 27.3
 
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:

@@ -101,6 +101,10 @@ function archive(work, version, build) {
   }
   const app = join(path, 'Products/Applications/Idee.app');
   const info = JSON.parse(read('plutil', '-convert', 'json', '-o', '-', join(app, 'Info.plist')));
+  const sdk = read('xcrun', '--sdk', 'iphoneos', '--show-sdk-version');
+  if (!(parseInt(sdk, 10) >= 27) || info.DTSDKName !== 'iphoneos' + sdk) {
+    throw Error('Expected the selected iOS 27 or newer SDK (' + sdk + '), got ' + info.DTSDKName);
+  }
   if (
     info.CFBundleIdentifier !== bundle ||
     info.CFBundleVersion !== build ||
@@ -108,9 +112,9 @@ function archive(work, version, build) {
     info.ITSAppUsesNonExemptEncryption !== false ||
     !info.UIDeviceFamily.includes(1) ||
     !info.UIDeviceFamily.includes(2) ||
-    !(parseInt(info.DTPlatformVersion, 10) >= 26)
+    info.MinimumOSVersion !== '17.0'
   )
-    throw Error('Unexpected app identity, version, device family or SDK.');
+    throw Error('Unexpected app identity, version, device family or deployment target.');
   for (const file of [
     'dist/index.html',
     'Assets.car',
