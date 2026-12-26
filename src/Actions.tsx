@@ -17,10 +17,12 @@ import { fileManagerLabel, FilePath } from './FilePath.tsx';
 import { Paper } from './Paper.tsx';
 import type { EditorMode } from './PersistentMarkdownEditor.tsx';
 import {
+  CircleHalf as IconCircleHalf,
   FolderOpen as IconFolderOpen,
   GearSix as IconGearSix,
   SidebarSimple as IconSidebar,
 } from './symbols.ts';
+import type { Theme } from './theme.ts';
 import {
   AccentPicker,
   AppleLinks,
@@ -62,6 +64,7 @@ export function Actions({
   onEditorModeChange,
   onFormatChange,
   onPaperToolsChange,
+  onThemeChange,
   openFile,
   panel,
   paperTools,
@@ -69,6 +72,7 @@ export function Actions({
   prefs,
   root,
   show,
+  theme,
   update,
 }: {
   add: () => void;
@@ -84,6 +88,7 @@ export function Actions({
   onEditorModeChange: (mode: EditorMode) => void;
   onFormatChange: (enabled: boolean) => void;
   onPaperToolsChange: (enabled: boolean) => void;
+  onThemeChange: (theme: Theme) => void;
   openFile?: () => Promise<void>;
   panel: Panel;
   paperTools: boolean;
@@ -91,6 +96,7 @@ export function Actions({
   prefs: Preferences;
   root: string;
   show: (panel: Panel | null) => void;
+  theme: Theme;
   update: Update;
 }) {
   const [title, set] = useState('');
@@ -111,8 +117,25 @@ export function Actions({
       fail(error instanceof Error ? error.message : 'Could not complete this action.');
     }
   };
-  const [section, selectSection] = useState<'tools' | 'sidebar' | 'workspaces'>(
+  const [section, selectSection] = useState<'tools' | 'sidebar' | 'theme' | 'workspaces'>(
     panel === 'Workspaces' ? 'workspaces' : 'tools',
+  );
+  const themeSetting = (
+    <div className="row between editorSetting">
+      <strong>Appearance</strong>
+      <SegmentedControl
+        label="Appearance"
+        onChange={onThemeChange}
+        options={
+          [
+            { label: 'System', value: 'system' },
+            { label: 'Light', value: 'light' },
+            { label: 'Dark', value: 'dark' },
+          ] as const
+        }
+        value={theme}
+      />
+    </div>
   );
   const editorSettings = (
     <>
@@ -148,6 +171,7 @@ export function Actions({
         title="Settings"
       >
         <div className="col">
+          {themeSetting}
           {editorSettings}
           <AppleLinks />
         </div>
@@ -173,6 +197,7 @@ export function Actions({
           sections={[
             { icon: <IconGearSix />, label: 'Tools', value: 'tools' },
             { icon: <IconSidebar />, label: 'Sidebar', value: 'sidebar' },
+            { icon: <IconCircleHalf />, label: 'Theme', value: 'theme' },
             { icon: <IconFolderOpen />, label: 'Workspaces', value: 'workspaces' },
           ]}
           value={section}
@@ -227,6 +252,7 @@ export function Actions({
               </div>
             </>
           )}
+          {section === 'theme' && themeSetting}
           {section === 'workspaces' && (
             <>
               <Identity prefs={prefs} update={update} />

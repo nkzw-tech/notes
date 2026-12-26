@@ -11,6 +11,7 @@ import {
 import type { Panel } from './Actions.tsx';
 import type { CreateDocumentKind } from './documentApi.ts';
 import type { Collection } from './Library.tsx';
+import type { Theme } from './theme.ts';
 import type { WindowAppearance } from './windowAppearance.ts';
 import type { WindowLayout } from './windowLayout.ts';
 import type { Preferences } from './Workspace.tsx';
@@ -49,6 +50,7 @@ type Session = WindowLayout & {
   query: string;
   tabs: Array<string>;
   textPath: string | null;
+  theme: Theme;
   windowAppearance: WindowAppearance;
   workspaceMetadataError: string | null;
   workspacePath: string | null;
@@ -82,6 +84,7 @@ const fields = {
   tabs: true,
   textPath: true,
   textSizeOffset: true,
+  theme: true,
   windowAppearance: true,
   workspaceMetadataError: true,
   workspacePath: true,
@@ -170,6 +173,7 @@ export function useNotesWindow() {
       setTabs: setter('tabs'),
       setTextPath: setter('textPath'),
       setTextSizeOffset: setter('textSizeOffset'),
+      setTheme: setter('theme'),
       setWindowAppearance: setter('windowAppearance'),
       setWorkspaceMetadataError: setter('workspaceMetadataError'),
       setWorkspacePath: setter('workspacePath'),

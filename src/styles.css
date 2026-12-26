@@ -1,22 +1,28 @@
 :root {
   --accent: var(--nkzw-accent);
-  --accent-soft: color-mix(in srgb, var(--accent) 10%, transparent);
-  --app-bg: #f8f8f6;
-  --card-bg: rgb(255 255 255 / 0.78);
-  --card-border: rgb(17 17 17 / 0.09);
-  --code-bg: rgb(242 242 242);
+  --accent-soft: light-dark(
+    color-mix(in srgb, var(--accent) 10%, transparent),
+    color-mix(in srgb, var(--accent) 11%, transparent)
+  );
+  --app-bg: light-dark(#f8f8f6, #141414);
+  --card-bg: light-dark(rgb(255 255 255 / 0.78), rgb(38 38 38 / 0.72));
+  --card-border: light-dark(rgb(17 17 17 / 0.09), rgb(230 230 230 / 0.1));
+  --code-bg: light-dark(rgb(242 242 242), rgb(39 39 39));
   --focus: var(--nkzw-focus);
-  --hover: rgb(127 127 127 / 0.09);
-  --muted: rgb(17 17 17 / 0.48);
-  --sidebar-bg: rgb(255 255 255 / 0.58);
-  --sidebar-border: rgb(17 17 17 / 0.1);
-  --sidebar-text: rgb(17 17 17 / 0.76);
-  --table-stripe: rgb(127 127 127 / 0.035);
-  --text: #111;
-  --selection: color-mix(in srgb, var(--accent) 10%, transparent);
+  --hover: light-dark(rgb(127 127 127 / 0.09), rgb(127 127 127 / 0.14));
+  --muted: light-dark(rgb(17 17 17 / 0.48), rgb(230 230 230 / 0.48));
+  --sidebar-bg: light-dark(rgb(255 255 255 / 0.58), rgb(38 38 38 / 0.58));
+  --sidebar-border: light-dark(rgb(17 17 17 / 0.1), rgb(230 230 230 / 0.1));
+  --sidebar-text: light-dark(rgb(17 17 17 / 0.76), rgb(230 230 230 / 0.78));
+  --table-stripe: light-dark(rgb(127 127 127 / 0.035), rgb(255 255 255 / 0.025));
+  --text: light-dark(#111, rgb(230 230 230));
+  --selection: light-dark(
+    color-mix(in srgb, var(--accent) 10%, transparent),
+    color-mix(in srgb, var(--accent) 14%, transparent)
+  );
   --titlebar-height: 44px;
   accent-color: var(--accent);
-  color-scheme: light;
+  color-scheme: light dark;
   font-family:
     Inter,
     ui-sans-serif,
@@ -29,23 +35,11 @@
   text-rendering: optimizeLegibility;
 }
 
-@media (prefers-color-scheme: dark) {
-  :root {
-    --accent-soft: color-mix(in srgb, var(--accent) 11%, transparent);
-    --app-bg: #141414;
-    --card-bg: rgb(38 38 38 / 0.72);
-    --card-border: rgb(230 230 230 / 0.1);
-    --code-bg: rgb(39 39 39);
-    --hover: rgb(127 127 127 / 0.14);
-    --muted: rgb(230 230 230 / 0.48);
-    --sidebar-bg: rgb(38 38 38 / 0.58);
-    --sidebar-border: rgb(230 230 230 / 0.1);
-    --sidebar-text: rgb(230 230 230 / 0.78);
-    --table-stripe: rgb(255 255 255 / 0.025);
-    --text: rgb(230 230 230);
-    --selection: color-mix(in srgb, var(--accent) 14%, transparent);
-    color-scheme: dark;
-  }
+:root[data-nkzw='light'] {
+  color-scheme: light;
+}
+:root[data-nkzw='dark'] {
+  color-scheme: dark;
 }
 
 * {

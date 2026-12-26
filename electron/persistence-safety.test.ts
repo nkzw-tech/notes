@@ -179,6 +179,7 @@ const loadMainHarness = (
       return false;
     }
     loadURL = vi.fn((_url: string) => Promise.resolve());
+    setBackgroundColor = vi.fn();
     maximize() {}
     on(event: string, callback: (...arguments_: unknown[]) => void) {
       this.handlers.set(event, callback);
@@ -221,7 +222,10 @@ const loadMainHarness = (
       },
       setApplicationMenu: vi.fn(),
     },
-    nativeTheme: Object.assign(new EventEmitter(), { shouldUseDarkColors: false }),
+    nativeTheme: Object.assign(new EventEmitter(), {
+      shouldUseDarkColors: false,
+      themeSource: 'system',
+    }),
     systemPreferences: Object.assign(new EventEmitter(), {
       getAccentColor: vi.fn(() => '3478f6ff'),
       subscribeNotification: vi.fn((_name: string, _callback: () => void) => 1),
@@ -1529,6 +1533,35 @@ describe('system accent colors', () => {
       expect(systemPreferences.unsubscribeNotification).toHaveBeenCalledTimes(
         platform === 'darwin' ? 1 : 0,
       );
+    },
+  );
+
+  test.each(['darwin', 'win32', 'linux'] as const)(
+    'applies the chosen theme to every %s window and ignores unknown values',
+    (platform) => {
+      const harness = loadMainHarness(platform);
+      const { ipcListeners, nativeTheme, windows } = harness;
+      getFileMenuItems(harness)
+        .find((item) => item.label === 'New Window')
+        ?.click?.({}, windows[0]);
+      const setTheme = (theme: unknown) =>
+        ipcListeners.get('notes:theme')!({ sender: windows[0].webContents }, theme);
+      setTheme('dark');
+      expect(nativeTheme.themeSource).toBe('dark');
+      setTheme('sepia');
+      expect(nativeTheme.themeSource).toBe('dark');
+      nativeTheme.shouldUseDarkColors = true;
+      nativeTheme.emit('updated');
+      expect(windows).toHaveLength(2);
+      for (const window of windows) {
+        if (platform === 'darwin') {
+          expect(window.setBackgroundColor).not.toHaveBeenCalled();
+        } else {
+          expect(window.setBackgroundColor).toHaveBeenLastCalledWith('#141414');
+        }
+      }
+      setTheme('system');
+      expect(nativeTheme.themeSource).toBe('system');
     },
   );
 

@@ -3,7 +3,7 @@
 import { StrictMode, act, useImperativeHandle } from 'react';
 import { flushSync } from 'react-dom';
 import { createRoot, type Root } from 'react-dom/client';
-import { afterEach, beforeEach, expect, test, vi } from 'vite-plus/test';
+import { afterEach, beforeEach, expect, test, onTestFinished, vi } from 'vite-plus/test';
 import type { MeetingDocument } from './content.ts';
 import type { DocumentChangeEvent, WorkspaceSnapshot } from './documentApi.ts';
 import type { EditableMarkdownHandle } from './EditableMarkdown.tsx';
@@ -363,6 +363,52 @@ test('accent is scoped to a workspace across reloads and windows, regardless of 
     window.dispatchEvent(new StorageEvent('storage', { key }));
   });
   expect(dataset.nkzwAccent).toBe('orange');
+});
+
+const chooseTheme = async (value: string) =>
+  act(async () =>
+    document
+      .querySelector<HTMLInputElement>(`[aria-label="Appearance"] input[value="${value}"]`)!
+      .click(),
+  );
+test('theme is shared by every workspace and window on the device', async () => {
+  const { dataset } = document.documentElement;
+  const setTheme = vi.fn();
+  vi.stubGlobal('meetings', {
+    onChooseWorkspaceRequested: vi.fn(),
+    onCloseBlocked: vi.fn(),
+    setTheme,
+  });
+  onTestFinished(() => void vi.unstubAllGlobals());
+  await render({ initialWorkspace: workspace });
+  expect(dataset.nkzw).toBe('auto');
+  await act(async () =>
+    document.querySelector<HTMLButtonElement>('[aria-label="Settings"]')!.click(),
+  );
+  await act(async () =>
+    [...document.querySelectorAll('button')]
+      .find((button) => button.textContent === 'Theme')!
+      .click(),
+  );
+  await chooseTheme('dark');
+  expect(dataset.nkzw).toBe('dark');
+  expect(setTheme).toHaveBeenLastCalledWith('dark');
+  expect(localStorage.getItem('notes.theme')).toBe('dark');
+  await act(async () => root.render(null));
+  await render({ initialWorkspace: { ...workspace, workspacePath: '/fictional/Other' } });
+  expect(dataset.nkzw).toBe('dark');
+  localStorage.setItem('notes.theme', 'light');
+  await act(async () => {
+    window.dispatchEvent(new StorageEvent('storage', { key: 'notes.theme' }));
+  });
+  expect(dataset.nkzw).toBe('light');
+  expect(setTheme).toHaveBeenLastCalledWith('light');
+  localStorage.setItem('notes.theme', 'sepia');
+  await act(async () => {
+    window.dispatchEvent(new StorageEvent('storage', { key: 'notes.theme' }));
+  });
+  expect(dataset.nkzw).toBe('auto');
+  expect(setTheme).toHaveBeenLastCalledWith('system');
 });
 
 test('uses the system folder name for new and saved defaults while keeping custom names', () => {

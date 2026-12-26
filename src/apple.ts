@@ -68,6 +68,7 @@ export async function installApple() {
     restoreDocument: (request) => call('restore', request),
     saveDocument: (request) => call('save', request),
     sendPDF: (name, data) => call('pdf', { data, name }),
+    setTheme: (theme) => void call('theme', { theme }),
     share: (path) => call('share', { path }),
     workspaceNames,
     workspaces,

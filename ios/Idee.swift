@@ -268,6 +268,11 @@ final class IdeeController: UIViewController, WKScriptMessageHandlerWithReply,
         sidebarOpen = args["open"] as? Bool ?? false
         sidebarPan.isEnabled = args["open"] is Bool
         reply(true, nil)
+      case "theme":
+        let theme = args["theme"] as? String
+        view.window?.overrideUserInterfaceStyle =
+          theme == "light" ? .light : theme == "dark" ? .dark : .unspecified
+        reply(true, nil)
       case "bootstrap":
         sidebarPan.isEnabled = false
         folder = nil
