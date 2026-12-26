@@ -7,16 +7,19 @@
 ## Set up Apple once
 
 1. [Register an explicit App ID](https://developer.apple.com/account/resources/identifiers/bundleId/add/) for `tech.nakazawa.idee`. Idee opens folders through Files. It doesn’t need a dedicated iCloud container.
-2. [Create an iOS app](https://developer.apple.com/help/app-store-connect/create-an-app-record/add-a-new-app/) in [App Store Connect](https://appstoreconnect.apple.com/apps). Use Idee, English (U.S.), the registered bundle ID, SKU `idee-ios` and version `1.0`. If Idee is unavailable, stop for the owner to choose a name. Set the chosen name in the GitHub environment variable `ASC_APP_NAME` before continuing.
+2. [Create an iOS app](https://developer.apple.com/help/app-store-connect/create-an-app-record/add-a-new-app/) in [App Store Connect](https://appstoreconnect.apple.com/apps). Use **Idee by Nakazawa Tech**, English (U.S.), the registered bundle ID, SKU `idee-ios` and version `1.0`. The Home Screen label stays **Idee**. If the listing name is unavailable, ask the owner before changing it.
 3. Check [Business](https://appstoreconnect.apple.com/business) for the Paid Apps Agreement, tax forms and banking details. [Apple requires the current agreement](https://developer.apple.com/help/app-store-connect/manage-app-pricing/set-a-price/) for paid downloads. The first preparation sets Japan as the base storefront at ¥300 if pricing has never been configured. Apple sets equivalent prices elsewhere. Compare the reported U.S. price with Winter Cup ($1.99). CI leaves existing schedules intact and never reprices an update.
-4. In [Users and Access → Integrations](https://appstoreconnect.apple.com/access/integrations/api), create an App Manager [team API key](https://developer.apple.com/help/app-store-connect/get-started/app-store-connect-api/). Team keys have access across apps on the team. Keep the downloaded key private. Xcode uses automatic provisioning and [cloud signing](https://developer.apple.com/help/account/certificates/cloud-managed-certificates/) for App Store distribution. Check team signing permissions if export fails.
+4. In [Users and Access → Integrations](https://appstoreconnect.apple.com/access/integrations/api), create two [team API keys](https://developer.apple.com/help/app-store-connect/get-started/app-store-connect-api/) with the same issuer. Use App Manager for uploads and store metadata. Xcode needs a separate Admin key for automatic provisioning and [cloud signing](https://developer.apple.com/help/account/certificates/cloud-managed-certificates/) on this team. Both keys grant access across apps. Keep the downloads private. CI writes the Admin key to a temporary file only during export. Verification and retries of an existing build omit it.
 5. Set the following in the GitHub environment `ios-release`, restricted to the `main` branch and `idee-v*` tags. Keep the team ID aligned with the Apple developer team that owns the bundle ID.
 
 ```sh
+gh variable set ASC_APP_NAME --env ios-release --body 'Idee by Nakazawa Tech'
 gh variable set APPLE_TEAM_ID --env ios-release --body 'TEAM_ID'
 gh variable set ASC_ISSUER_ID --env ios-release --body 'ISSUER_ID'
 gh variable set ASC_KEY_ID --env ios-release --body 'KEY_ID'
 gh secret set ASC_PRIVATE_KEY --env ios-release < ~/Downloads/AuthKey_KEY_ID.p8
+gh variable set ASC_SIGNING_KEY_ID --env ios-release --body 'SIGNING_KEY_ID'
+gh secret set ASC_SIGNING_PRIVATE_KEY --env ios-release < ~/Downloads/AuthKey_SIGNING_KEY_ID.p8
 gh secret set ASC_REVIEW_CONTACT --env ios-release
 ```
 

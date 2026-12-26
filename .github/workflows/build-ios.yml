@@ -83,6 +83,8 @@ jobs:
           ASC_APP_NAME: ${{ vars.ASC_APP_NAME }}
           ASC_ISSUER_ID: ${{ vars.ASC_ISSUER_ID }}
           ASC_KEY_ID: ${{ vars.ASC_KEY_ID }}
+          ASC_SIGNING_KEY_ID: ${{ vars.ASC_SIGNING_KEY_ID }}
+          ASC_SIGNING_PRIVATE_KEY: ${{ env.MODE != 'verify' && !env.RESUME_BUILD && secrets.ASC_SIGNING_PRIVATE_KEY || '' }}
           ASC_PRIVATE_KEY: ${{ env.MODE != 'verify' && secrets.ASC_PRIVATE_KEY || '' }}
           ASC_REVIEW_CONTACT: ${{ env.MODE != 'verify' && secrets.ASC_REVIEW_CONTACT || '' }}
         run: node scripts/release-ios.cjs

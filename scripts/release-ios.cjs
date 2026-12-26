@@ -122,13 +122,8 @@ function archive(work, version, build) {
   report('Verified ' + bundle + ' ' + version + ' (' + build + ') using ' + info.DTSDKName + '.');
   return path;
 }
-function sign(work, path) {
-  const {
-    APPLE_TEAM_ID: team,
-    ASC_KEY_ID: key,
-    ASC_ISSUER_ID: issuer,
-    ASC_PRIVATE_KEY_PATH: auth,
-  } = process.env;
+function sign(work, path, signingKey) {
+  const { APPLE_TEAM_ID: team, ASC_SIGNING_KEY_ID: key, ASC_ISSUER_ID: issuer } = process.env;
   const options = join(work, 'ExportOptions.plist');
   const output = join(work, 'export');
   writeFileSync(
@@ -143,23 +138,31 @@ function sign(work, path) {
     }),
   );
   run('plutil', '-convert', 'xml1', options);
-  run(
-    'xcodebuild',
-    '-exportArchive',
-    '-archivePath',
-    path,
-    '-exportPath',
-    output,
-    '-exportOptionsPlist',
-    options,
-    '-allowProvisioningUpdates',
-    '-authenticationKeyPath',
-    auth,
-    '-authenticationKeyID',
-    key,
-    '-authenticationKeyIssuerID',
-    issuer,
-  );
+  // Only expose the cloud signing key to Xcode during export.
+  const signingDirectory = mkdtempSync(join(work, 'cloud-sign-'));
+  try {
+    const auth = join(signingDirectory, 'AuthKey.p8');
+    writeFileSync(auth, signingKey.trim() + '\n', { mode: 0o600 });
+    run(
+      'xcodebuild',
+      '-exportArchive',
+      '-archivePath',
+      path,
+      '-exportPath',
+      output,
+      '-exportOptionsPlist',
+      options,
+      '-allowProvisioningUpdates',
+      '-authenticationKeyPath',
+      auth,
+      '-authenticationKeyID',
+      key,
+      '-authenticationKeyIssuerID',
+      issuer,
+    );
+  } finally {
+    rmSync(signingDirectory, { recursive: true, force: true });
+  }
   const ipa = join(output, 'Idee.ipa');
   const unpacked = join(work, 'check');
   run('ditto', '-x', '-k', ipa, unpacked);
@@ -167,7 +170,7 @@ function sign(work, path) {
   run('codesign', '--verify', '--strict', '--deep', signed);
   const entitlements = JSON.parse(
     execFileSync('plutil', ['-convert', 'json', '-o', '-', '-'], {
-      input: execFileSync('codesign', ['-d', '--entitlements', '-', signed]),
+      input: execFileSync('codesign', ['-d', '--entitlements', '-', '--xml', signed]),
     }),
   );
   if (
@@ -217,7 +220,7 @@ function preparePricing(id, request = asc) {
         : 'Check the U.S. price in App Store Connect.'),
   );
 }
-function deliver(work, mode, version, resume, contact) {
+function deliver(work, mode, version, resume, contact, signingKey) {
   const matches = asc('apps', 'list', '--bundle-id', bundle).data.filter(
     (item) => item.attributes.bundleId === bundle,
   );
@@ -254,7 +257,7 @@ function deliver(work, mode, version, resume, contact) {
       '.',
   );
   if (!resume) {
-    const ipa = sign(work, archive(work, version, build));
+    const ipa = sign(work, archive(work, version, build), signingKey);
     run('asc', 'builds', 'upload', ...app, '--ipa', ipa, '--wait');
   }
   const buildInfo = asc(
@@ -315,7 +318,7 @@ function deliver(work, mode, version, resume, contact) {
     '--description',
     listing('description'),
     '--keywords',
-    'markdown,editor,writing,checklist,offline,files,journal,meeting,notebook,icloud',
+    'markdown,editor,writing,checklist,offline,folders,journal,meeting,notebook,icloud',
     '--support-url',
     docs + 'support.md',
     ...(first ? [] : ['--whats-new', listing('changes')]),
@@ -406,6 +409,8 @@ function main() {
     throw Error('Invalid mode, tag or build selection.');
   }
   const work = RUNNER_TEMP || mkdtempSync(join(tmpdir(), 'idee-ios-'));
+  const signingKey = process.env.ASC_SIGNING_PRIVATE_KEY;
+  delete process.env.ASC_SIGNING_PRIVATE_KEY;
   const key = process.env.ASC_PRIVATE_KEY;
   const contact = process.env.ASC_REVIEW_CONTACT;
   delete process.env.ASC_PRIVATE_KEY;
@@ -434,13 +439,16 @@ function main() {
       'Configure App Store Connect in the ios-release environment. See docs/ios-release.md.',
     );
   }
+  if (!resume && (!process.env.ASC_SIGNING_KEY_ID || !signingKey)) {
+    throw Error('Configure the separate cloud signing key in the ios-release environment.');
+  }
   const directory = mkdtempSync(join(work, 'private-'));
   try {
     const path = join(directory, 'AuthKey.p8');
     writeFileSync(path, key.trim() + '\n', { mode: 0o600 });
     process.env.ASC_PRIVATE_KEY_PATH = path;
     process.env.ASC_BYPASS_KEYCHAIN = '1';
-    deliver(work, mode, version, resume, contact);
+    deliver(work, mode, version, resume, contact, signingKey);
   } finally {
     rmSync(directory, { recursive: true, force: true });
   }
