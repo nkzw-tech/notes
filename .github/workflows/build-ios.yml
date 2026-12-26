@@ -93,5 +93,4 @@ jobs:
           name: Idee-iOS-symbols
           path: ${{ runner.temp }}/Idee.xcarchive/dSYMs
           if-no-files-found: ignore
-          retention-days: 90
           overwrite: true

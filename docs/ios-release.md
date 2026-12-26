@@ -59,4 +59,4 @@ gh workflow run build-ios.yml --ref main -f mode=prepare -f build_number=10
 gh workflow run build-ios.yml --ref idee-v1.0.1 -f mode=release -f build_number=10
 ```
 
-Omit `build_number` for a new binary. CI looks up the next number in App Store Connect. Download the crash symbols from the original run before the artifact expires. A retry with a build number skips signing and upload.
+Omit `build_number` for a new binary. CI looks up the next number in App Store Connect. Download the crash symbols from the original run within the repository’s five-day retention window. A retry with a build number skips signing and upload.
