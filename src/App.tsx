@@ -78,7 +78,12 @@ import { applyTheme, readTheme, themeKey, type Theme } from './theme.ts';
 import { useFileTabs } from './useFileTabs.ts';
 import { useResizableSidebar } from './useResizableSidebar.ts';
 import { defaultWindowAppearance, type WindowAppearance } from './windowAppearance.ts';
-import { readWindowLayout, persistWindowLayout, type CollapsibleGroup } from './windowLayout.ts';
+import {
+  readWindowLayout,
+  persistWindowLayout,
+  textSizeRange,
+  type CollapsibleGroup,
+} from './windowLayout.ts';
 import {
   creationKinds,
   labelFor,
@@ -486,7 +491,9 @@ function NotesWindow({
     }
     const adjust = (step: -1 | 0 | 1) =>
       setTextSizeOffset((current) =>
-        step === 0 ? 0 : Math.max(-5, Math.min(20, (current ?? 0) + step)),
+        step === 0
+          ? 0
+          : Math.max(textSizeRange.min, Math.min(textSizeRange.max, (current ?? 0) + step)),
       );
     const unsubscribe = subscribe(adjust);
     // Also accept the unshifted equals key and alternate keyboard layouts.
@@ -1354,6 +1361,7 @@ function NotesWindow({
           onEditorModeChange={setEditorMode}
           onFormatChange={changeFormat}
           onPaperToolsChange={changePaperTools}
+          onTextSizeChange={setTextSizeOffset}
           onThemeChange={changeTheme}
           openFile={openFile}
           panel={panel}
@@ -1362,6 +1370,7 @@ function NotesWindow({
           prefs={prefs}
           root={root}
           show={show}
+          textSizeOffset={textSizeOffset}
           theme={theme}
           update={update}
         />

@@ -123,9 +123,20 @@ test('switching editor modes only updates this window, even as workspace setting
   }
 });
 
-test('editor shortcuts and View menu share a window-local text size without resizing the app', async () => {
+const textSize = () => document.querySelector('[role="spinbutton"][aria-label="Text size"]')!;
+const click = (label: string) =>
+  act(async () => document.querySelector<HTMLButtonElement>(`[aria-label="${label}"]`)!.click());
+
+test('editor shortcuts, View menu and Settings share a window-local text size without resizing the app', async () => {
   let adjust!: (step: -1 | 0 | 1) => void;
   const updateWindowState = vi.fn();
+  let narrow = false;
+  const listeners = new Set<() => void>();
+  vi.stubGlobal('matchMedia', () => ({
+    addEventListener: (_type: string, listener: () => void) => listeners.add(listener),
+    matches: narrow,
+    removeEventListener: (_type: string, listener: () => void) => listeners.delete(listener),
+  }));
   vi.stubGlobal('meetings', {
     initialWindowLayout: {
       sectionExpanded: {},
@@ -166,6 +177,43 @@ test('editor shortcuts and View menu share a window-local text size without resi
         layout: expect.objectContaining({ textSizeOffset: -1 }),
       }),
     );
+    await click('Settings');
+    await act(async () =>
+      [...document.querySelectorAll('button')]
+        .find((button) => button.textContent === 'Theme')!
+        .click(),
+    );
+    const value = () => textSize().getAttribute('aria-valuetext');
+    expect(value()).toBe('16px');
+    await click('Increase Text size');
+    expect(value()).toBe('17px');
+    expect(offset()).toBe('0px');
+    await act(async () => adjust(1));
+    expect(value()).toBe('18px');
+    await act(async () => {
+      narrow = true;
+      for (const listener of listeners) {
+        listener();
+      }
+    });
+    expect(value()).toBe('17px');
+    expect(offset()).toBe('1px');
+    await act(async () =>
+      [...document.querySelectorAll('button')]
+        .find((button) => button.textContent === 'Reset')!
+        .click(),
+    );
+    expect(value()).toBe('16px');
+    expect(offset()).toBe('0px');
+    for (const [key, expected] of [
+      ['Home', '-5px'],
+      ['End', '20px'],
+    ]) {
+      await act(async () =>
+        textSize().dispatchEvent(new KeyboardEvent('keydown', { bubbles: true, key })),
+      );
+      expect(offset()).toBe(expected);
+    }
     expect(document.querySelector('.toolbar')?.closest('.documentPanes')).toBeNull();
     expect(document.querySelector('.sidebar')?.closest('.documentPanes')).toBeNull();
   } finally {

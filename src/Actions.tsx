@@ -22,6 +22,7 @@ import {
   GearSix as IconGearSix,
   SidebarSimple as IconSidebar,
 } from './symbols.ts';
+import { TextSize } from './TextSize.tsx';
 import type { Theme } from './theme.ts';
 import {
   AccentPicker,
@@ -64,6 +65,7 @@ export function Actions({
   onEditorModeChange,
   onFormatChange,
   onPaperToolsChange,
+  onTextSizeChange,
   onThemeChange,
   openFile,
   panel,
@@ -72,6 +74,7 @@ export function Actions({
   prefs,
   root,
   show,
+  textSizeOffset,
   theme,
   update,
 }: {
@@ -88,6 +91,7 @@ export function Actions({
   onEditorModeChange: (mode: EditorMode) => void;
   onFormatChange: (enabled: boolean) => void;
   onPaperToolsChange: (enabled: boolean) => void;
+  onTextSizeChange: (offset: number) => void;
   onThemeChange: (theme: Theme) => void;
   openFile?: () => Promise<void>;
   panel: Panel;
@@ -96,6 +100,7 @@ export function Actions({
   prefs: Preferences;
   root: string;
   show: (panel: Panel | null) => void;
+  textSizeOffset: number;
   theme: Theme;
   update: Update;
 }) {
@@ -120,22 +125,27 @@ export function Actions({
   const [section, selectSection] = useState<'tools' | 'sidebar' | 'theme' | 'workspaces'>(
     panel === 'Workspaces' ? 'workspaces' : 'tools',
   );
-  const themeSetting = (
-    <div className="row between editorSetting">
-      <strong>Appearance</strong>
-      <SegmentedControl
-        label="Appearance"
-        onChange={onThemeChange}
-        options={
-          [
-            { label: 'System', value: 'system' },
-            { label: 'Light', value: 'light' },
-            { label: 'Dark', value: 'dark' },
-          ] as const
-        }
-        value={theme}
-      />
-    </div>
+  const themeSettings = (
+    <>
+      <div className="row between editorSetting">
+        <strong>Appearance</strong>
+        <SegmentedControl
+          label="Appearance"
+          onChange={onThemeChange}
+          options={
+            [
+              { label: 'System', value: 'system' },
+              { label: 'Light', value: 'light' },
+              { label: 'Dark', value: 'dark' },
+            ] as const
+          }
+          value={theme}
+        />
+      </div>
+      {window.meetings?.onEditorTextSize && (
+        <TextSize offset={textSizeOffset} onChange={onTextSizeChange} />
+      )}
+    </>
   );
   const editorSettings = (
     <>
@@ -171,7 +181,7 @@ export function Actions({
         title="Settings"
       >
         <div className="col">
-          {themeSetting}
+          {themeSettings}
           {editorSettings}
           <AppleLinks />
         </div>
@@ -252,7 +262,7 @@ export function Actions({
               </div>
             </>
           )}
-          {section === 'theme' && themeSetting}
+          {section === 'theme' && themeSettings}
           {section === 'workspaces' && (
             <>
               <Identity prefs={prefs} update={update} />

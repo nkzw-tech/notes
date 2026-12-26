@@ -20,6 +20,8 @@ export type WindowLayout = {
   textSizeOffset?: number;
 };
 
+export const textSizeRange = { max: 20, min: -5 };
+
 const sectionStorageKey = (group: CollapsibleGroup) =>
   `notes.sidebar.${group.toLocaleLowerCase().replaceAll(' ', '-')}.expanded`;
 

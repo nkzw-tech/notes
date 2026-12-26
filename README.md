@@ -38,7 +38,7 @@ In Markdown source, Tab indents a list item or selected lines and Shift+Tab outd
 
 Use ⌘F to search the active editor and Enter or Shift+Enter to jump between matches. Press Escape to return to the editor. In Markdown source and code, ⌘⌥F opens find and replace. Use ⌘⇧F to focus the sidebar search.
 
-On desktop, use ⌘+ and ⌘− to adjust editor text in the current window. Press ⌘0 to restore the default size. Use Ctrl on Windows and Linux.
+On desktop, use ⌘+ and ⌘− to adjust editor text in the current window. Press ⌘0 to restore the default size. You can also change it in **Settings → Theme → Text size**. Use Ctrl on Windows and Linux.
 
 On desktop, ⌘S or Ctrl+S formats Markdown and supported source files with Oxfmt. **Settings → Tools → Format on save** changes this for all windows on this device. Idee reads the closest static Oxfmt configuration or Vite+ `fmt` block in the folder or its parents without running project code. The fallback uses single quotes, sorted imports without blank lines between groups and sorted package scripts.
 
