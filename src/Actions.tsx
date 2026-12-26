@@ -127,36 +127,21 @@ export function Actions({
   const [section, selectSection] = useState<'tools' | 'sidebar' | 'theme' | 'workspaces'>(
     panel === 'Workspaces' ? 'workspaces' : 'tools',
   );
-  const themeSetting = (
-    <div className="row between editorSetting">
-      <strong>Appearance</strong>
-      <SegmentedControl
-        label="Appearance"
-        onChange={onThemeChange}
-        options={
-          [
-            { label: 'System', value: 'system' },
-            { label: 'Light', value: 'light' },
-            { label: 'Dark', value: 'dark' },
-          ] as const
-        }
-        value={theme}
-      />
-    </div>
-  );
-  const editorSettings = (
+  const themeSettings = (
     <>
-      {window.meetings?.fileName && <AccentPicker prefs={prefs} update={update} />}
       <div className="row between editorSetting">
-        <strong>Editor</strong>
+        <strong>Appearance</strong>
         <SegmentedControl
-          label="Editor"
-          onChange={onEditorModeChange}
-          options={(['Document', 'Markdown', 'Split'] as const).map((value) => ({
-            label: value,
-            value,
-          }))}
-          value={editorMode}
+          label="Appearance"
+          onChange={onThemeChange}
+          options={
+            [
+              { label: 'System', value: 'system' },
+              { label: 'Light', value: 'light' },
+              { label: 'Dark', value: 'dark' },
+            ] as const
+          }
+          value={theme}
         />
       </div>
       {window.meetings?.onEditorTextSize && (
@@ -190,6 +175,23 @@ export function Actions({
           </div>
         </div>
       )}
+    </>
+  );
+  const editorSettings = (
+    <>
+      {window.meetings?.fileName && <AccentPicker prefs={prefs} update={update} />}
+      <div className="row between editorSetting">
+        <strong>Editor</strong>
+        <SegmentedControl
+          label="Editor"
+          onChange={onEditorModeChange}
+          options={(['Document', 'Markdown', 'Split'] as const).map((value) => ({
+            label: value,
+            value,
+          }))}
+          value={editorMode}
+        />
+      </div>
 
       {!window.meetings?.isIOS && (
         <Switch checked={formatOnSave} label="Format on save" onChange={onFormatChange} />
@@ -209,7 +211,7 @@ export function Actions({
         title="Settings"
       >
         <div className="col">
-          {themeSetting}
+          {themeSettings}
           {editorSettings}
           <AppleLinks />
         </div>
@@ -290,7 +292,7 @@ export function Actions({
               </div>
             </>
           )}
-          {section === 'theme' && themeSetting}
+          {section === 'theme' && themeSettings}
           {section === 'workspaces' && (
             <>
               <Identity prefs={prefs} update={update} />

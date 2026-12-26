@@ -170,6 +170,11 @@ test('editor shortcuts, View menu and Settings share a window-local text size wi
       }),
     );
     await click('Settings');
+    await act(async () =>
+      [...document.querySelectorAll('button')]
+        .find((button) => button.textContent === 'Theme')!
+        .click(),
+    );
     const setting = document.querySelector('[role="group"][aria-label="Text size"]')!;
     const value = () => setting.querySelector('output')!.textContent;
     expect(value()).toBe('−1 px');
