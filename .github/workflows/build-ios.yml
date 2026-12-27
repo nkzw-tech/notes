@@ -11,7 +11,7 @@ on:
       mode:
         description: Verify the archive, prepare for manual review, or retry a published tag
         type: choice
-        options: [verify, prepare, release, replace-13]
+        options: [verify, prepare, release]
         default: verify
         required: true
       build_number:
@@ -93,7 +93,7 @@ jobs:
           ASC_SIGNING_KEY_ID: ${{ vars.ASC_SIGNING_KEY_ID }}
           ASC_SIGNING_PRIVATE_KEY: ${{ env.MODE != 'verify' && !env.RESUME_BUILD && secrets.ASC_SIGNING_PRIVATE_KEY || '' }}
           ASC_PRIVATE_KEY: ${{ env.MODE != 'verify' && secrets.ASC_PRIVATE_KEY || '' }}
-          ASC_REVIEW_CONTACT: ${{ env.MODE != 'verify' && env.MODE != 'replace-13' && secrets.ASC_REVIEW_CONTACT || '' }}
+          ASC_REVIEW_CONTACT: ${{ env.MODE != 'verify' && secrets.ASC_REVIEW_CONTACT || '' }}
         run: node scripts/release-ios.cjs
 
       - name: Keep crash symbols
