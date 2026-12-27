@@ -219,7 +219,7 @@ export function FindInFile() {
       open(editor);
       input.current?.focus();
       input.current?.select();
-    } else if (target && (key === 'escape' || (mod && key === 'g'))) {
+    } else if (target && (key === 'escape' || (event.metaKey !== event.ctrlKey && key === 'g'))) {
       event.preventDefault();
       event.stopImmediatePropagation();
       if (key === 'escape') {

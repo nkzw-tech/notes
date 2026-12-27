@@ -119,6 +119,9 @@ overrides:
   vite: npm:@voidzero-dev/vite-plus-core@^0.3.2
   vite-plus>vitest: 5.0.0
 
+patchedDependencies:
+  '@nkzw/design-editor@1.4.4': 4b6e7e330b82d68600d2391c07634362e54cd6cf60c23586c8386a137d8c70e0
+
 importers:
 
   .:
@@ -168,7 +171,7 @@ importers:
         version: 1.4.4(@nkzw/design-editor@1.4.4)(@types/react@19.3.0)(react-dom@19.3.0(react@19.3.0))(react@19.3.0)
       '@nkzw/design-editor':
         specifier: 1.4.4
-        version: 1.4.4(@floating-ui/dom@1.8.1)(@nkzw/design@1.4.4)(@types/react-dom@19.3.0(@types/react@19.3.0))(@types/react@19.3.0)(react-dom@19.3.0(react@19.3.0))(react@19.3.0)(supports-color@8.1.1)
+        version: 1.4.4(patch_hash=4b6e7e330b82d68600d2391c07634362e54cd6cf60c23586c8386a137d8c70e0)(@floating-ui/dom@1.8.1)(@nkzw/design@1.4.4)(@types/react-dom@19.3.0(@types/react@19.3.0))(@types/react@19.3.0)(react-dom@19.3.0(react@19.3.0))(react@19.3.0)(supports-color@8.1.1)
       '@nkzw/eslint-plugin':
         specifier: ^2.0.0
         version: 2.0.0(eslint@10.10.0(jiti@2.7.0)(supports-color@8.1.1))
@@ -6082,7 +6085,7 @@ snapshots:
 
   '@marijn/find-cluster-break@1.0.4': {}
 
-  '@nkzw/design-editor@1.4.4(@floating-ui/dom@1.8.1)(@nkzw/design@1.4.4)(@types/react-dom@19.3.0(@types/react@19.3.0))(@types/react@19.3.0)(react-dom@19.3.0(react@19.3.0))(react@19.3.0)(supports-color@8.1.1)':
+  '@nkzw/design-editor@1.4.4(patch_hash=4b6e7e330b82d68600d2391c07634362e54cd6cf60c23586c8386a137d8c70e0)(@floating-ui/dom@1.8.1)(@nkzw/design@1.4.4)(@types/react-dom@19.3.0(@types/react@19.3.0))(@types/react@19.3.0)(react-dom@19.3.0(react@19.3.0))(react@19.3.0)(supports-color@8.1.1)':
     dependencies:
       '@base-ui/react': 1.10.0(@types/react@19.3.0)(react-dom@19.3.0(react@19.3.0))(react@19.3.0)
       '@codemirror/commands': 6.11.2
@@ -6137,7 +6140,7 @@ snapshots:
       gemoji: 8.1.0
       parse5: 8.1.1
     optionalDependencies:
-      '@nkzw/design-editor': 1.4.4(@floating-ui/dom@1.8.1)(@nkzw/design@1.4.4)(@types/react-dom@19.3.0(@types/react@19.3.0))(@types/react@19.3.0)(react-dom@19.3.0(react@19.3.0))(react@19.3.0)(supports-color@8.1.1)
+      '@nkzw/design-editor': 1.4.4(patch_hash=4b6e7e330b82d68600d2391c07634362e54cd6cf60c23586c8386a137d8c70e0)(@floating-ui/dom@1.8.1)(@nkzw/design@1.4.4)(@types/react-dom@19.3.0(@types/react@19.3.0))(@types/react@19.3.0)(react-dom@19.3.0(react@19.3.0))(react@19.3.0)(supports-color@8.1.1)
       react: 19.3.0
       react-dom: 19.3.0(react@19.3.0)
     transitivePeerDependencies:
