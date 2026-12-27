@@ -283,6 +283,33 @@ html[data-meetings-platform='darwin']:has(.nkzw-backdrop) .toolbar {
   display: none;
 }
 
+.noteFrame {
+  display: flex;
+  flex-direction: column;
+  flex: 1;
+  min-width: 0;
+  min-height: 0;
+  position: relative;
+  container-type: inline-size;
+}
+.noteFrame .nkzw-contents button {
+  color: revert-layer;
+  font: revert-layer;
+}
+.noteFrame[data-contents='true'] .writing {
+  --editor-right: max(44px, var(--editor-inset));
+}
+.noteFrame[data-contents='true'] .writing.split .nkzw-markdown-source-editor {
+  --editor-right: max(44px, var(--document-gutter));
+}
+.noteFrame .nkzw-contents {
+  right: 0;
+}
+@container (width > 900px) {
+  .noteFrame .nkzw-contents {
+    right: 16px;
+  }
+}
 .document-scroll {
   --document-gutter: clamp(20px, 4vw, 64px);
   --document-width: 740px;

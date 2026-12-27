@@ -64,6 +64,7 @@ import { isSidebarToggleShortcut } from './sidebarVisibility.ts';
 import {
   createNotesClient,
   useNotesWindow,
+  contentsKey,
   formatKey,
   paperToolsKey,
   readSwitch,
@@ -195,6 +196,7 @@ function App({ initialLoadError = null, initialWorkspace }: AppProps) {
       paperTools: readSwitch(paperToolsKey),
       prefs: readPreferences(root),
       query: '',
+      tableOfContents: readSwitch(contentsKey, true),
       theme: readTheme(),
       windowAppearance: window.meetings?.initialWindowAppearance ?? defaultWindowAppearance,
       workspaceMetadataError: null,
@@ -249,6 +251,7 @@ function NotesWindow({
     sectionExpanded,
     sidebarCollapsed,
     sidebarWidth,
+    tableOfContents,
     textPath,
     textSizeOffset = 0,
     theme,
@@ -281,6 +284,7 @@ function NotesWindow({
     setSectionExpanded,
     setSidebarCollapsed,
     setSidebarWidth,
+    setTableOfContents,
     setTabs,
     setTextPath,
     setTextSizeOffset,
@@ -311,6 +315,14 @@ function NotesWindow({
   );
   const fileName = window.meetings?.fileName;
   const root = workspacePath ?? '';
+  const changeContents = (enabled: boolean) => {
+    setTableOfContents(enabled);
+    try {
+      localStorage.setItem(contentsKey, String(enabled));
+    } catch {
+      setLoadError('Could not save the table of contents preference.');
+    }
+  };
   const changeFormat = (enabled: boolean) => {
     setFormatOnSave(enabled);
     try {
@@ -362,6 +374,9 @@ function NotesWindow({
           tools,
         }));
       }
+      if (event.key === contentsKey || event.key === null) {
+        setTableOfContents(readSwitch(contentsKey, true));
+      }
       if (event.key === formatKey || event.key === null) {
         setFormatOnSave(readSwitch(formatKey, true));
       }
@@ -380,7 +395,7 @@ function NotesWindow({
     }
     window.addEventListener('storage', syncSettings);
     return () => window.removeEventListener('storage', syncSettings);
-  }, [root, setPrefs, show, setFormatOnSave, setPaperTools, setTheme]);
+  }, [root, setPrefs, show, setTableOfContents, setFormatOnSave, setPaperTools, setTheme]);
   const name = labelFor(root, prefs);
   useEffect(() => {
     if (fileName) {
@@ -1515,6 +1530,7 @@ function NotesWindow({
           onEditorModeChange={setEditorMode}
           onFormatChange={changeFormat}
           onPaperToolsChange={changePaperTools}
+          onTableOfContentsChange={changeContents}
           onTextSizeChange={setTextSizeOffset}
           onThemeChange={changeTheme}
           openFile={openFile}
@@ -1524,6 +1540,7 @@ function NotesWindow({
           prefs={prefs}
           root={root}
           show={show}
+          tableOfContents={tableOfContents}
           textSizeOffset={textSizeOffset}
           theme={theme}
           update={update}
@@ -2100,6 +2117,7 @@ function NotesWindow({
                   onStoredChange={handleStoredChange}
                   ref={editorRef}
                   resolveLink={resolveLink}
+                  tableOfContents={tableOfContents}
                 />
               )
             ) : null}
@@ -2122,6 +2140,7 @@ function NotesWindow({
                   }
                 }}
                 path={textPath}
+                tableOfContents={tableOfContents}
               />
             )}
           </div>

@@ -163,6 +163,7 @@ export function TextFile({
   markdownMode,
   onStatusChange,
   path,
+  tableOfContents,
 }: {
   editor: RefObject<EditableMarkdownHandle | null>;
   initialFile?: StoredDocument;
@@ -170,6 +171,7 @@ export function TextFile({
   markdownMode?: AttachedFolder['mode'];
   onStatusChange: (status: SaveStatus) => void;
   path: string;
+  tableOfContents: boolean;
 }) {
   const [file, loaded] = useState<StoredDocument | null>(initialFile ?? null);
   const [error, failed] = useState('');
@@ -262,6 +264,7 @@ export function TextFile({
           onStoredChange={() => {}}
           ref={editor}
           resolveLink={() => null}
+          tableOfContents={tableOfContents}
         />
       )}
       <footer className="row deskFoot">

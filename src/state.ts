@@ -16,6 +16,7 @@ import type { WindowAppearance } from './windowAppearance.ts';
 import type { WindowLayout } from './windowLayout.ts';
 import type { Preferences } from './Workspace.tsx';
 
+export const contentsKey = 'notes.tableOfContents';
 export const formatKey = 'notes.formatOnSave';
 export const paperToolsKey = 'notes.paperTools';
 export function readSwitch(key: string, fallback = false) {
@@ -48,6 +49,7 @@ type Session = WindowLayout & {
   paperTools: boolean;
   prefs: Preferences;
   query: string;
+  tableOfContents: boolean;
   tabs: Array<string>;
   textPath: string | null;
   theme: Theme;
@@ -81,6 +83,7 @@ const fields = {
   sectionExpanded: true,
   sidebarCollapsed: true,
   sidebarWidth: true,
+  tableOfContents: true,
   tabs: true,
   textPath: true,
   textSizeOffset: true,
@@ -170,6 +173,7 @@ export function useNotesWindow() {
       setSectionExpanded: setter('sectionExpanded'),
       setSidebarCollapsed: setter('sidebarCollapsed'),
       setSidebarWidth: setter('sidebarWidth'),
+      setTableOfContents: setter('tableOfContents'),
       setTabs: setter('tabs'),
       setTextPath: setter('textPath'),
       setTextSizeOffset: setter('textSizeOffset'),

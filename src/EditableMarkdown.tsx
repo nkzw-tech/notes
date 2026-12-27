@@ -20,6 +20,7 @@ import {
 } from './draftRecovery.ts';
 import { EditorNotice } from './EditorNotice.tsx';
 import { captureEditorView, restoreEditorView } from './editorView.ts';
+import { NoteContents } from './NoteContents.tsx';
 import {
   PersistentMarkdownEditor,
   type EditorMode,
@@ -116,6 +117,7 @@ export const EditableMarkdown = forwardRef<
     onStatusChange: (status: SaveStatus) => void;
     onStoredChange: (document: StoredDocument) => void;
     resolveLink: (href: string) => string | null;
+    tableOfContents?: boolean;
   }
 >(function EditableMarkdown(
   {
@@ -129,6 +131,7 @@ export const EditableMarkdown = forwardRef<
     onStatusChange,
     onStoredChange,
     resolveLink,
+    tableOfContents = true,
   },
   forwardedRef,
 ) {
@@ -143,6 +146,7 @@ export const EditableMarkdown = forwardRef<
     const draft = readRecoveryDraft(storage);
     return draft?.path === openedDocument.path ? draft : null;
   });
+  const scroll = useRef<HTMLDivElement>(null);
   const editorRef = useRef<PersistentMarkdownEditorHandle<PersistedMeetingDocument>>(null);
   const formatAndSaveRef = useRef<Promise<boolean> | null>(null);
   const storedDocumentRef = useRef<StoredDocument>(openedDocument);
@@ -364,8 +368,8 @@ export const EditableMarkdown = forwardRef<
     [document.path, onStatusChange, recoveryDraft, literal, external],
   );
 
-  return (
-    <div className={literal ? 'textScroll' : 'document-scroll'}>
+  const editor = (
+    <div className={literal ? 'textScroll' : 'document-scroll'} ref={scroll}>
       {recoveryDraft && (
         <EditorNotice
           actions={
@@ -490,6 +494,14 @@ export const EditableMarkdown = forwardRef<
         }
         textFile={literal ? document.path : undefined}
       />
+    </div>
+  );
+  return literal ? (
+    editor
+  ) : (
+    <div className="noteFrame" data-contents={tableOfContents}>
+      {editor}
+      {tableOfContents && <NoteContents key={mode} mode={mode ?? 'Document'} scroll={scroll} />}
     </div>
   );
 });

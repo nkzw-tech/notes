@@ -970,3 +970,23 @@ test('renaming a folder keeps its expanded subtree, tabs and workspace preferenc
     pins: [next],
   });
 });
+
+test('the table of contents defaults on and follows the device setting across windows', async () => {
+  await render();
+  await act(async () =>
+    document.querySelector<HTMLButtonElement>('[aria-label="Settings"]')!.click(),
+  );
+  const toggle = [...document.querySelectorAll<HTMLInputElement>('[role="switch"]')].find(
+    (input) => input.closest('label')?.textContent === 'Table of contents',
+  )!;
+  expect(toggle.checked).toBe(true);
+  await act(async () => toggle.click());
+  const key = 'notes.tableOfContents';
+  expect(localStorage.getItem(key)).toBe('false');
+  expect(toggle.checked).toBe(false);
+  localStorage.setItem(key, 'true');
+  await act(async () => {
+    window.dispatchEvent(new StorageEvent('storage', { key, newValue: 'true' }));
+  });
+  expect(toggle.checked).toBe(true);
+});

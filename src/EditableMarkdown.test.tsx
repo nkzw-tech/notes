@@ -95,6 +95,44 @@ describe('EditableMarkdown blank space', () => {
     return { editor, scroll: container.querySelector<HTMLElement>('.document-scroll')! };
   };
 
+  test('keeps the selected heading through smooth jumps until manual scrolling resumes', async () => {
+    const { editor, scroll } = await renderEditor('# Trip\n\n## Port\n\n## Bridge\n\n## Return\n');
+    await act(async () => {
+      await new Promise(requestAnimationFrame);
+    });
+    Object.defineProperties(scroll, {
+      clientHeight: { value: 400 },
+      scrollHeight: { value: 1400 },
+    });
+    scroll.scrollTo = vi.fn();
+    editor.querySelectorAll('h1,h2').forEach((heading, i) => {
+      vi.spyOn(heading, 'getBoundingClientRect').mockImplementation(
+        () => new DOMRect(0, 16 + i * 400 - scroll.scrollTop, 400, 28),
+      );
+    });
+    const links = document.querySelectorAll<HTMLButtonElement>('.nkzw-contents-list button');
+    const move = async (top: number, active: string) => {
+      await act(async () => {
+        scroll.scrollTop = top;
+        scroll.dispatchEvent(new Event('scroll'));
+      });
+      expect(document.querySelector('.nkzw-contents-list [aria-current]')?.textContent).toBe(
+        active,
+      );
+    };
+    await act(async () => links[3].click());
+    await move(450, 'Return');
+    await act(async () => links[0].click());
+    await move(420, 'Trip');
+    await move(0, 'Trip');
+    await move(450, 'Port');
+
+    await act(async () => links[3].click());
+    await move(510, 'Return');
+    scroll.dispatchEvent(new Event('wheel'));
+    await move(400, 'Port');
+  });
+
   test.each(['First paragraph\n\nLast paragraph\n', ''])(
     'allows native selection to start anywhere on the canvas without editing: %j',
     async (content) => {
@@ -320,4 +358,47 @@ test('failed saves leave the editor in place and keep retry pending until the wr
   expect(container.querySelector('.nkzw-markdown-content')).toBe(editor);
   expect(ref.current!.hasUnsavedChanges()).toBe(false);
   expect(api.saveDocument).toHaveBeenCalledTimes(2);
+});
+
+test('one outline follows the visible Markdown editor and ignores fenced headings', async () => {
+  const container = document.createElement('div');
+  document.body.append(container);
+  const root = createRoot(container);
+  roots.push(root);
+  const file = createMeetingDocument({
+    content:
+      '# Trip\n\n~~~md\n## Hidden\n~~~\n\n## **Lunch** at [the port](https://example.org)\n\nReturn\n------\n',
+    hash: 'trip',
+    mtimeMs: 1,
+    path: 'trip.md',
+  });
+  const show = (mode: 'Document' | 'Markdown' | 'Split', enabled = true) =>
+    act(async () =>
+      root.render(
+        <EditableMarkdown
+          document={file}
+          mode={mode}
+          onLocalChange={vi.fn()}
+          onNavigate={vi.fn()}
+          onStatusChange={vi.fn()}
+          onStoredChange={vi.fn()}
+          resolveLink={() => null}
+          tableOfContents={enabled}
+        />,
+      ),
+    );
+  const labels = () =>
+    [...container.querySelectorAll('.nkzw-contents-list button')].map((item) => item.textContent);
+  for (const mode of ['Document', 'Markdown', 'Split'] as const) {
+    await show(mode);
+    await act(async () => {
+      await new Promise(requestAnimationFrame);
+    });
+    expect(labels(), mode).toEqual(['Trip', 'Lunch at the port', 'Return']);
+  }
+  const editor = container.querySelector('.cm-content');
+  await show('Split', false);
+  expect(labels()).toEqual([]);
+  expect(container.querySelector('.cm-content')).toBe(editor);
+  expect(api.saveDocument).not.toHaveBeenCalled();
 });

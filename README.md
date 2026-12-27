@@ -40,6 +40,8 @@ In Markdown source, Option-click to add or remove a cursor, or press ⌥⌘↑ o
 
 Use ⌘F to search the active editor and Enter or Shift+Enter to jump between matches. Press Escape to return to the editor. In Markdown source and code, ⌘⌥F opens find and replace. Use ⌘⇧F to focus the sidebar search.
 
+In notes with at least two headings, hover over or tap the line at the top right to jump between sections. The table of contents works in Document, Markdown and Split views. Turn it off for all windows on this device in **Settings → General → Table of contents**.
+
 On desktop, use ⌘+ and ⌘− to adjust editor text in the current window. Press ⌘0 to restore the default size. You can also change it in **Settings → General → Document text size**. Use Ctrl on Windows and Linux.
 
 On desktop, ⌘S or Ctrl+S formats Markdown and supported source files with Oxfmt. **Settings → General → Format on save** changes this for all windows on this device. Idee reads the closest static Oxfmt configuration or Vite+ `fmt` block in the folder or its parents without running project code. The fallback uses single quotes, sorted imports without blank lines between groups and sorted package scripts.

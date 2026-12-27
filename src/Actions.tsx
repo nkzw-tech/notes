@@ -75,6 +75,7 @@ export function Actions({
   onEditorModeChange,
   onFormatChange,
   onPaperToolsChange,
+  onTableOfContentsChange,
   onTextSizeChange,
   onThemeChange,
   openFile,
@@ -84,6 +85,7 @@ export function Actions({
   prefs,
   root,
   show,
+  tableOfContents,
   textSizeOffset,
   theme,
   update,
@@ -101,6 +103,7 @@ export function Actions({
   onEditorModeChange: (mode: EditorMode) => void;
   onFormatChange: (enabled: boolean) => void;
   onPaperToolsChange: (enabled: boolean) => void;
+  onTableOfContentsChange: (enabled: boolean) => void;
   onTextSizeChange: (offset: number) => void;
   onThemeChange: (theme: Theme) => void;
   openFile?: () => Promise<void>;
@@ -110,6 +113,7 @@ export function Actions({
   prefs: Preferences;
   root: string;
   show: (panel: Panel | null) => void;
+  tableOfContents: boolean;
   textSizeOffset: number;
   theme: Theme;
   update: Update;
@@ -166,6 +170,11 @@ export function Actions({
         {window.meetings?.onEditorTextSize && (
           <TextSize offset={textSizeOffset} onChange={onTextSizeChange} />
         )}
+        <Switch
+          checked={tableOfContents}
+          label="Table of contents"
+          onChange={onTableOfContentsChange}
+        />
         {!window.meetings?.isIOS && (
           <Switch checked={formatOnSave} label="Format on save" onChange={onFormatChange} />
         )}
