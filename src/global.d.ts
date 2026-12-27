@@ -55,7 +55,11 @@ declare global {
         title: string;
         when?: string;
       }) => Promise<StoredDocument>;
-      deleteDocument: (request: { baseHash?: string; path: string }) => Promise<{ path: string }>;
+      deleteDocument: (request: {
+        allowOffline?: boolean;
+        baseHash?: string;
+        path: string;
+      }) => Promise<{ path: string }>;
       explicitWorkspace?: boolean;
       fileName?: string;
       folderAction?: (id: string, action: import('./attached.ts').FolderAction) => Promise<void>;

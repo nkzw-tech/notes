@@ -1,8 +1,8 @@
 # Releasing Idee for iPhone and iPad
 
-[The iOS workflow](../.github/workflows/build-ios.yml) starts after the [desktop release](distribution.md) is public. It runs alongside Homebrew, so a delay at Apple leaves the desktop downloads available.
+Start [the iOS workflow](../.github/workflows/build-ios.yml) manually. Publishing a [desktop release](distribution.md) leaves App Store Connect untouched.
 
-**You submit the first version yourself.** Until App Store Connect reports a live iOS version, CI stops after preparing the listing and running a submission preview. Version `1.0` always requires manual submission. After that, each published tag submits the corresponding update for App Review and requests automatic release upon approval.
+**You submit the first version yourself.** Until App Store Connect reports a live iOS version, CI stops after preparing the listing and running a submission preview. Version `1.0` always requires manual submission. After that, running the workflow in `release` mode on a published tag submits the update for App Review and requests automatic release upon approval.
 
 ## Set up Apple once
 
@@ -58,7 +58,13 @@ The development app with bundle ID `tech.nakazawa.Notes` stays installed separat
 
 ## Updates and retries
 
-Before tagging, update [what’s new](../ios/store/changes.txt). Every tag uses its numeric version, including tags with a beta suffix. For example, `idee-v1.0.0-beta.2` and `idee-v1.0.0` both map to `1.0`. Once it is live, use a new version such as `idee-v1.0.1`. CI won’t replace a version under review or already released.
+When planning an iOS update, update [what’s new](../ios/store/changes.txt) before tagging. The selected tag supplies the numeric version, including when it has a beta suffix. For example, `idee-v1.0.0-beta.2` and `idee-v1.0.0` both map to `1.0`. Once it is live, use a new version such as `idee-v1.0.1`. CI won’t replace a version under review or already released.
+
+To submit an update, choose the published tag you want to send to Apple.
+
+```sh
+gh workflow run build-ios.yml --ref idee-v1.0.1 -f mode=release
+```
 
 If validation fails after upload, fix the missing information and resume the same build. Substitute the build number from the run summary. For a later tagged release, select the original published tag containing the workflow.
 

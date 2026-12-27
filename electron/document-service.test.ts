@@ -2,7 +2,7 @@ import { mkdtemp, mkdir, rm, writeFile, symlink, readFile, readdir } from 'node:
 import { createRequire } from 'node:module';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { afterEach, describe, expect, test } from 'vite-plus/test';
+import { afterEach, describe, expect, test, vi } from 'vite-plus/test';
 
 const require = createRequire(import.meta.url);
 const {
@@ -94,6 +94,35 @@ afterEach(async () => {
 });
 
 describe('Electron document service', () => {
+  test('only skips unavailable link sources for a confirmed, downloaded note', async () => {
+    const root = join(await createWorkspace(), 'Library/Mobile Documents/Notes');
+    await mkdir(root, { recursive: true });
+    const path = 'untitled.md';
+    await writeFile(join(root, path), '');
+    await writeFile(join(root, 'other.md'), 'Offline');
+    const { hash: baseHash } = await readDocument(root, path);
+    const bridge = require('./liquid-glass.cjs') as typeof import('./liquid-glass.cjs');
+    const state = vi.spyOn(bridge, 'cloudRequest').mockImplementation(async (file) => ({
+      missing: file === join(root, 'other.md'),
+    }));
+    try {
+      await expect(removeFile({ baseHash, path, root })).rejects.toThrow('Download all');
+      const request = { allowOffline: true, baseHash, path, root };
+      await expect(removeFile({ ...request, path: 'other.md' })).rejects.toThrow(
+        'Download the note',
+      );
+      await writeFile(join(root, 'links.md'), '[Link](untitled.md)');
+      await expect(removeFile(request)).rejects.toThrow('links.md');
+      await writeFile(join(root, 'links.md'), 'No links');
+      await writeFile(join(root, path), 'Newer');
+      await expect(removeFile(request)).rejects.toThrow('changed on disk');
+      await writeFile(join(root, path), '');
+      await expect(removeFile(request)).resolves.toEqual({ path });
+      expect((await readdir(root)).sort()).toEqual(['links.md', 'other.md']);
+    } finally {
+      state.mockRestore();
+    }
+  });
   test('moves a nested file to the workspace root and never replaces an existing file', async () => {
     const root = await createWorkspace();
     const path = 'docs/todo.md';

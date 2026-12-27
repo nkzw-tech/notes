@@ -1811,6 +1811,17 @@ html[data-notes-transparent='true'] .nkzw-portal:has(.document-palette) > .nkzw-
 .noteDialog .nkzw-dialog-content {
   overscroll-behavior: contain;
 }
+.deleteMessage {
+  display: grid;
+  min-height: 2lh;
+}
+.deleteMessage > span {
+  grid-area: 1 / 1;
+}
+.noteDialog[aria-busy='true'] .deleteMessage > :not([role='status']),
+.noteDialog:not([aria-busy='true']) .deleteMessage > [role='status'] {
+  visibility: hidden;
+}
 @media (max-width: 390px) {
   .app-shell .toolbar {
     gap: 0;

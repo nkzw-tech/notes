@@ -198,6 +198,7 @@ export const createDocumentMiddleware = ({
           response,
           200,
           await deleteDocument({
+            allowOffline: 'allowOffline' in body && body.allowOffline === true,
             baseHash:
               'baseHash' in body && typeof body.baseHash === 'string' ? body.baseHash : undefined,
             path: body.path,

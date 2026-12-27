@@ -1357,9 +1357,28 @@ function NotesWindow({
     removeFromDisk: () => Promise<{ path: string }>,
     keepWindow = false,
   ) => {
-    const canNavigate = await (editorRef.current?.flush() ?? Promise.resolve(true));
-    if (!canNavigate) {
-      throw new Error('Resolve the current save issue before deleting this document.');
+    const editor = editorRef.current;
+    if (editor) {
+      // Only time out the save. Once a delete has reached the OS it may still
+      // complete, so never report it as cancelled or allow a second attempt.
+      let timer: number | undefined;
+      try {
+        const saved = await Promise.race([
+          editor.flush(),
+          new Promise<never>((_, reject) => {
+            timer = window.setTimeout(() => {
+              reject(
+                new Error('Still saving your changes. Try deleting again after they’re saved.'),
+              );
+            }, 10_000);
+          }),
+        ]);
+        if (!saved || editor.hasUnsavedChanges()) {
+          throw new Error('Resolve the current save issue before deleting this document.');
+        }
+      } finally {
+        window.clearTimeout(timer);
+      }
     }
     intentionalDocumentDeletionsRef.current.add(path);
     try {
@@ -1384,11 +1403,36 @@ function NotesWindow({
     }
   };
 
+  const hasOfflineNotes = documents.some((doc) => doc.hash === 'cloud-only');
+  const deleteNote = (confirmed: StoredDocument, keepWindow: boolean) =>
+    performDocumentDeletion(
+      confirmed.path,
+      async () => {
+        const { path } = confirmed;
+        // Acknowledging our own autosave can change the hash while the dialog
+        // is open. Only accept the exact text that was confirmed.
+        const current =
+          latestSave.current?.path === path
+            ? latestSave.current
+            : documentsRef.current.find((doc) => doc.path === path);
+        if (
+          !current ||
+          current.hash === 'cloud-only' ||
+          confirmed.hash === 'cloud-only' ||
+          !matchesStorage(confirmed.content, current.content)
+        ) {
+          throw new Error('The file changed. Review it before deleting it.');
+        }
+        return deleteStoredDocument(path, current.hash, hasOfflineNotes);
+      },
+      keepWindow,
+    );
+
   const handleDeleteDocument = async (path: string) => {
-    if (!documentsRef.current.some((document) => document.path === path)) {
+    if (!activeDocument || activeDocument.path !== path) {
       throw new Error('This document is no longer available.');
     }
-    await performDocumentDeletion(path, () => deleteStoredDocument(path));
+    await deleteNote(activeDocument, false);
   };
 
   const handleCompleteInterview = async (path: string) => {
@@ -1589,16 +1633,11 @@ function NotesWindow({
                 documents={filteredDocuments}
                 edit={fileEdit}
                 folders={folders}
+                hasOfflineNotes={hasOfflineNotes}
                 key={root}
                 onCreate={createBlank}
                 onCreateFolder={createFolder}
-                onDelete={(path) =>
-                  performDocumentDeletion(
-                    path,
-                    () => deleteStoredDocument(path, documentHash(path)),
-                    true,
-                  )
-                }
+                onDelete={(doc) => deleteNote(doc, true)}
                 onDeleteFolder={deleteFolder}
                 onEdit={setFileEdit}
                 onFolder={commitFolder}

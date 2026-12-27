@@ -1,6 +1,7 @@
 // @ts-check
 
-const { cloudRequest, checkCloudWrite } = require('./liquid-glass.cjs');
+const cloud = require('./liquid-glass.cjs');
+const { checkCloudWrite } = cloud;
 const { createHash, randomUUID } = require('node:crypto');
 const {
   closeSync,
@@ -173,8 +174,8 @@ const resolveDocumentPath = (root, documentPath) => {
 /** @param {string} root @param {string} documentPath @returns {Promise<StoredDocument>} */
 const readDocument = async (root, documentPath, listing = false) => {
   const resolved = resolveDocumentPath(root, documentPath);
-  if (listing && process.platform === 'darwin' && root.includes('/Library/Mobile Documents/')) {
-    const state = await cloudRequest(resolved.absolutePath);
+  if (listing && root.includes(`${sep}Library${sep}Mobile Documents${sep}`)) {
+    const state = await cloud.cloudRequest(resolved.absolutePath);
     if (state.missing) return { path: resolved.path, hash: 'cloud-only', content: '', mtimeMs: 0 };
   }
   const [content, fileStat] = await Promise.all([
@@ -266,11 +267,15 @@ const readWorkspaceFiles = async (root, includeText = false) => {
 /** @param {string} root */
 const listDocuments = async (root) => (await readWorkspaceFiles(root)).documents;
 
-async function documentsForReferenceCheck(root) {
+/** @param {string} root @param {string} [localTarget] */
+async function documentsForReferenceCheck(root, localTarget) {
   const docs = await listDocuments(root);
-  if (docs.some((doc) => doc.hash === 'cloud-only'))
-    throw Error('Download all notes before checking references for deletion.');
-  return docs;
+  return docs.filter((doc) => {
+    if (doc.hash !== 'cloud-only') return true;
+    if (doc.path === localTarget) throw Error('Download the note before deleting it.');
+    if (!localTarget) throw Error('Download all notes before checking references for deletion.');
+    return false;
+  });
 }
 
 /** @param {string} name */
@@ -568,19 +573,23 @@ const writeDocument = async (request) => {
 };
 
 /**
- * @param {{path: string; referenceAction: string; root: string; baseHash?: string; remove?: (path:string)=>Promise<void>}} request
+ * @param {{path: string; referenceAction: string; root: string; baseHash?: string; allowOffline?: boolean; remove?: (path:string)=>Promise<void>}} request
  */
 const deleteResolvedDocument = async ({
   path,
   referenceAction,
   root,
   baseHash,
+  allowOffline,
   remove = unlink,
 }) => {
   const resolved = resolveDocumentPath(root, path);
+  if (baseHash === 'cloud-only') throw Error('Download the note before deleting it.');
   checkCloudWrite(resolved.absolutePath);
   const filename = resolved.path.split('/').at(-1);
-  const references = (await documentsForReferenceCheck(root))
+  const references = (
+    await documentsForReferenceCheck(root, allowOffline && baseHash ? resolved.path : undefined)
+  )
     .filter((document) => document.path !== resolved.path && document.content.includes(filename))
     .map((document) => document.path);
   if (references.length > 0) {
@@ -588,6 +597,8 @@ const deleteResolvedDocument = async ({
       `Remove references to this document before ${referenceAction}: ${references.join(', ')}.`,
     );
   }
+  // The target may have been evicted or become read-only during the scan.
+  checkCloudWrite(resolved.absolutePath);
   if (baseHash !== undefined && (await readDocument(root, path)).hash !== baseHash)
     throw new Error('The file changed on disk. Review it before deleting it.');
   await remove(resolved.absolutePath);
@@ -595,10 +606,10 @@ const deleteResolvedDocument = async ({
   return { path: resolved.path };
 };
 
-/** @param {{path: string; root: string; baseHash?: string; remove?: (path:string)=>Promise<void>}} request */
-const deleteDocument = async ({ path, root, baseHash, remove }) =>
-  serializeDocumentWrite(root, path, () =>
-    deleteResolvedDocument({ path, referenceAction: 'deleting it', root, baseHash, remove }),
+/** @param {{path: string; root: string; baseHash?: string; allowOffline?: boolean; remove?: (path:string)=>Promise<void>}} request */
+const deleteDocument = async (request) =>
+  serializeDocumentWrite(request.root, request.path, () =>
+    deleteResolvedDocument({ ...request, referenceAction: 'deleting it' }),
   );
 
 /** @param {{path: string; root: string}} request */

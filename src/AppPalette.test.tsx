@@ -336,7 +336,11 @@ test.each(
     writeRecoveryDraft({ baseHash: 'old', content: 'Fictional notes', path });
     await startDeletion(path, label);
     expect(flush).toHaveBeenCalledOnce();
-    expect(remove).toHaveBeenCalledWith(path);
+    if (remove === deleteDocument) {
+      expect(remove).toHaveBeenCalledWith(path, 'design', false);
+    } else {
+      expect(remove).toHaveBeenCalledWith(path);
+    }
 
     await act(async () => {
       vi.mocked(subscribeToDocumentChanges).mock.calls[0]![0]({ deleted: true, path });

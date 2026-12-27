@@ -142,6 +142,7 @@ export function SidebarFiles({
   documents,
   edit,
   folders,
+  hasOfflineNotes,
   onCreate,
   onCreateFolder,
   onDelete,
@@ -164,9 +165,10 @@ export function SidebarFiles({
   documents: ReadonlyArray<MeetingDocument>;
   edit: Edit | null;
   folders: ReadonlyArray<string>;
+  hasOfflineNotes: boolean;
   onCreate: (folder: string) => Promise<void>;
   onCreateFolder: (folder: string) => void;
-  onDelete: (path: string) => Promise<void>;
+  onDelete: (document: MeetingDocument) => Promise<void>;
   onDeleteFolder: (plan: FolderDeletion) => Promise<void>;
   onEdit: (edit: Edit | null) => void;
   onFolder: (folder: string, name: string) => Promise<void>;
@@ -216,11 +218,13 @@ export function SidebarFiles({
   const [menu, setMenu] = useState<Menu | null>(null);
   const [confirmation, confirm] = useState<
     | { folder: string; path: string }
-    | { folder?: never; hash: string; path: string }
+    | { document: MeetingDocument; folder?: never; path: string }
     | { folder?: never; path: string; plan: FolderDeletion }
     | null
   >(null);
   const [problem, setProblem] = useState<string | null>(null);
+  const deleting = confirmation && 'document' in confirmation ? confirmation.document : null;
+  const needsDownload = deleting?.hash === 'cloud-only';
   const [drop, setDrop] = useState<string | null>(null);
   const [dragging, startDrag] = useState<string | null>(null);
   const nav = useRef<HTMLElement>(null);
@@ -748,7 +752,7 @@ export function SidebarFiles({
                     setMenu(null);
                     const doc = documents.find((doc) => doc.path === menu.id);
                     if (doc) {
-                      confirm({ hash: doc.hash, path: menu.id });
+                      confirm({ document: doc, path: menu.id });
                     }
                   }}
                 >
@@ -763,17 +767,22 @@ export function SidebarFiles({
         <Dialog
           action={async () => {
             try {
-              const { folder, path } = confirmation;
+              const { path } = confirmation;
               if ('plan' in confirmation) {
                 await onDeleteFolder(confirmation.plan);
-              } else if (folder === undefined) {
-                if (documents.find((doc) => doc.path === path)?.hash !== confirmation.hash) {
-                  throw new Error('The file changed. Review it before deleting it.');
+              } else if ('document' in confirmation) {
+                if (needsDownload) {
+                  const state = await window.meetings?.cloud?.(path, 'download');
+                  if (!state || state.error) {
+                    throw new Error(state?.error || 'Could not start the download.');
+                  }
+                  onNavigate(path);
+                } else {
+                  await onDelete(confirmation.document);
                 }
-                await onDelete(path);
               } else {
-                await onRelocate(path, { folder });
-                reveal(folder + '/');
+                await onRelocate(path, { folder: confirmation.folder });
+                reveal(confirmation.folder + '/');
               }
             } catch (error) {
               setProblem(fileError(error));
@@ -781,15 +790,32 @@ export function SidebarFiles({
             }
           }}
           className="noteDialog"
-          confirmLabel={confirmation.folder === undefined ? 'Delete' : 'Move'}
+          confirmLabel={
+            needsDownload ? 'Download' : confirmation.folder === undefined ? 'Delete' : 'Move'
+          }
           description={
-            confirmation.folder !== undefined
-              ? undefined
-              : 'plan' in confirmation
-                ? folderDescription(confirmation.plan)
-                : window.meetings && !window.meetings.isIOS
-                  ? 'This moves the file to the Trash.'
-                  : 'This permanently deletes the file.'
+            deleting ? (
+              <span className="deleteMessage">
+                <span hidden={!!problem}>
+                  {needsDownload
+                    ? 'Download this note to review it before deleting it.'
+                    : window.meetings && !window.meetings.isIOS
+                      ? 'This moves the file to the Trash.'
+                      : 'This permanently deletes the file.'}
+                  {!needsDownload &&
+                    hasOfflineNotes &&
+                    ' Only downloaded notes can be checked for links.'}
+                </span>
+                {problem && (
+                  <span className="fileError" role="alert">
+                    {problem}
+                  </span>
+                )}
+                <span role="status">{needsDownload ? 'Starting download…' : 'Deleting…'}</span>
+              </span>
+            ) : 'plan' in confirmation ? (
+              folderDescription(confirmation.plan)
+            ) : undefined
           }
           onOpenChange={(open) => {
             if (!open) {
@@ -801,12 +827,16 @@ export function SidebarFiles({
           size="small"
           title={
             confirmation.folder === undefined
-              ? ('plan' in confirmation ? 'Delete folder “' : 'Delete “') +
+              ? (needsDownload
+                  ? 'Download “'
+                  : 'plan' in confirmation
+                    ? 'Delete folder “'
+                    : 'Delete “') +
                 leaf(confirmation.path) +
                 '”?'
               : 'Move “' + leaf(confirmation.path) + '”'
           }
-          tone={confirmation.folder === undefined ? 'danger' : 'neutral'}
+          tone={!needsDownload && confirmation.folder === undefined ? 'danger' : 'neutral'}
         >
           {confirmation.folder !== undefined && (
             <Select
@@ -821,7 +851,7 @@ export function SidebarFiles({
               ))}
             </Select>
           )}
-          {problem && <div role="alert">{problem}</div>}
+          {!deleting && problem && <div role="alert">{problem}</div>}
         </Dialog>
       )}
     </>

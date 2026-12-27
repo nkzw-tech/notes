@@ -92,6 +92,79 @@ const isCollapsed = () =>
   document.querySelector('.app-shell')!.classList.contains('sidebar-collapsed');
 const menu = () => document.querySelector<HTMLButtonElement>('.mobile-menu')!;
 
+async function openDelete(placeholder = false) {
+  width = 1180;
+  flush.mockResolvedValue(true);
+  const remove = vi.fn(async ({ path }) => ({ path }));
+  const cloud = vi.fn(async () => ({ cloud: true, missing: true }));
+  vi.stubGlobal('meetings', {
+    cloud,
+    deleteDocument: remove,
+    onChooseWorkspaceRequested: vi.fn(),
+    onCloseBlocked: vi.fn(),
+  });
+  const note = { content: '', hash: 'empty', mtimeMs: 1, path: 'untitled.md' };
+  const offline = { ...note, hash: 'cloud-only' };
+  const documents = [placeholder ? offline : note, { ...offline, path: 'other.md' }];
+  window.history.replaceState(null, '', '#/untitled.md');
+  await act(async () => root.render(<App initialWorkspace={{ ...workspace, documents }} />));
+  const row = document.querySelector('[data-entry="untitled.md"]')!;
+  await act(async () => row.dispatchEvent(new MouseEvent('contextmenu', { bubbles: true })));
+  await act(async () => document.querySelector<HTMLButtonElement>('.deleteFile')!.click());
+  const confirm = document.querySelector<HTMLButtonElement>(
+    '.noteDialog .nkzw-dialog-footer button:last-child',
+  )!;
+  return { cloud, confirm, remove, row };
+}
+
+test('deleting a local draft waits for saving but not for unrelated iCloud downloads', async () => {
+  const { confirm, remove, row } = await openDelete();
+  expect(document.querySelector('.noteDialog')?.textContent).toContain('Only downloaded notes');
+  const pending = Promise.withResolvers<boolean>();
+  flush.mockReturnValueOnce(pending.promise);
+  await act(async () => confirm.click());
+  expect(confirm.disabled).toBe(true);
+  expect(remove).not.toHaveBeenCalled();
+  await act(async () => pending.resolve(true));
+  expect(remove).toHaveBeenCalledExactlyOnceWith({
+    allowOffline: true,
+    baseHash: 'empty',
+    path: 'untitled.md',
+  });
+  expect(row.isConnected).toBe(false);
+  expect(document.querySelector('.noteDialog')).toBeNull();
+});
+
+test('a cloud-only note offers a download without queuing a deletion', async () => {
+  const { cloud, confirm, remove, row } = await openDelete(true);
+  expect(confirm.textContent).toBe('Download');
+  await act(async () => confirm.click());
+  expect(cloud).toHaveBeenCalledWith('untitled.md', 'download');
+  expect(remove).not.toHaveBeenCalled();
+  expect(row.isConnected).toBe(true);
+  expect(document.querySelector('.noteDialog')).toBeNull();
+});
+
+test('a stalled save releases the dialog and never deletes on a late acknowledgement', async () => {
+  const { confirm, remove, row } = await openDelete();
+  const pending = Promise.withResolvers<boolean>();
+  flush.mockReturnValueOnce(pending.promise);
+  vi.useFakeTimers();
+  try {
+    await act(async () => confirm.click());
+    await act(async () => vi.advanceTimersByTimeAsync(10_000));
+    expect(confirm.disabled).toBe(false);
+    expect(document.querySelector('.noteDialog [role="alert"]')?.textContent).toContain(
+      'Still saving',
+    );
+    await act(async () => pending.resolve(true));
+    expect(remove).not.toHaveBeenCalled();
+    expect(row.isConnected).toBe(true);
+  } finally {
+    vi.useRealTimers();
+  }
+});
+
 test.each([
   ['metaKey', false],
   ['metaKey', true],

@@ -165,6 +165,7 @@ export function DocumentPalette({
       : 'delete document remove';
   const showDestructiveAction =
     Boolean(activeDocument) &&
+    activeDocument?.hash !== 'cloud-only' &&
     !filesOnly &&
     mode === 'browse' &&
     (!normalizedQuery || Number.isFinite(matches(destructiveSearchText)));
@@ -676,6 +677,9 @@ export function DocumentPalette({
               <span className="deleteLocation">
                 Permanently delete <FilePath label path={activeDocument.path} />
               </span>
+              {mode === 'delete-document' && documents.some((doc) => doc.hash === 'cloud-only') && (
+                <span>Only downloaded notes can be checked for links.</span>
+              )}
             </span>
             <span className="document-palette-group">Delete</span>
           </button>

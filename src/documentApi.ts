@@ -271,13 +271,14 @@ export async function manageFile(request: FileRequest): Promise<FileResult> {
   return response.json();
 }
 
-export const deleteDocument = async (path: string, baseHash?: string) => {
+export const deleteDocument = async (path: string, baseHash?: string, allowOffline = false) => {
+  const request = { allowOffline, baseHash, path };
   if (window.meetings) {
-    return window.meetings.deleteDocument({ baseHash, path });
+    return window.meetings.deleteDocument(request);
   }
 
   const response = await fetch(DOCUMENT_ENDPOINT, {
-    body: JSON.stringify({ baseHash, path }),
+    body: JSON.stringify(request),
     headers: { 'Content-Type': 'application/json' },
     method: 'DELETE',
   });

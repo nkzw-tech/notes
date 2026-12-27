@@ -1,15 +1,10 @@
 name: build-ios
 
 on:
-  workflow_call:
-    inputs:
-      release_tag:
-        required: true
-        type: string
   workflow_dispatch:
     inputs:
       mode:
-        description: Verify the archive, prepare for manual review, or retry a published tag
+        description: Verify the archive, prepare for review, or submit an update from a published tag
         type: choice
         options: [verify, prepare, release]
         default: verify
@@ -33,8 +28,8 @@ jobs:
     environment: ios-release
     env:
       DEVELOPER_DIR: /Applications/Xcode_27.3.app/Contents/Developer
-      MODE: ${{ inputs.mode || 'release' }}
-      RELEASE_TAG: ${{ inputs.release_tag || (github.ref_type == 'tag' && github.ref_name) || '' }}
+      MODE: ${{ inputs.mode }}
+      RELEASE_TAG: ${{ github.ref_type == 'tag' && github.ref_name || '' }}
       RESUME_BUILD: ${{ inputs.build_number }}
     steps:
       - name: Check release source

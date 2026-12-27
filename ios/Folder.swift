@@ -362,6 +362,9 @@ final class Folder {
     var error: NSError?
     var result: Result<Object, Error>?
     let remove = method == "delete" || method == "complete"
+    if remove && (args["baseHash"] as? String == "cloud-only" || IdeeCloudState(item)["missing"] as? Bool == true) {
+      throw Problem("Download the note before deleting it.")
+    }
     NSFileCoordinator().coordinate(
       writingItemAt: item, options: remove ? .forDeleting : [], error: &error
     ) { coordinated in
@@ -373,7 +376,9 @@ final class Folder {
           throw Problem(reason)
         }
         if remove {
-          let docs = try self.snapshotForLinks(excluding: path)
+          let allowOffline = method == "delete" && args["allowOffline"] as? Bool == true
+            && args["baseHash"] is String
+          let docs = try self.snapshotForLinks(excluding: path, allowOffline: allowOffline)
           guard !docs.contains(where: { $0.contains(item.lastPathComponent) }) else {
             throw Problem("Remove references in other notes first.")
           }
@@ -399,10 +404,11 @@ final class Folder {
     guard let result else { throw Problem("The folder is unavailable.") }
     return try result.get()
   }
-  private func snapshotForLinks(excluding: String) throws -> [String] {
+  private func snapshotForLinks(excluding: String, allowOffline: Bool) throws -> [String] {
     var texts = [String]()
     for (other, item) in try markdownFiles() where other != excluding {
       if IdeeCloudState(item)["missing"] as? Bool == true {
+        if allowOffline { continue }
         throw Problem("Download all notes before checking references for deletion.")
       }
       texts.append(try String(contentsOf: item, encoding: .utf8))

@@ -1,8 +1,8 @@
 ## What’s new
 
-- Paste text from the web without stray backslashes or extra space below headings when you switch between Document and Markdown.
-- Keep intentional line breaks, including one at the end of a note.
-- Edit several places at once in Markdown source. Option-click to add a cursor or press ⌘D to select the next match.
+- Delete a downloaded note even when other notes are still in iCloud. Idee checks downloaded notes for links and warns you when it can’t check them all.
+- If a save stalls, the delete dialog lets you try again after ten seconds. Your file stays in place.
+- Download an iCloud-only note from the delete dialog, then review it before confirming.
 
 ## Install Idee
 

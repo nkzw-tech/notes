@@ -808,10 +808,11 @@ ipcMain.handle('meetings:manage-file', async (event, request) => {
   }
   return result;
 });
-ipcMain.handle('meetings:delete-document', (event, { path, baseHash }) =>
+ipcMain.handle('meetings:delete-document', (event, { path, baseHash, allowOffline }) =>
   deleteDocument({
     path,
     baseHash,
+    allowOffline: allowOffline === true,
     remove: (file) => shell.trashItem(file),
     root: sessionForSender(event.sender).requireWorkspaceRoot(),
   }),
