@@ -397,6 +397,177 @@ function deliver(work, mode, version, resume, contact, signingKey) {
   }
 }
 
+// One dispatch only. Keep normal release planning locked for 1.0.
+function replace13(work, version, resume, signingKey) {
+  if (
+    version !== '1.0' ||
+    process.env.GITHUB_REF !== 'refs/heads/main' ||
+    process.env.RELEASE_TAG
+  ) {
+    throw Error('Only the main branch can replace Idee 1.0.');
+  }
+  const app = ['--app', '6852452002'];
+  const ios = [...app, '--platform', 'IOS'];
+  const selector = [...ios, '--version', version];
+  const lookup = () => {
+    const response = asc('versions', 'list', ...selector, '--include', 'build');
+    const current = response.data.find(
+      (v) => v.attributes.versionString === version && v.attributes.platform === 'IOS',
+    );
+    if (!current) throw Error('Missing Idee 1.0.');
+    const state = current.attributes.appVersionState || current.attributes.appStoreState;
+    const attached = current.relationships?.build?.data?.id;
+    const build = response.included?.find(
+      (b) => b.type === 'builds' && (!attached || attached === b.id),
+    );
+    const number = build?.attributes.version;
+    report('Idee 1.0 (' + number + '): ' + state + ', ' + current.attributes.releaseType + '.');
+    return { id: current.id, number, state };
+  };
+  const waiting = (state) => ['WAITING_FOR_REVIEW', 'IN_REVIEW'].includes(state);
+  const editable = (state) =>
+    ['DEVELOPER_REJECTED', 'PREPARE_FOR_SUBMISSION', 'READY_FOR_REVIEW'].includes(state);
+  const original = lookup();
+  const id = original.id;
+  const next =
+    resume ||
+    String(
+      asc('builds', 'next-build-number', ...selector, '--initial-build-number', '14')
+        .nextBuildNumber,
+    );
+  if (next !== '14') throw Error('Unexpected replacement number: ' + next);
+  if (!resume && (original.number !== '13' || !waiting(original.state)))
+    throw Error('Expected build 13 in review.');
+  if (!resume) {
+    const ipa = sign(work, archive(work, version, next), signingKey);
+    run('asc', 'builds', 'upload', ...app, '--ipa', ipa, '--wait');
+  }
+  const build = asc(
+    'builds',
+    'info',
+    ...selector,
+    '--build-number',
+    next,
+    '--wait',
+    '--timeout',
+    '15m',
+  ).data;
+  if (
+    !build.id ||
+    build.attributes.version !== next ||
+    build.attributes.processingState !== 'VALID' ||
+    build.attributes.expired ||
+    build.attributes.usesNonExemptEncryption !== false
+  ) {
+    throw Error(
+      'Check processed build and encryption declaration: ' +
+        build.attributes.processingState +
+        ' ' +
+        build.attributes.usesNonExemptEncryption,
+    );
+  }
+  report('Apple processed build 14. Non-exempt encryption: false.');
+  let current = lookup();
+  if (current.id !== id) throw Error('App version changed.');
+  if (waiting(current.state) && current.number === next) return;
+  const pause = () => execFileSync('sleep', ['8']);
+  if (waiting(current.state) && current.number === '13') {
+    const submissions = asc(
+      'review',
+      'submissions-list',
+      ...ios,
+      '--include',
+      'appStoreVersionForReview',
+    );
+    const pending = submissions.data.filter((s) => waiting(s.attributes.state));
+    if (pending.length !== 1)
+      throw Error(
+        'Expected one iOS review submission. States: ' +
+          submissions.data.map((s) => s.attributes.state),
+      );
+    const submission = pending[0].id;
+    const items = asc(
+      'review',
+      'items-list',
+      '--submission',
+      submission,
+      '--include',
+      'appStoreVersion',
+      '--paginate',
+    );
+    if (
+      items.data.length !== 1 ||
+      (items.data[0].relationships?.appStoreVersion?.data?.id ??
+        items.included?.find((i) => i.type === 'appStoreVersions')?.id) !== id
+    ) {
+      throw Error('Expected only Idee 1.0 in the submission.');
+    }
+    report('Confirmed build 13 is the only item. Withdrawing for replacement.');
+    asc('review', 'submissions-cancel', '--id', submission, '--confirm');
+    for (let count = 0; count < 75; count++) {
+      pause();
+      current = lookup();
+      if (editable(current.state)) break;
+    }
+  }
+  if (
+    current.id !== id ||
+    !editable(current.state) ||
+    (current.number && !['13', next].includes(current.number))
+  ) {
+    throw Error('Unexpected App Store state, stopping.');
+  }
+  const target = ['--version-id', id, '--build-id', build.id];
+  run('asc', 'versions', 'attach-build', ...target, '--wait', '--timeout', '20m');
+  asc(
+    'localizations',
+    'update',
+    ...selector,
+    '--locale',
+    locale,
+    '--description',
+    listing('description'),
+  );
+  asc('review', 'details-update', ...app, '--version-id', id, '--notes', listing('review'));
+  const sets = asc('screenshots', 'list', '--version', id, '--locale', locale).sets;
+  for (const set of sets) {
+    const setID = set.id ?? set.setId ?? set.screenshotSetId;
+    if (!setID) throw Error('Unexpected screenshot set keys: ' + Object.keys(set));
+    const images = asc(
+      'screenshots',
+      'list',
+      '--set-id',
+      setID,
+      '--fields',
+      'fileName,assetDeliveryState',
+      '--paginate',
+    ).data;
+    const obsolete = images.find((i) => i.attributes.fileName === 'Gallery.jpg');
+    if (
+      obsolete &&
+      images.filter(
+        (i) =>
+          i.attributes.fileName !== 'Gallery.jpg' &&
+          i.attributes.assetDeliveryState?.state === 'COMPLETE',
+      ).length >= 2
+    ) {
+      run('asc', 'screenshots', 'delete', '--id', obsolete.id, '--confirm');
+      report('Retired Gallery.jpg from one display size.');
+    }
+  }
+  run('asc', 'validate', ...ios, '--version-id', id, '--check-urls', '--output', 'table');
+  run('asc', 'review', 'submit', ...ios, ...target, '--confirm');
+  for (let count = 0; count < 30; count++) {
+    current = lookup();
+    if (current.number === next && waiting(current.state)) {
+      report('Confirmed Idee 1.0 (14) in the App Review queue.');
+      return;
+    }
+    pause();
+  }
+  throw Error('Could not confirm the new review state.');
+}
+
 function main() {
   const {
     MODE: mode = 'verify',
@@ -406,7 +577,7 @@ function main() {
   } = process.env;
   const version = versionOf(require('../package.json').version, tag);
   if (
-    !['verify', 'prepare', 'release'].includes(mode) ||
+    !['verify', 'prepare', 'release', 'replace-13'].includes(mode) ||
     (mode === 'release' && !tag) ||
     (resume && mode === 'verify')
   ) {
@@ -452,7 +623,11 @@ function main() {
     writeFileSync(path, key.trim() + '\n', { mode: 0o600 });
     process.env.ASC_PRIVATE_KEY_PATH = path;
     process.env.ASC_BYPASS_KEYCHAIN = '1';
-    deliver(work, mode, version, resume, contact, signingKey);
+    if (mode === 'replace-13') {
+      replace13(work, version, resume, signingKey);
+    } else {
+      deliver(work, mode, version, resume, contact, signingKey);
+    }
   } finally {
     rmSync(directory, { recursive: true, force: true });
   }
