@@ -429,7 +429,7 @@ function main() {
       '--path',
       join(store, display),
       '--expect',
-      '3',
+      '2',
       '--output',
       'table',
     );
