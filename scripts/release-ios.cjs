@@ -530,18 +530,12 @@ function replace13(work, version, resume, signingKey) {
   );
   asc('review', 'details-update', ...app, '--version-id', id, '--notes', listing('review'));
   const sets = asc('screenshots', 'list', '--version', id, '--locale', locale).sets;
-  for (const set of sets) {
-    const setID = set.id ?? set.setId ?? set.screenshotSetId;
-    if (!setID) throw Error('Unexpected screenshot set keys: ' + Object.keys(set));
-    const images = asc(
-      'screenshots',
-      'list',
-      '--set-id',
-      setID,
-      '--fields',
-      'fileName,assetDeliveryState',
-      '--paginate',
-    ).data;
+  for (const { set, screenshots: images } of sets) {
+    report(
+      set.attributes.screenshotDisplayType +
+        ': ' +
+        images.map((i) => i.attributes.fileName).join(', '),
+    );
     const obsolete = images.find((i) => i.attributes.fileName === 'Gallery.jpg');
     if (
       obsolete &&
