@@ -119,9 +119,6 @@ overrides:
   vite: npm:@voidzero-dev/vite-plus-core@^0.3.2
   vite-plus>vitest: 5.0.0
 
-patchedDependencies:
-  '@nkzw/design-editor@1.4.4': 4b6e7e330b82d68600d2391c07634362e54cd6cf60c23586c8386a137d8c70e0
-
 importers:
 
   .:
@@ -167,11 +164,11 @@ importers:
         specifier: ^7.11.2
         version: 7.11.2(bluebird@3.7.2)(supports-color@8.1.1)
       '@nkzw/design':
-        specifier: 1.4.4
-        version: 1.4.4(@nkzw/design-editor@1.4.4)(@types/react@19.3.0)(react-dom@19.3.0(react@19.3.0))(react@19.3.0)
+        specifier: 1.4.5
+        version: 1.4.5(@nkzw/design-editor@1.4.5)(@types/react@19.3.0)(react-dom@19.3.0(react@19.3.0))(react@19.3.0)
       '@nkzw/design-editor':
-        specifier: 1.4.4
-        version: 1.4.4(patch_hash=4b6e7e330b82d68600d2391c07634362e54cd6cf60c23586c8386a137d8c70e0)(@floating-ui/dom@1.8.1)(@nkzw/design@1.4.4)(@types/react-dom@19.3.0(@types/react@19.3.0))(@types/react@19.3.0)(react-dom@19.3.0(react@19.3.0))(react@19.3.0)(supports-color@8.1.1)
+        specifier: 1.4.5
+        version: 1.4.5(@floating-ui/dom@1.8.1)(@nkzw/design@1.4.5)(@types/react-dom@19.3.0(@types/react@19.3.0))(@types/react@19.3.0)(react-dom@19.3.0(react@19.3.0))(react@19.3.0)(supports-color@8.1.1)
       '@nkzw/eslint-plugin':
         specifier: ^2.0.0
         version: 2.0.0(eslint@10.10.0(jiti@2.7.0)(supports-color@8.1.1))
@@ -1120,19 +1117,19 @@ packages:
   '@marijn/find-cluster-break@1.0.4':
     resolution: {integrity: sha512-Wy0V7+SGUjnF9/TkiM1hKVDPj7jKXduPNboMVtHTA8dySMURWqfg/JZ9E2Sq8JgSJmkl7k7Qe9FLeMSrSraWmQ==}
 
-  '@nkzw/design-editor@1.4.4':
-    resolution: {integrity: sha512-RYJ062TlvQwm0kcF6moFoMe9a4MI3y6UcgSmpG6CT5sPK4oE5WMt2Mb/adeHtvf3l3RBvRTQIM7f3y0aN8yJhw==}
+  '@nkzw/design-editor@1.4.5':
+    resolution: {integrity: sha512-8UzqRhYx7h47VIiQq+wBA3329CLBi+DrHXtVCW1zxHb3opk5bcb0bwW+b0EYvorc0kFKdZe/h86ifmkOxTI0Kw==}
     peerDependencies:
-      '@nkzw/design': ^1.4.4
+      '@nkzw/design': ^1.4.5
       react: ^19.0.0
       react-dom: ^19.0.0
 
-  '@nkzw/design@1.4.4':
-    resolution: {integrity: sha512-nkJnY5oW8gywWVgHCipj78js8YWp5N6RnNturQEioFkdrYKdlvqNt/oF1gmufmSmsOyC/i/XURqJE+FK4kKwRw==}
+  '@nkzw/design@1.4.5':
+    resolution: {integrity: sha512-qBHgx9rdOCT+aT008y3bJ4aSOAXssm/OReXOi7kVKX0Ixjz+AONBWeTlQSwsbP/eln6Q/Ke+pVHf6Ojv6vgJQQ==}
     engines: {node: '>=24.0.0'}
     hasBin: true
     peerDependencies:
-      '@nkzw/design-editor': ^1.4.4
+      '@nkzw/design-editor': ^1.4.5
       '@nkzw/remdx': ^21.1.1 || ^22.0.0
       fbtee: ^7.0.0
       react: ^19.0.0
@@ -6085,7 +6082,7 @@ snapshots:
 
   '@marijn/find-cluster-break@1.0.4': {}
 
-  '@nkzw/design-editor@1.4.4(patch_hash=4b6e7e330b82d68600d2391c07634362e54cd6cf60c23586c8386a137d8c70e0)(@floating-ui/dom@1.8.1)(@nkzw/design@1.4.4)(@types/react-dom@19.3.0(@types/react@19.3.0))(@types/react@19.3.0)(react-dom@19.3.0(react@19.3.0))(react@19.3.0)(supports-color@8.1.1)':
+  '@nkzw/design-editor@1.4.5(@floating-ui/dom@1.8.1)(@nkzw/design@1.4.5)(@types/react-dom@19.3.0(@types/react@19.3.0))(@types/react@19.3.0)(react-dom@19.3.0(react@19.3.0))(react@19.3.0)(supports-color@8.1.1)':
     dependencies:
       '@base-ui/react': 1.10.0(@types/react@19.3.0)(react-dom@19.3.0(react@19.3.0))(react@19.3.0)
       '@codemirror/commands': 6.11.2
@@ -6103,7 +6100,7 @@ snapshots:
       '@codemirror/state': 6.7.6
       '@codemirror/view': 6.44.5
       '@lezer/markdown': 1.8.3
-      '@nkzw/design': 1.4.4(@nkzw/design-editor@1.4.4)(@types/react@19.3.0)(react-dom@19.3.0(react@19.3.0))(react@19.3.0)
+      '@nkzw/design': 1.4.5(@nkzw/design-editor@1.4.5)(@types/react@19.3.0)(react-dom@19.3.0(react@19.3.0))(react@19.3.0)
       '@phosphor-icons/react': 2.1.10(react-dom@19.3.0(react@19.3.0))(react@19.3.0)
       '@tiptap/core': 3.35.3(@tiptap/pm@3.35.3)
       '@tiptap/extension-code-block': 3.35.3(@tiptap/core@3.35.3(@tiptap/pm@3.35.3))(@tiptap/pm@3.35.3)
@@ -6129,7 +6126,7 @@ snapshots:
       - date-fns
       - supports-color
 
-  '@nkzw/design@1.4.4(@nkzw/design-editor@1.4.4)(@types/react@19.3.0)(react-dom@19.3.0(react@19.3.0))(react@19.3.0)':
+  '@nkzw/design@1.4.5(@nkzw/design-editor@1.4.5)(@types/react@19.3.0)(react-dom@19.3.0(react@19.3.0))(react@19.3.0)':
     dependencies:
       '@base-ui/react': 1.10.0(@types/react@19.3.0)(react-dom@19.3.0(react@19.3.0))(react@19.3.0)
       '@clack/prompts': 1.9.0
@@ -6140,7 +6137,7 @@ snapshots:
       gemoji: 8.1.0
       parse5: 8.1.1
     optionalDependencies:
-      '@nkzw/design-editor': 1.4.4(patch_hash=4b6e7e330b82d68600d2391c07634362e54cd6cf60c23586c8386a137d8c70e0)(@floating-ui/dom@1.8.1)(@nkzw/design@1.4.4)(@types/react-dom@19.3.0(@types/react@19.3.0))(@types/react@19.3.0)(react-dom@19.3.0(react@19.3.0))(react@19.3.0)(supports-color@8.1.1)
+      '@nkzw/design-editor': 1.4.5(@floating-ui/dom@1.8.1)(@nkzw/design@1.4.5)(@types/react-dom@19.3.0(@types/react@19.3.0))(@types/react@19.3.0)(react-dom@19.3.0(react@19.3.0))(react@19.3.0)(supports-color@8.1.1)
       react: 19.3.0
       react-dom: 19.3.0(react@19.3.0)
     transitivePeerDependencies:

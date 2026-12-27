@@ -26,5 +26,3 @@ peerDependencyRules:
   allowedVersions:
     vite: '*'
     vitest: '*'
-patchedDependencies:
-  '@nkzw/design-editor@1.4.4': patches/@nkzw__design-editor@1.4.4.patch
