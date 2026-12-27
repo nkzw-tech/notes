@@ -1,1 +1,1 @@
-Open your Markdown files from Files, switch between a formatted document and source, and swipe from the left to browse your notes.
+Pasting text from the web now keeps paragraphs separate. Switching between Document and Markdown preserves line breaks without adding stray backslashes or extra space below headings.

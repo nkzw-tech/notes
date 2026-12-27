@@ -1,10 +1,8 @@
 ## What’s new
 
-- Rename folders in the sidebar with Return, F2 or the context menu. Open tabs, pinned notes and folder colors follow the new name.
-- Find and edit `.txt` files and extensionless `README` files alongside your notes. The sidebar respects `.gitignore` for these files and avoids duplicate entries.
-- Use Tab and Shift+Tab to nest lists, indent code and move between table cells in the document editor. Press Escape first to move focus out of either editor.
-- Choose your theme, document text size, workspace accent and format-on-save preference in **Settings → General**.
-- Run `idee` to open the Mac app, or pass a file or folder to open it directly, even on first launch.
+- Paste text from the web without stray backslashes or extra space below headings when you switch between Document and Markdown.
+- Keep intentional line breaks, including one at the end of a note.
+- Edit several places at once in Markdown source. Option-click to add a cursor or press ⌘D to select the next match.
 
 ## Install Idee
 
