@@ -27,6 +27,28 @@ const sectionStorageKey = (group: CollapsibleGroup) =>
 
 const modeKey = 'notes.editorMode';
 
+const lastNoteKey = (root: string) => 'notes.lastNote:' + root;
+
+export function readLastNote(root: string) {
+  try {
+    return localStorage.getItem(lastNoteKey(root));
+  } catch {
+    return null;
+  }
+}
+
+export function rememberLastNote(root: string, path: string | null) {
+  try {
+    if (path) {
+      localStorage.setItem(lastNoteKey(root), path);
+    } else {
+      localStorage.removeItem(lastNoteKey(root));
+    }
+  } catch {
+    // A storage failure must never prevent opening or editing a note.
+  }
+}
+
 function initialEditorMode(root?: string): EditorMode | undefined {
   try {
     // Desktop windows inherit their layout through Electron. Browser tabs and

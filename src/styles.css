@@ -1543,8 +1543,9 @@ html[data-meetings-platform='darwin'] .libraryHead {
   flex: 1;
   overflow: auto;
 }
+.shelf > .between,
 .shelf > .nkzw-segments {
-  margin-block: 14px;
+  margin-bottom: var(--nkzw-space-12);
 }
 .shelf h3 {
   margin: 22px 0 12px;

@@ -1,4 +1,5 @@
 import { Button, DropdownMenu, SearchField, SegmentedControl } from '@nkzw/design';
+import { ClockCounterClockwiseIcon } from '@phosphor-icons/react/ClockCounterClockwise';
 import { MagnifyingGlassIcon } from '@phosphor-icons/react/MagnifyingGlass';
 import { SquareSplitHorizontalIcon } from '@phosphor-icons/react/SquareSplitHorizontal';
 import {
@@ -88,7 +89,9 @@ import { useFileTabs } from './useFileTabs.ts';
 import { useResizableSidebar } from './useResizableSidebar.ts';
 import { defaultWindowAppearance, type WindowAppearance } from './windowAppearance.ts';
 import {
+  readLastNote,
   readWindowLayout,
+  rememberLastNote,
   persistWindowLayout,
   textSizeRange,
   type CollapsibleGroup,
@@ -128,11 +131,21 @@ function App({ initialLoadError = null, initialWorkspace }: AppProps) {
   const [initial] = useState(() => {
     const documents = initialWorkspace ? createMeetingDocuments(initialWorkspace.documents) : [];
     const draft = initialWorkspace && readRecoveryDraft();
-    const hash = getPathFromHash();
-    const requested =
-      hash === '' && window.meetings?.project
-        ? (documents.find(({ path }) => /^readme\.(md|markdown)$/i.test(path))?.path ?? hash)
-        : hash;
+    const root = initialWorkspace?.workspacePath ?? '';
+    const file = window.meetings?.fileName;
+    const mobileWorkspace = window.meetings?.isIOS && !file && !!root;
+    let requested = getPathFromHash();
+    if (mobileWorkspace) {
+      if (requested === '') {
+        requested = readLastNote(root);
+      }
+      // Never substitute an unrelated file for a missing note.
+      if (!documents.some(({ path }) => path === requested)) {
+        requested = null;
+      }
+    } else if (requested === '' && window.meetings?.project) {
+      requested = documents.find(({ path }) => /^readme\.(md|markdown)$/i.test(path))?.path ?? '';
+    }
     const activePath =
       draft &&
       documents.some(
@@ -144,8 +157,6 @@ function App({ initialLoadError = null, initialWorkspace }: AppProps) {
           : (documents.find(({ path }) => path === requested)?.path ??
             documents[0]?.path ??
             requested);
-    const root = initialWorkspace?.workspacePath ?? '';
-    const file = window.meetings?.fileName;
     const textPath = window.meetings?.readText
       ? (readRecoveryDraft(textDraftStorage)?.path ?? window.meetings.textPath ?? null)
       : null;
@@ -166,6 +177,7 @@ function App({ initialLoadError = null, initialWorkspace }: AppProps) {
       fileEdit: null,
       formatOnSave: readSwitch(formatKey, true),
       gate: Boolean(
+        !mobileWorkspace &&
         !file &&
         !window.meetings?.attachments?.length &&
         !textPath &&
@@ -176,7 +188,7 @@ function App({ initialLoadError = null, initialWorkspace }: AppProps) {
         !draft,
       ),
       initialKind: 'doc',
-      library: !file && window.meetings?.isIOS && !location.hash ? 'Gallery' : null,
+      library: null,
       loadError: initialLoadError,
       mobileNavigationOpen: false,
       panel: null,
@@ -545,6 +557,17 @@ function NotesWindow({
     nav.tabs,
     textPath,
   ]);
+
+  useLayoutEffect(() => {
+    if (!window.meetings?.isIOS || fileName || !root) {
+      return;
+    }
+    if (activePath && activeDocument?.path === activePath) {
+      rememberLastNote(root, activePath);
+    } else if (activePath === null && location.hash === '#new') {
+      rememberLastNote(root, null);
+    }
+  }, [root, fileName, activePath, activeDocument?.path]);
 
   const blockSwipe = !!panel || adding || !!documentPaletteScope || changingFile;
   const sidebarSwipe = useCallback(
@@ -1621,7 +1644,13 @@ function NotesWindow({
                     icon={false}
                     label="Search notes"
                     onChange={setQuery}
-                    placeholder={attachments.length ? 'Search files' : 'Search ' + name}
+                    placeholder={
+                      window.meetings?.isIOS
+                        ? 'Search…'
+                        : attachments.length
+                          ? 'Search files'
+                          : 'Search ' + name
+                    }
                     ref={searchRef}
                     value={query}
                   />
@@ -1678,11 +1707,13 @@ function NotesWindow({
                     />
                   )}
                   <Tool
-                    icon={<IconSquaresFour />}
-                    label="Library"
+                    icon={
+                      window.meetings?.isIOS ? <ClockCounterClockwiseIcon /> : <IconSquaresFour />
+                    }
+                    label={window.meetings?.isIOS ? 'Recent notes' : 'Library'}
                     onClick={() => {
                       setMobileNavigationOpen(false);
-                      browse('Gallery');
+                      browse(window.meetings?.isIOS ? 'Recent' : 'Gallery');
                     }}
                   />
                 </>
@@ -1742,7 +1773,7 @@ function NotesWindow({
               >
                 <IconSidebarSimple size={19} />
               </button>
-              {!fileName && (
+              {!fileName && !window.meetings?.isIOS && (
                 <Tool
                   className="libraryToggle"
                   icon={<IconSquaresFour />}

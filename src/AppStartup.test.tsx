@@ -83,6 +83,86 @@ test('commits the initial note immediately without another workspace request', a
   expect(loadWorkspace).not.toHaveBeenCalled();
 });
 
+const currentNote = () =>
+  document.querySelector('[data-editor-path]')?.getAttribute('data-editor-path');
+
+function stubPhone() {
+  vi.stubGlobal('matchMedia', () => ({
+    addEventListener() {},
+    matches: true,
+    removeEventListener() {},
+  }));
+  vi.stubGlobal('meetings', {
+    isIOS: true,
+    onChooseWorkspaceRequested: vi.fn(),
+    onCloseBlocked: vi.fn(),
+    workspaces: [workspace.workspacePath, '/fictional/other'],
+  });
+  onTestFinished(() => {
+    vi.unstubAllGlobals();
+  });
+  window.history.replaceState(null, '', '/');
+}
+
+test('iOS launches in the editor, opens recent notes from the sidebar and resumes per workspace', async () => {
+  stubPhone();
+  await render({ initialWorkspace: workspace });
+  expect(currentNote()).toBe('');
+  expect(document.querySelector('.library')).toBeNull();
+  await click('Open navigation');
+  expect(document.querySelector('.mobile-open input[placeholder="Search…"]')).toBeTruthy();
+  await click('Recent notes');
+  expect(document.querySelector('.library input[placeholder="Search…"]')).toBeTruthy();
+  expect(document.querySelector('.library .nkzw-segments')).toBeNull();
+  expect(document.querySelector('.library')?.textContent).not.toContain('Gallery');
+  await act(async () => {
+    const changed = new Promise((resolve) =>
+      window.addEventListener('hashchange', resolve, { once: true }),
+    );
+    [...document.querySelectorAll<HTMLButtonElement>('.library .listItem')]
+      .find((item) => item.textContent?.includes('Fictional Example'))!
+      .click();
+    await changed;
+  });
+  expect(currentNote()).toBe('docs/example.md');
+  expect(document.querySelector('.library')).toBeNull();
+  const relaunch = async (snapshot: WorkspaceSnapshot) => {
+    await act(async () => root.render(null));
+    window.history.replaceState(null, '', '/');
+    sessionStorage.clear();
+    await render({ initialWorkspace: snapshot });
+  };
+  await relaunch({ ...workspace, workspacePath: '/fictional/other' });
+  expect(currentNote()).toBe('');
+  await relaunch(workspace);
+  expect(currentNote()).toBe('docs/example.md');
+  await relaunch({ ...workspace, documents: [workspace.documents[0]!] });
+  expect(currentNote()).toBe('');
+});
+
+test('iOS prioritizes recovery over the last note', async () => {
+  stubPhone();
+  window.history.replaceState(null, '', '#/docs/agenda.md');
+  await render({ initialWorkspace: workspace });
+  await act(async () => root.render(null));
+  window.history.replaceState(null, '', '/');
+  writeRecoveryDraft({
+    baseHash: 'example',
+    content: '# Unsaved fictional text',
+    path: 'docs/example.md',
+  });
+  await render({ initialWorkspace: workspace });
+  expect(document.querySelector('[data-editor-path="docs/example.md"]')).toBeTruthy();
+});
+
+test('iOS opens a standalone file directly', async () => {
+  stubPhone();
+  vi.stubGlobal('meetings', { ...window.meetings, closeMarkdown: vi.fn(), fileName: 'agenda.md' });
+  await render({ initialWorkspace: { ...workspace, documents: [workspace.documents[0]!] } });
+  expect(document.querySelector('[data-editor-path="docs/agenda.md"]')).toBeTruthy();
+  expect(document.querySelector('[aria-label="Back to Idee"]')).toBeTruthy();
+});
+
 test('switching editor modes only updates this window, even as workspace settings change', async () => {
   const key = 'notes.settings:' + workspace.workspacePath;
   const updateWindowState = vi.fn();

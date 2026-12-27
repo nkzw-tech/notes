@@ -28,7 +28,7 @@ If you used Notes, quit it first. Open your folder in Idee and choose **Use file
 
 Start with just notes or add any combination of **Meetings**, **Interviews** and **Direct reports** when adding a workspace. You can change individual tools in Settings. Each workspace has its own accent color, tools, pin list, covers and editor preference on each device.
 
-Notes start without a cover. Choose **Add cover** in the note menu to pick a local image. Idee keeps a resized copy on this device and leaves the Markdown file unchanged. Use the library icon to browse recent notes. Collapse the sidebar to focus on the current note. On wide screens, the columns icon opens the document and source side by side. Both panes write to the same Markdown file.
+Notes start without a cover. Choose **Add cover** in the note menu to pick a local image. Idee keeps a resized copy on this device and leaves the Markdown file unchanged. On desktop, use the library icon to browse recent notes. Collapse the sidebar to focus on the current note. On wide screens, the columns icon opens the document and source side by side. Both panes write to the same Markdown file.
 
 Open **Schedule** or **People** to group notes by time or person. New entries keep the optional person and scheduled time in the Markdown file.
 
@@ -139,6 +139,8 @@ Turn on **Settings → Tools → reMarkable and PDF tools** to show these tools 
 Open a note and choose **reMarkable**. Pick a writing margin or an extra page and export the PDF through the reMarkable app or USB. In **Annotations**, attach a returned PDF or paste text converted on the tablet and review it before appending. Attached PDFs live in this device's app storage. Keep the originals when moving devices or clearing application data.
 
 ## iPhone and iPad
+
+Idee reopens the last note you viewed in each workspace. If there’s no note to reopen, start typing in the empty editor to create one. On iPhone, swipe right from the left edge or tap the sidebar button to browse or search your files. Tap the clock in the sidebar for recent notes.
 
 See the [App Store release guide](docs/ios-release.md), [support](docs/support.md) and [privacy policy](docs/privacy.md).
 

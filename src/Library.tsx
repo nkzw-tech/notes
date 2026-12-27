@@ -121,7 +121,7 @@ export function Library({
 }) {
   const recent = docs.toSorted((a, b) => b.mtimeMs - a.mtimeMs);
   const pinned = recent.filter((d) => prefs.pins.includes(d.path));
-  const options: Array<Collection> = ['Gallery', 'Recent'];
+  const options: Array<Collection> = window.meetings?.isIOS ? ['Recent'] : ['Gallery', 'Recent'];
   if (prefs.tools.length) {
     options.push('Schedule', 'People');
   }
@@ -166,21 +166,25 @@ export function Library({
       </div>
       <div className="shelf">
         <div className="row between">
-          <h1>{view === 'Gallery' || view === 'Recent' ? 'Notes' : view}</h1>
+          <h1>
+            {window.meetings?.isIOS && view === 'Recent' ? 'Recent notes' : agenda ? view : 'Notes'}
+          </h1>
           <Button icon={<IconNotePencil />} onClick={() => add()}>
             New
           </Button>
         </div>
-        <SegmentedControl
-          label="Library"
-          onChange={change}
-          options={options.map((value) => ({ label: value, value }))}
-          value={view}
-        />
+        {options.length > 1 && (
+          <SegmentedControl
+            label="Library"
+            onChange={change}
+            options={options.map((value) => ({ label: value, value }))}
+            value={view}
+          />
+        )}
         <SearchField
           label="Search notes"
           onChange={search}
-          placeholder={'Search ' + name}
+          placeholder={window.meetings?.isIOS ? 'Search…' : 'Search ' + name}
           value={query}
         />
         {agenda && (
