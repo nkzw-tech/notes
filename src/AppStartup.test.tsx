@@ -236,23 +236,23 @@ test('editor shortcuts, View menu and Settings share a window-local text size wi
   try {
     await render({ initialWorkspace: workspace });
     const editor = document.querySelector<HTMLElement>('.documentPanes')!;
-    const offset = () => editor.style.getPropertyValue('--text-size-offset');
-    expect(offset()).toBe('1px');
+    const size = () => editor.style.getPropertyValue('--nkzw-editor-size');
+    expect(size()).toBe('16px');
     for (const [key, expected] of [
-      ['=', '2px'],
-      ['+', '3px'],
-      ['-', '2px'],
-      ['0', '0px'],
+      ['=', '17px'],
+      ['+', '18px'],
+      ['-', '17px'],
+      ['0', '15px'],
     ]) {
       const event = new KeyboardEvent('keydown', { cancelable: true, ctrlKey: true, key });
       await act(async () => {
         window.dispatchEvent(event);
       });
       expect(event.defaultPrevented).toBe(true);
-      expect(offset()).toBe(expected);
+      expect(size()).toBe(expected);
     }
     await act(async () => adjust(-1));
-    expect(offset()).toBe('-1px');
+    expect(size()).toBe('14px');
     expect(updateWindowState).toHaveBeenLastCalledWith(
       expect.objectContaining({
         layout: expect.objectContaining({ textSizeOffset: -1 }),
@@ -260,35 +260,35 @@ test('editor shortcuts, View menu and Settings share a window-local text size wi
     );
     await click('Settings');
     const value = () => textSize().getAttribute('aria-valuetext');
-    expect(value()).toBe('16px');
+    expect(value()).toBe('14px');
     await click('Increase Document text size');
-    expect(value()).toBe('17px');
-    expect(offset()).toBe('0px');
+    expect(value()).toBe('15px');
+    expect(size()).toBe('15px');
     await act(async () => adjust(1));
-    expect(value()).toBe('18px');
+    expect(value()).toBe('16px');
     await act(async () => {
       narrow = true;
       for (const listener of listeners) {
         listener();
       }
     });
-    expect(value()).toBe('17px');
-    expect(offset()).toBe('1px');
+    expect(value()).toBe('16px');
+    expect(size()).toBe('16px');
     await act(async () =>
       [...document.querySelectorAll('button')]
         .find((button) => button.textContent === 'Reset')!
         .click(),
     );
-    expect(value()).toBe('16px');
-    expect(offset()).toBe('0px');
+    expect(value()).toBe('15px');
+    expect(size()).toBe('15px');
     for (const [key, expected] of [
-      ['Home', '-5px'],
-      ['End', '20px'],
+      ['Home', '10px'],
+      ['End', '35px'],
     ]) {
       await act(async () =>
         textSize().dispatchEvent(new KeyboardEvent('keydown', { bubbles: true, key })),
       );
-      expect(offset()).toBe(expected);
+      expect(size()).toBe(expected);
     }
     expect(document.querySelector('.toolbar')?.closest('.documentPanes')).toBeNull();
     expect(document.querySelector('.sidebar')?.closest('.documentPanes')).toBeNull();

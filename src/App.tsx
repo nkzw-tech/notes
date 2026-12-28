@@ -2100,7 +2100,11 @@ function NotesWindow({
           <div
             className="documentPanes"
             data-companion={!!(textPath && companion && activeDocument)}
-            style={{ '--text-size-offset': textSizeOffset + 'px' } as React.CSSProperties}
+            style={
+              {
+                '--nkzw-editor-size': textSizeRange.base + textSizeOffset + 'px',
+              } as React.CSSProperties
+            }
           >
             {editorDocument && (!textPath || companion) ? (
               cloudOnly ? (

@@ -44,7 +44,7 @@ Use ⌘F to search the active editor and Enter or Shift+Enter to jump between ma
 
 In notes with at least two headings, hover over or tap the line at the top right to jump between sections. The table of contents works in Document, Markdown and Split views. Turn it off for all windows on this device in **Settings → General → Table of contents**.
 
-On desktop, use ⌘+ and ⌘− to adjust editor text in the current window. Press ⌘0 to restore the default size. You can also change it in **Settings → General → Document text size**. Use Ctrl on Windows and Linux.
+On desktop, use ⌘+ and ⌘− to adjust editor text in the current window. Press ⌘0 to restore the 15px default in Document, Markdown and code editors. You can also change it in **Settings → General → Document text size**. Use Ctrl on Windows and Linux.
 
 On desktop, ⌘S or Ctrl+S formats Markdown and supported source files with Oxfmt. **Settings → General → Format on save** changes this for all windows on this device. Idee reads the closest static Oxfmt configuration or Vite+ `fmt` block in the folder or its parents without running project code. The fallback uses single quotes, sorted imports without blank lines between groups and sorted package scripts.
 

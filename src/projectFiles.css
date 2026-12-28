@@ -1,6 +1,6 @@
 .documentPanes {
-  --nkzw-code-size: calc(15px + var(--text-size-offset, 0px));
-  --nkzw-source-size: var(--nkzw-code-size);
+  --nkzw-code-size: var(--nkzw-editor-size);
+  --nkzw-source-size: var(--nkzw-editor-size);
   display: contents;
 }
 .documentPanes[data-companion='true'] {

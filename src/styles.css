@@ -1490,7 +1490,6 @@ button:disabled {
 }
 /* Keep the gutters inside each editing surface so native selection can start there. */
 .writing {
-  --nkzw-editor-size: calc(17px + var(--text-size-offset, 0px));
   --editor-inset: max(var(--document-gutter), (100cqi - var(--document-width)) / 2);
   --editor-left: var(--editor-inset);
   --editor-right: var(--editor-inset);
@@ -1508,7 +1507,7 @@ button:disabled {
   padding: var(--editor-top, 16px) var(--editor-right) 100px var(--editor-left);
 }
 .writing .nkzw-markdown-content :is(code, pre) {
-  font-size: calc(14px + var(--text-size-offset, 0px));
+  font-size: calc(var(--nkzw-editor-size) - 1px);
   font-variant-ligatures: var(--nkzw-ligatures, common-ligatures contextual);
 }
 .writing .nkzw-markdown-content h1 {
@@ -1735,12 +1734,6 @@ html[data-meetings-platform='darwin'] .libraryHead {
   .coverPreview .land,
   .hero .land {
     aspect-ratio: 3;
-  }
-  .writing {
-    --nkzw-editor-size: calc(16px + var(--text-size-offset, 0px));
-  }
-  .document-scroll .writing h1 {
-    font-size: 1.625em;
   }
   .shelf > .nkzw-segments {
     font-size: 12px;
