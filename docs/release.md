@@ -1,8 +1,10 @@
 ## What’s new
 
-- Jump between sections in Document, Markdown and Split views. Hover over the line at the top right of a note with at least two headings to see the table of contents.
-- The dot follows your place as you scroll. The list stays open after a jump so you can go straight to another section.
-- To hide the table of contents in every window, turn it off in **Settings → General**.
+- Follow links in Document, Markdown and Split views with ⌘-click on Mac or Ctrl-click on Windows and Linux. In Markdown source, you can click the label or the destination.
+- Linked text files open in Idee. PDFs and other documents open in their default app. Idee asks before opening files outside the current folder.
+- Right-click a tab to pin it, or drag tabs to reorder them without switching files. Idee remembers the order.
+
+Build with the same Markdown editor and file tabs using [`@nkzw/idee-editor@beta`](https://github.com/nkzw-tech/idee/tree/idee-v1.0.1-beta.3/editor).
 
 ## Install Idee
 
