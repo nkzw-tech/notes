@@ -507,7 +507,7 @@ describe('Electron persistence safety', () => {
       null,
     ]);
     const menu = getFileMenuItems(harness).find((item) => item.label === 'New Window');
-    expect(menu?.accelerator).toBe('CommandOrControl+N');
+    expect(menu?.accelerator).toBe('CommandOrControl+Shift+N');
   });
 
   test('blank windows stay blank until a document has been selected', () => {
@@ -720,10 +720,19 @@ describe('Electron persistence safety', () => {
     }
   });
 
-  test('Command+N opens an independent blank editor in the same workspace', async () => {
+  test('New Note targets the focused workspace without opening a window', () => {
+    const harness = loadMainHarness('darwin');
+    const note = getFileMenuItems(harness).find((item) => item.label === 'New Note');
+    expect(note?.accelerator).toBe('CommandOrControl+N');
+    note?.click?.({}, harness.windows[0]);
+    expect(harness.sentChannels).toContain('notes:new-note');
+    expect(harness.windows).toHaveLength(1);
+  });
+
+  test('Command+Shift+N opens an independent blank editor in the same workspace', async () => {
     const harness = loadMainHarness('darwin');
     const newWindow = getFileMenuItems(harness).find((item) => item.label === 'New Window');
-    expect(newWindow?.accelerator).toBe('CommandOrControl+N');
+    expect(newWindow?.accelerator).toBe('CommandOrControl+Shift+N');
     newWindow?.click?.({}, harness.windows[0]);
 
     expect(harness.windows).toHaveLength(2);

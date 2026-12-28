@@ -1,10 +1,13 @@
 ## What’s new
 
-- Follow links in Document, Markdown and Split views with ⌘-click on Mac or Ctrl-click on Windows and Linux. In Markdown source, you can click the label or the destination.
-- Linked text files open in Idee. PDFs and other documents open in their default app. Idee asks before opening files outside the current folder.
-- Right-click a tab to pin it, or drag tabs to reorder them without switching files. Idee remembers the order.
+- Press ⌘N on Mac or Ctrl+N on Windows and Linux to create a note and edit its filename in the sidebar. Add Shift to open a new window.
+- Save text, links or images from any app with Quick Capture. Choose a shortcut in Settings and send each capture to a new note or an existing file.
+- Paste images into Markdown notes. Idee saves each image beside the note in an `assets` folder and inserts a relative link.
+- Search inside downloaded notes with Quick open, jump to matching passages and undo file moves and renames.
+- Follow links in both editors, pin and reorder tabs, and navigate headings with the table of contents.
+- Capture, append and search from the terminal with [the Idee CLI](https://github.com/nkzw-tech/idee/tree/idee-v1.1.0#quick-capture).
 
-Build with the same Markdown editor and file tabs using [`@nkzw/idee-editor@beta`](https://github.com/nkzw-tech/idee/tree/idee-v1.0.1-beta.3/editor).
+Use [`@nkzw/idee-editor`](https://www.npmjs.com/package/@nkzw/idee-editor) to bring the Markdown editor and file tabs into a React app.
 
 ## Install Idee
 

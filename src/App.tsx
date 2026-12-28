@@ -1544,6 +1544,35 @@ function NotesWindow({
       setLoadError(error instanceof Error ? error.message : 'Could not open the file.');
     }
   };
+  const newNote = (kind: CreateDocumentRequest['kind'] = 'doc') => {
+    if (kind === 'doc') {
+      void createBlank(prefs.organized && folders.includes('docs') ? 'docs' : '').catch(
+        (error: Error) => setLoadError(error.message),
+      );
+    } else {
+      chooseKind(kind);
+      show('New note');
+    }
+  };
+  const onNewNote = useEffectEvent(() => {
+    if (
+      !workspacePath ||
+      fileName ||
+      gate ||
+      adding ||
+      panel ||
+      documentPaletteScope ||
+      fileEdit ||
+      changingFile ||
+      orphanedRecoveryDraft ||
+      document.querySelector('[role="dialog"]')
+    ) {
+      return;
+    }
+    newNote();
+  });
+  useEffect(() => window.meetings?.onNewNote?.(() => onNewNote()), []);
+
   const openFile = window.meetings?.openMarkdown ? () => changeFile() : undefined;
   if (workspacePath === null || gate) {
     return (
@@ -1556,16 +1585,6 @@ function NotesWindow({
       />
     );
   }
-  const newNote = (kind: CreateDocumentRequest['kind'] = 'doc') => {
-    if (kind === 'doc') {
-      void createBlank(prefs.organized && folders.includes('docs') ? 'docs' : '').catch(
-        (error: Error) => setLoadError(error.message),
-      );
-    } else {
-      chooseKind(kind);
-      show('New note');
-    }
-  };
   const actions = (
     <>
       {adding && (

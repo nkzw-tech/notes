@@ -635,6 +635,28 @@ test('Return edits the filename in place, preserves its extension and rejects pa
   expect(document.querySelector('[aria-selected=true]')).toBe(row);
 });
 
+test('New Note from the menu reveals the hidden sidebar for inline renaming', async () => {
+  width = 1100;
+  const manageFile = vi.fn().mockResolvedValue({
+    document: { content: '', hash: 'initial', mtimeMs: 2, path: 'untitled.md' },
+  });
+  const onNewNote = vi.fn();
+  flush.mockResolvedValue(true);
+  vi.stubGlobal('meetings', {
+    manageFile,
+    onChooseWorkspaceRequested: vi.fn(),
+    onCloseBlocked: vi.fn(),
+    onNewNote,
+  });
+  await render(true);
+  await act(async () => onNewNote.mock.calls.at(-1)![0]());
+  expect(manageFile).toHaveBeenCalledExactlyOnceWith({ folder: '', type: 'create' });
+  expect(isCollapsed()).toBe(false);
+  const input = document.querySelector<HTMLInputElement>('[aria-label="File name"]')!;
+  expect(document.activeElement).toBe(input);
+  expect(input.value.slice(input.selectionStart!, input.selectionEnd!)).toBe('untitled');
+});
+
 test('new note creates a real file before asking for a name and follows a rename', async () => {
   width = 1000;
   const manageFile = vi

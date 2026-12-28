@@ -116,6 +116,7 @@ declare global {
           reveal?: boolean;
         }) => void,
       ) => () => void;
+      onNewNote?: (callback: () => void) => () => void;
       onSidebarPan?: (open: boolean, pan: NonNullable<Window['ideeSidebarPan']>) => () => void;
       onTextChange?: (callback: (path: string) => void) => () => void;
       onWorkspaceMetadataChange: (

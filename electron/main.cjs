@@ -411,6 +411,18 @@ const buildApplicationMenu = () =>
       submenu: [
         {
           accelerator: 'CommandOrControl+N',
+          label: 'New Note',
+          click: (_, win) => {
+            const session = win && windowSessions.get(win.webContents.id);
+            if (session?.workspaceRoot && !session.fileName) {
+              win.webContents.send('notes:new-note');
+            } else if (!win || session?.fileName) {
+              createWindow({ sourceWindow: win, startBlank: true });
+            }
+          },
+        },
+        {
+          accelerator: 'CommandOrControl+Shift+N',
           click: (_menuItem, browserWindow) =>
             createWindow({ sourceWindow: browserWindow, startBlank: true }),
           label: 'New Window',

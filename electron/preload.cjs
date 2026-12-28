@@ -165,6 +165,7 @@ const meetings = {
   saveText: (request) => ipcRenderer.invoke('notes:save-text', request),
   onTextChange: (callback) => listen('notes:text-changed', callback),
   onEditorTextSize: (callback) => listen('notes:editor-text-size', callback),
+  onNewNote: (callback) => listen('notes:new-note', callback),
   onCloseTab: (callback) => listen('notes:close-tab', callback),
   clearGlassAvailable: bootstrap.clearGlassAvailable === true,
   initialWindowAppearance: bootstrap.windowAppearance,

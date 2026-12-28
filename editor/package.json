@@ -1,6 +1,6 @@
 {
   "name": "@nkzw/idee-editor",
-  "version": "1.0.1-beta.3",
+  "version": "1.1.0",
   "description": "Idee’s persistent Markdown editor and file tabs.",
   "homepage": "https://github.com/nkzw-tech/idee/tree/main/editor",
   "license": "MIT",
