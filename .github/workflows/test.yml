@@ -27,6 +27,7 @@ jobs:
           run-install: true
       - run: vp check
       - run: vpr test
+      - run: vpr pack:editor
       - run: vpr build
 
   native:

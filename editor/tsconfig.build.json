@@ -1,0 +1,13 @@
+{
+  "extends": "../tsconfig.json",
+  "compilerOptions": {
+    "declaration": true,
+    "incremental": false,
+    "noEmit": false,
+    "outDir": "../.cache/idee-editor/package/dist",
+    "rewriteRelativeImportExtensions": true,
+    "rootDir": ".",
+    "target": "es2022"
+  },
+  "include": ["index.ts"]
+}

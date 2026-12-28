@@ -28,6 +28,7 @@
     "make:mac": "vpr build && vpr forge:make --platform=darwin --arch=arm64",
     "make:windows": "vpr build && vpr forge:make --platform=win32 --arch=x64",
     "native:build": "node scripts/build-native.cjs",
+    "pack:editor": "node scripts/pack-editor.mjs",
     "package:app": "vp build && vpr forge:package",
     "prepare": "vp config",
     "preview": "vp preview --host 127.0.0.1",

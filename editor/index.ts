@@ -4,8 +4,8 @@ export {
   EditorOverlay,
   errorMessage,
   RetryButton,
-} from './EditorNotice.tsx';
-export { FileStrip, groupFileTabs, type FileNavigation } from './FileStrip.tsx';
+} from './EditorNotice.js';
+export { FileStrip, groupFileTabs, type FileNavigation } from './FileStrip.js';
 export {
   PersistentMarkdownEditor,
   type EditorMode,
@@ -13,5 +13,5 @@ export {
   type MarkdownPersistenceAdapter,
   type MarkdownSaveStatus,
   type PersistentMarkdownEditorHandle,
-} from './PersistentMarkdownEditor.tsx';
-export { matchesStorage, withFinalNewline } from './newline.ts';
+} from './PersistentMarkdownEditor.js';
+export { matchesStorage, withFinalNewline } from './newline.js';

@@ -184,7 +184,7 @@ Measure startup with `pnpm exec electron scripts/startup-benchmark.cjs 500 6` af
 
 ## Releases
 
-GitHub Actions builds all three desktop platforms and updates Homebrew. See [Distribution](docs/distribution.md) for signing, publishing and retries.
+GitHub Actions builds all three desktop platforms, updates Homebrew and publishes [the reusable Markdown editor](editor/README.md) to npm. See [Distribution](docs/distribution.md) for signing, publishing and retries.
 
 ## Privacy
 

@@ -2,11 +2,13 @@
 
 The desktop app uses Electron Forge. Keep the private package name `notes-app` and bundle ID `dev.nkzw-tech.notes` stable for existing preferences and recovery drafts. The Linux packages and Homebrew cask use `idee`.
 
-Version tags publish desktop builds and update Homebrew. Start the [iOS App Store workflow](ios-release.md) separately when you want to send an update to Apple.
+One signed tag releases desktop builds, updates Homebrew and publishes [`@nkzw/idee-editor`](../editor/README.md) to npm. Start the [iOS App Store workflow](ios-release.md) separately when you want to send an update to Apple.
 
 ## Release a version
 
-Update `package.json` and [the download instructions](release.md), run the checks in [AGENTS.md](../AGENTS.md), then push the release commit to main. Check the test workflow before tagging. Use `idee-v` to avoid collisions with the original Notes tags.
+Set the same unused version in `package.json` and `editor/package.json`. Update [the release notes](release.md), run the checks in [AGENTS.md](../AGENTS.md) and run `pnpm exec vpr pack:editor`. This bundles a consumer of the actual archive in `.cache/idee-editor/idee-editor.tgz`. Local links continue to use the TypeScript source.
+
+Push the release commit to main and check the test workflow. Before tagging, confirm the tag is unused, the exact version is available on npm and the [trusted publisher](#npm-publishing) is active. Use `idee-v` to avoid collisions with the original Notes tags.
 
 ```sh
 tag="idee-v$(node -p "require('./package.json').version")"
@@ -15,24 +17,50 @@ git push origin "refs/tags/$tag"
 gh run list --workflow build-app.yml --branch "$tag"
 ```
 
-Tags accept `idee-vX.Y.Z` and `idee-vX.Y.Z-beta.N`. The release stays in draft until the Linux DEB and RPM, Windows ZIP and signed, notarized Apple Silicon ZIP are attached. Betas are prereleases. Stable versions become latest. Both update [the Idee cask](https://github.com/nkzw-tech/homebrew-tap) after publication. The cask rejects downgrades.
+Tags accept `idee-vX.Y.Z` and `idee-vX.Y.Z-beta.N`. The release stays in draft until the editor package passes its smoke test and the Linux DEB and RPM, Windows ZIP and signed, notarized Apple Silicon ZIP are attached. Betas are prereleases. Stable versions become latest. Both update [the Idee cask](https://github.com/nkzw-tech/homebrew-tap) after publication. The cask rejects downgrades.
+
+After GitHub publishes the desktop release, Homebrew and npm run independently. The editor goes to `beta` for prereleases and `latest` for stable releases. Verify the exact version and channel.
+
+```sh
+npm view "@nkzw/idee-editor@${tag#idee-v}" version dist.integrity dist-tags
+```
 
 Check the four downloads on [GitHub](https://github.com/nkzw-tech/idee/releases). Verify the cask checksum against the public Mac ZIP and run `brew audit --cask nkzw-tech/tap/idee` and `brew style --cask nkzw-tech/tap/idee`.
 
+## npm publishing
+
+Only the `publish-npm` job receives an OIDC token. It downloads the tested archive by artifact ID, checks its name, version and repository, publishes with scripts disabled and checks the registry checksum. The private desktop package stays out of npm.
+
+Set the GitHub `Release` environment to allow only `idee-v*` tags. Check `npm trust list @nkzw/idee-editor --json` and [npm settings](https://www.npmjs.com/package/@nkzw/idee-editor/access). For a missing connection, register the publisher just before releasing.
+
+```sh
+npm trust github @nkzw/idee-editor --repo nkzw-tech/idee --file build-app.yml --env Release --allow-publish --yes
+```
+
+The [first successful publish](https://docs.npmjs.com/trusted-publishers/#trusted-publisher-configuration-expiry) must happen within two days of registration. A successful branch build does not validate trust. Keep npm tokens out of GitHub.
+
 ## Retry a release
 
-Rerun the failed jobs for a transient failure. To use a corrected workflow on main, run one of these commands with the original tag. Builds always check out the tagged source. Use a new version for application changes.
+Rerun failed jobs on the original tag with `gh run rerun "$run" --failed` to reuse the archive. If the desktop release is public and the artifact expired, rebuild just the editor from that same tag.
+
+```sh
+gh workflow run build-app.yml --ref "$tag" -f release_tag="$tag" -f platform=npm
+```
+
+An existing version must match the archive checksum. Never move the tag or replace a published version.
+
+To use a corrected workflow on main, run one of these commands with the original tag. Builds always check out the tagged source. Use a new version for application changes.
 
 ```sh
 gh workflow run build-app.yml --ref main -f release_tag="$tag" -f platform=release
 gh workflow run update-homebrew.yml --ref main -f release_tag="$tag"
 ```
 
-The first command only publishes a draft. For asset-only repairs choose `windows`, `linux` or `all` (Windows and Linux). The second command only updates Homebrew for an already public build. A manual `build-macos.yml` run verifies signing without publishing.
+The first command publishes a draft and updates Homebrew. Since main cannot publish to npm, follow it with the npm command above. For asset-only repairs choose `windows`, `linux` or `all` (Windows and Linux). The second command only updates Homebrew for an already public build. A manual `build-macos.yml` run verifies signing without publishing.
 
 ## GitHub environments
 
-Limit both environments to main and `idee-v*` tags. Keep private values in environment secrets.
+Limit the two desktop environments below to main and `idee-v*` tags. Keep private values in environment secrets.
 
 | Environment      | Secrets                                                                                | Variables                                                                         |
 | ---------------- | -------------------------------------------------------------------------------------- | --------------------------------------------------------------------------------- |

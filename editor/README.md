@@ -1,6 +1,6 @@
 # Idee editor
 
-Use this source package in a React app with Apollo and TypeScript bundling. Load `@nkzw/design/apollo.css` in the app and set `data-nkzw="auto"` on an ancestor.
+Use the editor in a React app with Apollo and a bundler that handles CSS imports. The npm package includes JavaScript, type declarations and styles. Load `@nkzw/design/apollo.css` in the app and set `data-nkzw="auto"` on an ancestor.
 
 ```tsx
 import { EditorFeedback, PersistentMarkdownEditor } from '@nkzw/idee-editor';
