@@ -1,5 +1,9 @@
 # Idee editor
 
+```sh
+npm install @nkzw/idee-editor
+```
+
 Use the editor in a React app with Apollo and a bundler that handles CSS imports. The npm package includes JavaScript, type declarations and styles. Load `@nkzw/design/apollo.css` in the app and set `data-nkzw="auto"` on an ancestor.
 
 ```tsx

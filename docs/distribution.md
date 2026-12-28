@@ -19,7 +19,7 @@ gh run list --workflow build-app.yml --branch "$tag"
 
 Tags accept `idee-vX.Y.Z` and `idee-vX.Y.Z-beta.N`. The release stays in draft until the editor package passes its smoke test and the Linux DEB and RPM, Windows ZIP and signed, notarized Apple Silicon ZIP are attached. Betas are prereleases. Stable versions become latest. Both update [the Idee cask](https://github.com/nkzw-tech/homebrew-tap) after publication. The cask rejects downgrades.
 
-After GitHub publishes the desktop release, Homebrew and npm run independently. The editor goes to `beta` for prereleases and `latest` for stable releases. Verify the exact version and channel.
+After GitHub publishes the desktop release, Homebrew and npm run independently. Every editor release goes to `latest`, including versions with a `-beta.N` suffix. Verify the exact version and channel.
 
 ```sh
 npm view "@nkzw/idee-editor@${tag#idee-v}" version dist.integrity dist-tags
@@ -29,7 +29,7 @@ Check the four downloads on [GitHub](https://github.com/nkzw-tech/idee/releases)
 
 ## npm publishing
 
-Only the `publish-npm` job receives an OIDC token. It downloads the tested archive by artifact ID, checks its name, version and repository, publishes with scripts disabled and checks the registry checksum. The private desktop package stays out of npm.
+Only the `publish-npm` job receives an OIDC token. It downloads the tested archive by artifact ID, checks its name, version and repository, publishes with scripts disabled and compares the npm download byte for byte with the original archive. The private desktop package stays out of npm.
 
 Set the GitHub `Release` environment to allow only `idee-v*` tags. Check `npm trust list @nkzw/idee-editor --json` and [npm settings](https://www.npmjs.com/package/@nkzw/idee-editor/access). For a missing connection, register the publisher just before releasing.
 

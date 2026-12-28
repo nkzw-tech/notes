@@ -85,7 +85,6 @@ jobs:
           path: .cache/idee-editor/idee-editor.tgz
           include-hidden-files: true
           if-no-files-found: error
-          retention-days: 14
 
   desktop:
     needs: prepare
@@ -184,7 +183,7 @@ jobs:
       !cancelled() && github.ref == format('refs/tags/{0}', inputs.release_tag || github.ref_name) &&
       needs.build-npm.result == 'success' && (needs.publish.result == 'success' || inputs.platform == 'npm')
     runs-on: ubuntu-latest
-    timeout-minutes: 10
+    timeout-minutes: 15
     environment: Release
     permissions:
       id-token: write
@@ -206,22 +205,20 @@ jobs:
             .name == $name and .version == $version and .private != true and
             .repository.url == "git+https://github.com/nkzw-tech/idee.git"
           ' >/dev/null
-          channel=latest
-          if [[ "$version" == *-beta.* ]]; then channel=beta; fi
-          expected="sha512-$(openssl dgst -sha512 -binary "$archive" | openssl base64 -A)"
-          # On a retry, only accept an existing version if every byte matches.
-          if ! npm publish "$archive" --access public --ignore-scripts --tag "$channel"; then
+          # A retry can encounter a version already published by this run.
+          if ! npm publish "$archive" --access public --ignore-scripts --tag latest; then
+            expected="sha512-$(openssl dgst -sha512 -binary "$archive" | openssl base64 -A)"
             test "$(npm view "$name@$version" dist.integrity --prefer-online)" = "$expected"
-            exit
           fi
-          for delay in 0 5 10 20 30 60 90; do
-            sleep "$delay"
-            if actual=$(npm view "$name@$version" dist.integrity --prefer-online); then
-              test "$actual" = "$expected"
-              exit
+          # Registry metadata may be visible before the tarball reaches the CDN.
+          for attempt in {1..20}; do
+            if (( attempt > 1 )); then sleep 30; fi
+            if file=$(npm pack "$name@$version" --prefer-online --ignore-scripts --fetch-retries=0 --silent); then
+              cmp "$archive" "$file"
+              exit 0
             fi
           done
-          echo "::error::Could not verify $name@$version on npm"
+          echo "::error::Could not download $name@$version from npm"
           exit 1
 
   homebrew:
