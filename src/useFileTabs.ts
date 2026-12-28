@@ -3,13 +3,14 @@ import { isAttached, folderFor, prefix, type AttachedFolder } from './attached.t
 import type { MeetingDocument, StoredDocument } from './content.ts';
 import { readRecoveryDraft, textDraftStorage } from './draftRecovery.ts';
 import type { EditableMarkdownHandle } from './EditableMarkdown.tsx';
-import { isMarkdown, needsTextRead, type Navigation } from './ProjectFiles.tsx';
+import { isMarkdown, groupFileTabs, needsTextRead, type Navigation } from './ProjectFiles.tsx';
 import { useNotesWindow } from './state.ts';
 
 type Editor = RefObject<EditableMarkdownHandle | null>;
 export function useFileTabs(
   documents: Array<MeetingDocument>,
   note: string,
+  pins: ReadonlyArray<string>,
   markdown: Editor,
   navigate: (path: string | null) => void,
 ) {
@@ -19,7 +20,7 @@ export function useFileTabs(
   const { attachments, tabs, textPath } = state;
   const text = useRef<EditableMarkdownHandle>(null);
   const active = textPath || note;
-  const visible = useMemo(() => {
+  const { pinnedCount, tabs: visible } = useMemo(() => {
     const names = new Set(documents.map((d) => d.path));
     const remaining = tabs.filter((p) =>
       isAttached(p) ? !!folderFor(p, attachments) : !isMarkdown(p) || names.has(p),
@@ -31,8 +32,8 @@ export function useFileTabs(
     ) {
       remaining.push(active);
     }
-    return remaining;
-  }, [active, attachments, tabs, textPath, documents]);
+    return groupFileTabs(remaining, pins);
+  }, [active, attachments, tabs, textPath, documents, pins]);
   const flushText = useCallback(async () => {
     if (!textPath) {
       return true;
@@ -194,6 +195,8 @@ export function useFileTabs(
     close,
     folders: attachments,
     open: (path) => void switchFile(path),
+    pinnedCount,
+    reorder: setTabs,
     tabs: visible,
   };
   return { closeFolder, flushText, nav, openedFile, recordTab, switchFile, text };

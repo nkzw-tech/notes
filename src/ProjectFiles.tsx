@@ -3,7 +3,9 @@ import { BracketsCurlyIcon } from '@phosphor-icons/react/BracketsCurly';
 import { FileCodeIcon } from '@phosphor-icons/react/FileCode';
 import { FileCssIcon } from '@phosphor-icons/react/FileCss';
 import { FileTsIcon } from '@phosphor-icons/react/FileTs';
-import { useEffect, useLayoutEffect, useRef, useState, type RefObject } from 'react';
+import { useEffect, useRef, useState, type RefObject } from 'react';
+import { EditorNotice, errorMessage, RetryButton } from '../editor/EditorNotice.tsx';
+import { FileStrip as Tabs, type FileNavigation } from '../editor/FileStrip.tsx';
 import { isAttached, displayPath, type AttachedFolder } from './attached.ts';
 import type { StoredDocument } from './content.ts';
 import { clearRecoveryDraft, readRecoveryDraft, textDraftStorage } from './draftRecovery.ts';
@@ -11,11 +13,11 @@ import EditableMarkdown, {
   type EditableMarkdownHandle,
   type SaveStatus,
 } from './EditableMarkdown.tsx';
-import { EditorNotice, errorMessage, RetryButton } from './EditorNotice.tsx';
 import { FilePath } from './FilePath.tsx';
-import { basename } from './paletteSearch.ts';
-import { CaretRight, FileText, X } from './symbols.ts';
+import { FileText } from './symbols.ts';
 import './projectFiles.css';
+
+export { groupFileTabs } from '../editor/FileStrip.tsx';
 
 export const isMarkdown = (path: string) => /\.(md|markdown)$/i.test(path);
 // Workspace Markdown is already in memory. Only loose text and attached
@@ -26,7 +28,6 @@ export function preloadFile(path: string | undefined, active?: string) {
     window.meetings?.preloadText?.(path);
   }
 }
-const parent = (path: string) => path.slice(0, Math.max(0, path.lastIndexOf('/')));
 const languages: Record<string, string> = {
   cjs: 'JavaScript',
   css: 'CSS',
@@ -71,88 +72,35 @@ export function FileIcon({ path }: { path: string }) {
   );
 }
 
-export type Navigation = {
-  active: string;
-  close: (path: string) => void;
-  folders: Array<AttachedFolder>;
-  open: (path: string) => void;
-  tabs: Array<string>;
-};
+export type Navigation = FileNavigation & { folders: Array<AttachedFolder> };
 
 export function FileStrip({
+  formatLabel,
   nav,
-  sidebar = false,
+  sidebar,
   treePaths,
 }: {
+  formatLabel?: (path: string) => string;
   nav: Navigation;
   sidebar?: boolean;
   treePaths?: ReadonlySet<string>;
 }) {
-  const [folded, fold] = useState(false);
-  const items = sidebar
-    ? nav.tabs.filter((path) => !isMarkdown(path) && !isAttached(path) && !treePaths?.has(path))
-    : nav.tabs;
-  const active = useRef<HTMLButtonElement>(null);
-  useLayoutEffect(() => {
-    if (!sidebar) {
-      active.current?.parentElement?.scrollIntoView?.({ block: 'nearest', inline: 'nearest' });
-    }
-  }, [nav.active, sidebar]);
-  if (!items.length) {
-    return null;
-  }
   return (
-    <nav
-      aria-label={sidebar ? 'Open files' : 'File tabs'}
-      className={sidebar ? 'openFiles' : 'fileTabs'}
-    >
-      {sidebar && (
-        <button
-          aria-expanded={!folded}
-          className="openFilesHeading"
-          onClick={() => fold(!folded)}
-          type="button"
-        >
-          <CaretRight size={13} />
-          Open files
-        </button>
-      )}
-      {!folded &&
-        items.map((path) => {
-          const current = path === nav.active;
-          const label = displayPath(path, nav.folders);
-          const duplicate = items.some((p) => p !== path && basename(path) === basename(p));
-          return (
-            <div className="projectItem" data-current={current} key={path}>
-              <button
-                aria-current={current ? 'page' : undefined}
-                aria-label={label}
-                onClick={() => nav.open(path)}
-                onFocus={() => preloadFile(path, nav.active)}
-                onPointerEnter={(event) => {
-                  if (event.pointerType !== 'touch') {
-                    preloadFile(path, nav.active);
-                  }
-                }}
-                ref={current ? active : undefined}
-                title={label}
-                type="button"
-              >
-                <FileIcon path={path} />
-                <span>{basename(path)}</span>
-                {duplicate && <small>{parent(label)}</small>}
-              </button>
-              <Button
-                aria-label={'Close ' + label}
-                icon={<X />}
-                iconOnly
-                onClick={() => nav.close(path)}
-                variant="quiet"
-              />
-            </div>
-          );
-        })}
-    </nav>
+    <Tabs
+      formatLabel={formatLabel}
+      nav={{
+        ...nav,
+        formatPath: (path) => displayPath(path, nav.folders),
+        preload: preloadFile,
+        renderIcon: (path) => <FileIcon path={path} />,
+        tabs: sidebar
+          ? nav.tabs.filter(
+              (path) => !isMarkdown(path) && !isAttached(path) && !treePaths?.has(path),
+            )
+          : nav.tabs,
+      }}
+      sidebar={sidebar}
+    />
   );
 }
 
@@ -161,16 +109,20 @@ export function TextFile({
   initialFile,
   location,
   markdownMode,
+  onNavigate,
   onStatusChange,
   path,
+  resolveLink,
   tableOfContents,
 }: {
   editor: RefObject<EditableMarkdownHandle | null>;
   initialFile?: StoredDocument;
   location: string;
   markdownMode?: AttachedFolder['mode'];
+  onNavigate: (path: string) => void;
   onStatusChange: (status: SaveStatus) => void;
   path: string;
+  resolveLink: (href: string) => Promise<string | null>;
   tableOfContents: boolean;
 }) {
   const [file, loaded] = useState<StoredDocument | null>(initialFile ?? null);
@@ -259,11 +211,11 @@ export function TextFile({
           literal={!markdownMode}
           mode={markdownMode}
           onLocalChange={() => {}}
-          onNavigate={() => {}}
+          onNavigate={onNavigate}
           onStatusChange={onStatusChange}
           onStoredChange={() => {}}
           ref={editor}
-          resolveLink={() => null}
+          resolveLink={resolveLink}
           tableOfContents={tableOfContents}
         />
       )}

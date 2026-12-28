@@ -1,6 +1,6 @@
 const { createHash } = require('node:crypto');
 const { lstatSync, realpathSync } = require('node:fs');
-const { readdir, readFile, stat } = require('node:fs/promises');
+const { open, readdir, readFile, stat } = require('node:fs/promises');
 const { resolve, join } = require('node:path');
 const { isIgnored, rulesForDirectory } = require('./text-paths.cjs');
 const { formatFile } = require('./format-options.cjs');
@@ -92,12 +92,7 @@ async function listTextFiles(root, includeMarkdown = false) {
   return paths.sort();
 }
 const hash = (bytes) => createHash('sha256').update(bytes).digest('hex');
-async function read(root, path, scope = false, { forWrite, signal } = {}) {
-  const target = resolveText(root, path, scope);
-  const info = await stat(target);
-  if (info.size > maxBytes) throw Error('This file exceeds the 8 MB editing limit.');
-  const raw = await readFile(target, { signal });
-  signal?.throwIfAborted();
+function decodeText(raw, stream = false) {
   const encoding =
     raw[0] === 255 && raw[1] === 254
       ? 'utf-16le'
@@ -114,11 +109,39 @@ async function read(root, path, scope = false, { forWrite, signal } = {}) {
   try {
     text = new TextDecoder(encoding, { fatal: true, ignoreBOM: true }).decode(
       raw.subarray(bom.length),
+      { stream },
     );
   } catch {
     throw Error('This file is binary or has an unsupported encoding.');
   }
   if (/[\x00-\x08\x0e-\x1f]/.test(text)) throw Error('Binary files cannot be edited in Idee.');
+  return { encoding, bom, text };
+}
+
+// Probe unknown formats without reading a whole movie or granting write access.
+async function isTextFile(target, size) {
+  if (binary.test(target)) return false;
+  const file = await open(target, 'r');
+  try {
+    const { buffer, bytesRead } = await file.read(Buffer.alloc(8192), 0, 8192, 0);
+    try {
+      decodeText(buffer.subarray(0, bytesRead), bytesRead < size);
+      return true;
+    } catch {
+      return false;
+    }
+  } finally {
+    await file.close();
+  }
+}
+
+async function read(root, path, scope = false, { forWrite, signal } = {}) {
+  const target = resolveText(root, path, scope);
+  const info = await stat(target);
+  if (info.size > maxBytes) throw Error('This file exceeds the 8 MB editing limit.');
+  const raw = await readFile(target, { signal });
+  signal?.throwIfAborted();
+  const { encoding, bom, text } = decodeText(raw);
   // Only a write needs a per-line map of the original line endings.
   const endings = forWrite ? (text.match(/\r\n|\r|\n/g) ?? []) : [];
   return {
@@ -241,6 +264,7 @@ module.exports = {
   createTextReader,
   formatText,
   listTextFiles,
+  isTextFile,
   validTextPath,
   normalizeTabs,
   readText,

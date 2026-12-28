@@ -4,7 +4,7 @@ import { CloudIcon } from '@phosphor-icons/react/Cloud';
 import { CloudArrowDownIcon } from '@phosphor-icons/react/CloudArrowDown';
 import { CloudWarningIcon } from '@phosphor-icons/react/CloudWarning';
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { EditorNotice, EditorOverlay, errorMessage } from './EditorNotice.tsx';
+import { EditorNotice, EditorOverlay, errorMessage } from '../editor/EditorNotice.tsx';
 import './cloud.css';
 
 export type CloudState = {

@@ -1,0 +1,153 @@
+.fileTabs {
+  display: flex;
+  flex: 1;
+  min-width: 0;
+  gap: 4px;
+  -webkit-app-region: no-drag;
+  align-items: center;
+}
+.fileTabGroup {
+  display: flex;
+  min-width: 0;
+  gap: inherit;
+  align-items: center;
+  overflow-x: auto;
+  overscroll-behavior-x: contain;
+  scrollbar-width: none;
+}
+.fileTabGroup:last-child {
+  flex: 1;
+}
+.fileTabGroup[data-pinned='true']:not(:only-child) {
+  flex-shrink: 0;
+  max-width: 50%;
+  padding-inline-end: 4px;
+  border-inline-end: 1px solid var(--nkzw-border);
+}
+.fileTabGroup[data-pinned='true'] .projectIcon {
+  color: var(--nkzw-accent);
+}
+.fileTabGroup .projectItem[data-dragging] {
+  opacity: 0.55;
+}
+.fileTabGroup .projectItem[data-insert] {
+  position: relative;
+}
+.fileTabGroup .projectItem[data-insert]::after {
+  content: '';
+  position: absolute;
+  inset-block: 5px;
+  width: 2px;
+  border-radius: var(--nkzw-radius);
+  background: var(--nkzw-accent);
+  pointer-events: none;
+}
+.fileTabGroup [data-insert='before']::after {
+  inset-inline-start: 0;
+}
+.fileTabGroup [data-insert='after']::after {
+  inset-inline-end: 0;
+}
+.openFiles {
+  display: flex;
+  flex-direction: column;
+  max-height: min(28vh, 280px);
+  overflow: auto;
+  scrollbar-width: thin;
+  margin-inline: -4px;
+}
+.openFilesHeading,
+.projectItem > button:first-child {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  text-align: start;
+  border: 0;
+  cursor: pointer;
+  color: inherit;
+  font: inherit;
+  background: none;
+  padding: 0;
+  min-width: 0;
+  border-radius: var(--nkzw-radius);
+  user-select: none;
+}
+.openFilesHeading {
+  font-size: 13px;
+  font-weight: 550;
+  color: var(--nkzw-muted);
+  padding: 6px 8px;
+}
+.openFilesHeading[aria-expanded='true'] svg:first-child {
+  transform: rotate(90deg);
+}
+.projectItem {
+  display: flex;
+  flex: none;
+  align-items: center;
+  gap: 2px;
+  border-radius: var(--nkzw-radius);
+  padding-inline-end: 4px;
+  min-width: 0;
+  max-width: 100%;
+  font-size: 14px;
+}
+.projectItem > button:first-child {
+  flex: 1;
+  padding: 6px 6px 6px 24px;
+  min-height: 34px;
+}
+.fileTabs .projectItem {
+  font-size: 13px;
+  max-width: min(100%, 230px);
+}
+.fileTabs .projectItem > button:first-child {
+  padding-inline-start: 10px;
+}
+.fileTabs .projectItem .projectIcon {
+  width: 16px;
+}
+.projectItem .nkzw-button {
+  width: 23px;
+  height: 23px;
+  min-height: 0;
+  min-width: 0;
+  padding: 0;
+  color: var(--nkzw-muted);
+  flex: none;
+}
+.projectItem .nkzw-button svg {
+  width: 14px;
+  height: 14px;
+}
+.projectItem > button:first-child span,
+.projectItem small {
+  text-overflow: ellipsis;
+  overflow: hidden;
+  white-space: nowrap;
+  min-width: 0;
+}
+.projectItem small {
+  color: var(--nkzw-muted);
+  max-width: 42%;
+}
+.openFilesHeading:hover,
+.projectItem:hover {
+  background: var(--nkzw-hover);
+}
+.projectItem[data-current='true'] {
+  background: var(--nkzw-nav-selected);
+  color: var(--nkzw-accent);
+}
+.projectIcon {
+  color: var(--nkzw-muted);
+  flex: none;
+}
+
+.fileTabs .projectItem .tabPin {
+  order: -1;
+  color: var(--nkzw-accent);
+}
+.fileTabs .projectItem:has(.tabPin) > button:first-child {
+  padding-inline-start: 0;
+}

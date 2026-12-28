@@ -101,7 +101,32 @@ window.addEventListener(
   true,
 );
 const onFolders = bufferedSubscription('notes:folders', () => 'window');
+// Limit the native handoff to one actual click inside an editor. The event
+// returns to phase NONE as soon as dispatch finishes.
+let linkClick;
+window.addEventListener(
+  'click',
+  (event) => {
+    if (
+      event.isTrusted &&
+      event.button === 0 &&
+      (event.metaKey || event.ctrlKey) &&
+      event.target?.closest?.('.writing')
+    ) {
+      linkClick = event;
+      setTimeout(() => {
+        if (linkClick === event) linkClick = undefined;
+      }, 0);
+    }
+  },
+  true,
+);
 const meetings = {
+  openLocalLink: (from, href) => {
+    if (!linkClick?.eventPhase) return Promise.reject(Error('Click a link to open it.'));
+    linkClick = undefined;
+    return ipcRenderer.invoke('notes:open-local-link', from, href);
+  },
   attachments: bootstrap.attachments,
   onFolderRenamed: (callback) => listen('meetings:folder-renamed', callback),
   onFolders,

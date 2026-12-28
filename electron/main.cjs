@@ -70,6 +70,7 @@ const {
   resolveText,
   formatText,
 } = require('./text-files.cjs');
+const { openLocalLink } = require('./local-links.cjs');
 const { isSidebarText } = require('./text-paths.cjs');
 const appRoot = dirname(__dirname);
 const backgroundTest = process.env.NOTES_TEST_BACKGROUND === '1';
@@ -1037,6 +1038,28 @@ const openPath = (path, sourceWindow = BrowserWindow.getFocusedWindow()) => {
     dialog.showErrorBox('Could not open file or folder', error.message);
   }
 };
+
+ipcMain.handle('notes:open-local-link', async (event, from, href) => {
+  const session = windowSessions.get(event.sender.id);
+  const parent = BrowserWindow.fromWebContents(event.sender);
+  if (!parent || !session || (from?.startsWith(':') && !granted.get(session)?.has(from))) {
+    throw Error('Open a note first.');
+  }
+  return openLocalLink(session, from, href, {
+    confirmOutside: async (target) => {
+      const { response } = await dialog.showMessageBox(parent, {
+        buttons: ['Open', 'Cancel'],
+        cancelId: 1,
+        defaultId: 1,
+        message: 'Open a file outside this folder?',
+        detail: target,
+      });
+      return response === 0;
+    },
+    openFile: (target) => openPath(target, parent),
+    openDefault: (target) => shell.openPath(target),
+  });
+});
 
 const pickMarkdown = async (parent) => {
   const options = {

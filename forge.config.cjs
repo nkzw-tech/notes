@@ -123,6 +123,7 @@ module.exports = {
       /^\/document-service(?:\.test)?\.ts$/,
       /^\/config(?:$|\/)/,
       /^\/docs(?:$|\/)/,
+      /^\/editor(?:$|\/)/,
       /^\/electron\/.*\.test\.ts$/,
       /^\/forge\.config\.cjs$/,
       /^\/index\.html$/,

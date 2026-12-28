@@ -1,0 +1,24 @@
+{
+  "name": "@nkzw/idee-editor",
+  "version": "0.1.0",
+  "description": "Idee’s persistent Markdown editor and file tabs.",
+  "license": "MIT",
+  "type": "module",
+  "exports": {
+    ".": "./index.ts"
+  },
+  "dependencies": {
+    "node-diff3": "^4.0.0"
+  },
+  "peerDependencies": {
+    "@codemirror/language": "^6.13.1",
+    "@codemirror/view": "^6.44.5",
+    "@lezer/markdown": "^1.8.3",
+    "@nkzw/design": "^1.6.0",
+    "@nkzw/design-editor": "^1.6.0",
+    "@phosphor-icons/react": "^2.1.10",
+    "@tiptap/core": "^3.35.3",
+    "react": "^19.3.0",
+    "react-dom": "^19.3.0"
+  }
+}

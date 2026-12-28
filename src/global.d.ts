@@ -92,6 +92,7 @@ declare global {
       onWorkspaceMetadataChange: (
         callback: (change: WorkspaceMetadataChangeEvent) => void,
       ) => () => void;
+      openLocalLink?: (from: string, href: string) => Promise<string | null>;
       openMarkdown?: () => Promise<void>;
       preloadText?: (path: string) => void;
       project?: boolean;

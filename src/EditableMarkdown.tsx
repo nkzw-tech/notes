@@ -1,5 +1,6 @@
 import { Button } from '@nkzw/design';
 import { forwardRef, useEffect, useImperativeHandle, useRef, useState } from 'react';
+import { EditorNotice } from '../editor/EditorNotice.tsx';
 import { isAttached } from './attached.ts';
 import type { StoredDocument } from './content.ts';
 import {
@@ -18,7 +19,6 @@ import {
   withFinalNewline,
   writeRecoveryDraft,
 } from './draftRecovery.ts';
-import { EditorNotice } from './EditorNotice.tsx';
 import { captureEditorView, restoreEditorView } from './editorView.ts';
 import { NoteContents } from './NoteContents.tsx';
 import {
@@ -116,7 +116,7 @@ export const EditableMarkdown = forwardRef<
     onNavigate: (path: string) => void;
     onStatusChange: (status: SaveStatus) => void;
     onStoredChange: (document: StoredDocument) => void;
-    resolveLink: (href: string) => string | null;
+    resolveLink: (href: string) => string | null | Promise<string | null>;
     tableOfContents?: boolean;
   }
 >(function EditableMarkdown(

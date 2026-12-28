@@ -204,18 +204,26 @@ export const replaceDocument = (
 };
 
 export const resolveMarkdownPath = (currentPath: string, href: string) => {
-  const withoutHash = href.split('#')[0];
-  if (!withoutHash || !/\.(md|markdown)$/i.test(withoutHash)) {
+  let path: string;
+  try {
+    path = decodeURIComponent(href.split(/[?#]/, 1)[0]);
+  } catch {
+    return null;
+  }
+  if (!/\.(md|markdown)$/i.test(path) || /^(?:\/|~\/)|[:\\\0]/.test(path)) {
     return null;
   }
 
   const currentSegments = currentPath.split('/');
   currentSegments.pop();
 
-  for (const segment of withoutHash.split('/')) {
+  for (const segment of path.split('/')) {
     if (segment === '..') {
+      if (!currentSegments.length) {
+        return null;
+      }
       currentSegments.pop();
-    } else if (segment !== '.') {
+    } else if (segment && segment !== '.') {
       currentSegments.push(segment);
     }
   }

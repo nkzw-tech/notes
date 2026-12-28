@@ -36,6 +36,8 @@ Use <kbd>⌘</kbd><kbd>P</kbd> to search and switch between files. Use <kbd>⌘<
 
 In the document editor, use Tab and Shift+Tab to nest and lift list items, indent and outdent code, or move between table cells. In Markdown source, the same keys indent and outdent list items or selected lines. In either editor, press Escape followed by Tab or Shift+Tab to move focus out.
 
+In Document, Markdown and Split views, ⌘-click a link (Ctrl-click on Windows and Linux) to follow it. In Markdown source you can click either the label or the destination. Text files open in Idee, web links open in your browser and files such as PDFs open in their default app. Idee asks before opening a file outside the folder.
+
 In Markdown source, Option-click to add or remove a cursor, or press ⌥⌘↑ or ⌥⌘↓ to add one above or below. Press ⌘D to select a word and repeat to add the next match. Use ⌃⌘G to select all matches (Ctrl+Shift+L on Windows and Linux). Shift+Option-drag selects a column. Shift+Option+I puts a cursor at the end of each selected line. Escape returns to one cursor.
 
 Use ⌘F to search the active editor and Enter or Shift+Enter to jump between matches. Press Escape to return to the editor. In Markdown source and code, ⌘⌥F opens find and replace. Use ⌘⇧F to focus the sidebar search.

@@ -3,6 +3,7 @@ import {
   applyStoredDocumentChanges,
   createMeetingDocument,
   createMeetingDocuments,
+  resolveMarkdownPath,
 } from './content.ts';
 
 describe('meeting document metadata', () => {
@@ -215,4 +216,17 @@ test.each([
   expect(
     createMeetingDocument({ content, hash: 'draft', mtimeMs: 0, path: 'Trips/packing.md' }).title,
   ).toBe(expected);
+});
+
+test('relative links decode names without treating outside paths as workspace notes', () => {
+  expect(resolveMarkdownPath('docs/trip.md', '../Plan%20A.md?view=1#start')).toBe('Plan A.md');
+  for (const href of [
+    '../../plan.md',
+    '/%2Fplan.md',
+    '%2e%2e/../plan.md',
+    '%xy.md',
+    'https://example.org/Plan.md',
+  ]) {
+    expect(resolveMarkdownPath('docs/trip.md', href)).toBeNull();
+  }
 });

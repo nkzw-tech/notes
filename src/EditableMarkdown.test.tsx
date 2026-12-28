@@ -1,11 +1,12 @@
 // @vitest-environment jsdom
 
+import { EditorView } from '@codemirror/view';
 import { act, createRef } from 'react';
 import { createRoot, type Root } from 'react-dom/client';
 import { afterEach, beforeEach, describe, expect, test, vi } from 'vite-plus/test';
+import { EditorFeedback } from '../editor/EditorNotice.tsx';
 import { createMeetingDocument } from './content.ts';
 import { RECOVERY_DRAFT_KEY } from './draftRecovery.ts';
-import { EditorFeedback } from './EditorNotice.tsx';
 
 const api = vi.hoisted(() => ({
   formatDocument: vi.fn(),
@@ -67,6 +68,16 @@ afterEach(async () => {
   vi.clearAllMocks();
 });
 
+const modifiedClick = async (element: Element, options: MouseEventInit) => {
+  const event = { bubbles: true, cancelable: true, ...options };
+  await act(async () => {
+    const down = new MouseEvent('mousedown', event);
+    element.dispatchEvent(down);
+    expect(down.defaultPrevented).toBe(true);
+    element.dispatchEvent(new MouseEvent('click', event));
+  });
+};
+
 describe('EditableMarkdown blank space', () => {
   const renderEditor = async (content = 'First paragraph\n\nLast paragraph\n') => {
     const container = document.createElement('div');
@@ -94,6 +105,62 @@ describe('EditableMarkdown blank space', () => {
     vi.spyOn(editor, 'getBoundingClientRect').mockReturnValue(new DOMRect(20, 20, 400, 200));
     return { editor, scroll: container.querySelector<HTMLElement>('.document-scroll')! };
   };
+
+  test('modified clicks follow links once in both panes and never select a paragraph', async () => {
+    const container = document.createElement('div');
+    document.body.append(container);
+    const root = createRoot(container);
+    roots.push(root);
+    const onNavigate = vi.fn();
+    const resolveLink = vi.fn(async () => 'docs/trip.md');
+    const open = vi.spyOn(window, 'open').mockReturnValue(null);
+    const content = 'Read [the **plan**](trip.md) or [the website](https://example.org/).\n';
+    await act(async () =>
+      root.render(
+        <EditableMarkdown
+          document={createMeetingDocument({
+            content,
+            hash: 'hash',
+            mtimeMs: 1,
+            path: 'docs/start.md',
+          })}
+          mode="Split"
+          onLocalChange={vi.fn()}
+          onNavigate={onNavigate}
+          onStatusChange={vi.fn()}
+          onStoredChange={vi.fn()}
+          resolveLink={resolveLink}
+        />,
+      ),
+    );
+    const prose = container.querySelector('.nkzw-markdown-content')!;
+    const source = container.querySelector<HTMLElement>('.cm-content')!;
+    const view = EditorView.findFromDOM(source)!;
+    const pos = vi.spyOn(view, 'posAtCoords');
+    vi.spyOn(view, 'coordsAtPos').mockReturnValue(new DOMRect());
+    try {
+      await modifiedClick(prose.querySelector('p')!, { metaKey: true });
+      expect(prose.querySelector('.ProseMirror-selectednode')).toBeNull();
+      await modifiedClick(prose.querySelector('strong')!, { metaKey: true });
+      await modifiedClick(prose.querySelectorAll('a')[1], { metaKey: true });
+      expect(open).toHaveBeenCalledExactlyOnceWith(
+        'https://example.org/',
+        '_blank',
+        'noopener,noreferrer',
+      );
+      expect(onNavigate).toHaveBeenCalledExactlyOnceWith('docs/trip.md');
+      for (const label of ['plan', 'trip.md', 'website']) {
+        pos.mockReturnValue(content.indexOf(label) + 1);
+        await modifiedClick(source, { ctrlKey: true });
+      }
+      expect(resolveLink.mock.calls).toEqual([['trip.md'], ['trip.md'], ['trip.md']]);
+      expect(onNavigate).toHaveBeenCalledTimes(3);
+      expect(open).toHaveBeenCalledTimes(2);
+      expect(api.saveDocument).not.toHaveBeenCalled();
+    } finally {
+      open.mockRestore();
+    }
+  });
 
   test('keeps the selected heading through smooth jumps until manual scrolling resumes', async () => {
     const { editor, scroll } = await renderEditor('# Trip\n\n## Port\n\n## Bridge\n\n## Return\n');

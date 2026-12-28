@@ -4,7 +4,7 @@
   z-index: 5;
   inset-inline: 0;
   bottom: var(--keyboard-inset, 0px);
-  max-height: min(48%, 100% - var(--titlebar-height) - var(--keyboard-inset, 0px));
+  max-height: min(48%, 100% - var(--titlebar-height, 0px) - var(--keyboard-inset, 0px));
   display: flex;
   flex-direction: column;
   align-items: center;
@@ -100,20 +100,20 @@
 .conflictReview .noticeActions {
   margin-inline: 0;
 }
-.compare {
+.conflictReview .compare {
   display: grid;
   grid-template-columns: repeat(auto-fit, minmax(min(100%, 210px), 1fr));
   gap: var(--nkzw-space-12);
 }
-.compare button {
+.conflictReview .compare button {
   --nkzw-card-padding: var(--nkzw-space-12);
   min-width: 0;
   box-shadow: none;
 }
-.compare button[aria-pressed='true'] {
+.conflictReview .compare button[aria-pressed='true'] {
   border-color: var(--nkzw-accent);
 }
-.compare button > span {
+.conflictReview .compare button > span {
   display: block;
   margin-top: var(--nkzw-space-8);
   font: 13px/1.5 var(--nkzw-mono);

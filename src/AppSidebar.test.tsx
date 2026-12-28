@@ -688,6 +688,8 @@ test('an attached tree waits for expansion and only reveals one level', async ()
   expect(window.location.hash).toBe('#/docs/todo.md');
 });
 
+const fileTab = (path: string) =>
+  document.querySelector<HTMLButtonElement>(`.fileTabs [aria-label="${path}"]`)!;
 const tabs = () =>
   [...document.querySelectorAll('.toolbar .fileTabs .projectItem > button:first-child')].map(
     (button) => button.getAttribute('aria-label'),
@@ -750,6 +752,62 @@ test.each([true, false])(
     expect(document.querySelector('[role="dialog"]')).toBeNull();
   },
 );
+
+test('moves tabs within each pin group and persists the order without switching files', async () => {
+  width = 1180;
+  const updateWindowState = vi.fn();
+  const todo = 'docs/todo.md';
+  const route = 'docs/route.md';
+  const pins = [todo, route];
+  localStorage.setItem('notes.settings:/fictional/workspace', JSON.stringify({ pins }));
+  vi.stubGlobal('meetings', {
+    listTextFiles: vi.fn(async () => ['a.ts', 'b.ts']),
+    onChooseWorkspaceRequested: vi.fn(),
+    onCloseBlocked: vi.fn(),
+    tabs: ['a.ts', todo, 'b.ts', route],
+    updateWindowState,
+  });
+  const documents = [
+    ...workspace.documents,
+    { content: '# Route', hash: 'route', mtimeMs: 2, path: route },
+  ];
+  await act(async () => root.render(<App initialWorkspace={{ ...workspace, documents }} />));
+  expect(tabs()).toEqual([todo, route, 'a.ts', 'b.ts']);
+  const transfer = { setData: vi.fn() };
+  const drag = async (path: string, type: string) =>
+    act(async () => {
+      fileTab(path).dispatchEvent(
+        Object.assign(new Event(type, { bubbles: true, cancelable: true }), {
+          dataTransfer: transfer,
+        }),
+      );
+    });
+  await drag('b.ts', 'dragstart');
+  await drag(route, 'drop');
+  expect(tabs()).toEqual([todo, route, 'a.ts', 'b.ts']);
+  await drag('a.ts', 'dragover');
+  await drag('a.ts', 'drop');
+  expect(tabs()).toEqual([todo, route, 'b.ts', 'a.ts']);
+  await drag('b.ts', 'dragstart');
+  await act(async () => {
+    fileTab('a.ts')
+      .closest('.fileTabGroup')!
+      .dispatchEvent(
+        Object.assign(new Event('drop', { bubbles: true, cancelable: true }), {
+          clientX: 420,
+          dataTransfer: transfer,
+        }),
+      );
+  });
+  expect(tabs()).toEqual([todo, route, 'a.ts', 'b.ts']);
+  fileTab(todo).focus();
+  await press('ArrowRight', { altKey: true, shiftKey: true });
+  await press('ArrowRight', { altKey: true, shiftKey: true });
+  expect(tabs()).toEqual([route, todo, 'a.ts', 'b.ts']);
+  expect(updateWindowState).toHaveBeenLastCalledWith(expect.objectContaining({ tabs: tabs() }));
+  expect(active()).toBe(todo);
+  expect(flush).not.toHaveBeenCalled();
+});
 
 test('plain text in the tree opens in a single tab without duplicating the sidebar entry', async () => {
   width = 1180;
@@ -989,4 +1047,42 @@ test('the table of contents defaults on and follows the device setting across wi
     window.dispatchEvent(new StorageEvent('storage', { key, newValue: 'true' }));
   });
   expect(toggle.checked).toBe(true);
+});
+
+test('the tab menu pins and unpins a background tab without changing the editor', async () => {
+  width = 1180;
+  const todo = 'docs/todo.md';
+  const key = 'notes.settings:/fictional/workspace';
+  vi.stubGlobal('meetings', {
+    listTextFiles: vi.fn(async () => ['one.ts', 'two.ts']),
+    onChooseWorkspaceRequested: vi.fn(),
+    onCloseBlocked: vi.fn(),
+    tabs: [todo, 'one.ts', 'two.ts'],
+  });
+  await render();
+  const menu = async (label: string) => {
+    await act(async () => {
+      fileTab('two.ts').dispatchEvent(
+        new MouseEvent('contextmenu', { bubbles: true, cancelable: true }),
+      );
+    });
+    const action = [
+      ...document.querySelectorAll<HTMLButtonElement>('.noteTabMenu [role=menuitem]'),
+    ].find((button) => button.textContent === label);
+    expect(action).toBeDefined();
+    await act(async () => action!.click());
+  };
+  expect(document.querySelector('.fileTabs .tabPin')).toBeNull();
+  await menu('Pin tab');
+  expect(active()).toBe(todo);
+  expect(tabs()).toEqual(['two.ts', todo, 'one.ts']);
+  expect(JSON.parse(localStorage.getItem(key)!).pins).toEqual(['two.ts']);
+  expect(document.querySelectorAll('.fileTabs .tabPin')).toHaveLength(1);
+  await menu('Unpin tab');
+  expect(active()).toBe(todo);
+  expect(tabs()).toEqual([todo, 'one.ts', 'two.ts']);
+  expect(JSON.parse(localStorage.getItem(key)!).pins).toEqual([]);
+  expect(document.querySelector('.fileTabs .tabPin')).toBeNull();
+  await menu('Close tab');
+  expect(tabs()).toEqual([todo, 'one.ts']);
 });

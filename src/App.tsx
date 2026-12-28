@@ -13,6 +13,7 @@ import {
 } from 'react';
 import { flushSync } from 'react-dom';
 import { FateClient } from 'react-fate';
+import { EditorFeedback, EditorNotice, errorMessage } from '../editor/EditorNotice.tsx';
 import { Actions } from './Actions.tsx';
 import { displayPath, folderFor, isAttached } from './attached.ts';
 import { AttachedFolders } from './AttachedFolders.tsx';
@@ -53,7 +54,6 @@ import {
   type RecoveryDraft,
 } from './draftRecovery.ts';
 import EditableMarkdown, { type EditableMarkdownHandle } from './EditableMarkdown.tsx';
-import { EditorFeedback, EditorNotice, errorMessage } from './EditorNotice.tsx';
 import { fileManagerLabel, FilePath } from './FilePath.tsx';
 import { FindInFile } from './FindInFile.tsx';
 import { Library, Tool, WorkspaceButton } from './Library.tsx';
@@ -420,6 +420,12 @@ function NotesWindow({
       setLoadError('Could not save workspace settings.');
     }
   };
+  const togglePin = (path: string) =>
+    update({
+      pins: prefs.pins.includes(path)
+        ? prefs.pins.filter((p) => p !== path)
+        : [...prefs.pins, path],
+    });
   const preferenceSync = usePreferenceSync(root, prefs, update);
   useLayoutEffect(() => {
     document.documentElement.dataset.nkzwAccent = prefs.accent;
@@ -473,6 +479,7 @@ function NotesWindow({
   const { closeFolder, flushText, nav, openedFile, recordTab, switchFile, text } = useFileTabs(
     documents,
     activeDocument?.path ?? '',
+    prefs.pins,
     editorRef,
     navigateTo,
   );
@@ -1588,9 +1595,26 @@ function NotesWindow({
   const pinned = prefs.pins.includes(current);
   const openSpaces = () => show('Workspaces');
   const openSettings = () => show('Settings');
-  const resolveLink = (href: string) => {
-    const resolved = activeDocument && resolveMarkdownPath(activeDocument.path, href);
-    return resolved && documentByPath.has(resolved) ? resolved : null;
+  const resolveLink = async (from: string, href: string) => {
+    if (!isAttached(from)) {
+      const note = resolveMarkdownPath(from, href);
+      if (note && documentByPath.has(note)) {
+        return note;
+      }
+    }
+    if (!window.meetings?.openLocalLink) {
+      return null;
+    }
+    try {
+      const path = await window.meetings.openLocalLink(from, href);
+      if (path && !isAttached(path) && isMarkdown(path) && !documentByPath.has(path)) {
+        throw Error('Missing note');
+      }
+      return path;
+    } catch {
+      setLoadError('Couldn’t open the linked file. Check its location and permissions.');
+      return null;
+    }
   };
 
   return (
@@ -1843,7 +1867,7 @@ function NotesWindow({
             (editorDocument === blankNote && !nav.tabs.length ? (
               <div aria-hidden className="fileTabs" />
             ) : (
-              <FileStrip nav={nav} />
+              <FileStrip nav={{ ...nav, togglePin }} />
             ))}
           <div className="grow" />
           {textPath && activeDocument && (
@@ -1921,19 +1945,15 @@ function NotesWindow({
                       onClick={() => show('reMarkable')}
                     />
                   )}
-                  <Tool
-                    className="notePin"
-                    icon={<IconPushPin weight={pinned ? 'fill' : 'regular'} />}
-                    label={pinned ? 'Unpin' : 'Pin'}
-                    onClick={() =>
-                      update({
-                        pins: pinned
-                          ? prefs.pins.filter((p) => p !== current)
-                          : [...prefs.pins, current],
-                      })
-                    }
-                    pressed={pinned}
-                  />
+                  {(!supportsFiles || !nav.tabs.includes(current)) && (
+                    <Tool
+                      className="notePin"
+                      icon={<IconPushPin weight={pinned ? 'fill' : 'regular'} />}
+                      label={pinned ? 'Unpin' : 'Pin'}
+                      onClick={() => togglePin(current)}
+                      pressed={pinned}
+                    />
+                  )}
                   <DropdownMenu
                     action={(value) => {
                       if (value === 'commands') {
@@ -2116,7 +2136,7 @@ function NotesWindow({
                   }}
                   onStoredChange={handleStoredChange}
                   ref={editorRef}
-                  resolveLink={resolveLink}
+                  resolveLink={(href) => resolveLink(editorDocument.path, href)}
                   tableOfContents={tableOfContents}
                 />
               )
@@ -2134,12 +2154,14 @@ function NotesWindow({
                       : textPath
                 }
                 markdownMode={activeFolder?.mode}
+                onNavigate={handleNavigate}
                 onStatusChange={(status) => {
                   if (status === 'saved') {
                     setCloseBlockedError(null);
                   }
                 }}
                 path={textPath}
+                resolveLink={(href) => resolveLink(textPath, href)}
                 tableOfContents={tableOfContents}
               />
             )}
