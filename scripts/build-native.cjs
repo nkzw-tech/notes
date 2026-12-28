@@ -48,6 +48,8 @@ const buildNative = (platform = process.platform) => {
       'AppKit',
       '-framework',
       'QuartzCore',
+      '-framework',
+      'CoreGraphics',
       '-I',
       headers,
       join(root, 'native/liquid-glass.mm'),

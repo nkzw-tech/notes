@@ -133,7 +133,7 @@ function proseResults(editor: HTMLElement, pattern: RegExp): Results {
   };
 }
 
-export function FindInFile() {
+export function FindInFile({ consume, jump }: { consume?: () => void; jump?: string } = {}) {
   const [target, open] = useState<HTMLElement | null>(null);
   const [query, update] = useState('');
   const [index, choose] = useState(0);
@@ -173,6 +173,35 @@ export function FindInFile() {
     total(found.count);
     found.show(0);
   };
+  const reveal = useEffectEvent((editor: HTMLElement, value: string) => {
+    find(editor, value);
+    open(editor);
+    consume?.();
+  });
+  useEffect(() => {
+    if (!jump) {
+      return;
+    }
+    // The editor can mount after the palette closes (lazy chunk, disk read).
+
+    const locate = () => {
+      const editor = document.querySelector<HTMLElement>(
+        '.writing .nkzw-markdown-content, .writing .cm-content',
+      );
+      if (!editor) {
+        return false;
+      }
+      observer?.disconnect();
+      reveal(editor, jump);
+      return true;
+    };
+    const observer = new MutationObserver(locate);
+    if (locate()) {
+      return;
+    }
+    observer.observe(document.body, { childList: true, subtree: true });
+    return () => observer?.disconnect();
+  }, [jump]);
   const keydown = useEffectEvent((event: KeyboardEvent) => {
     if (event.isComposing || document.querySelector('[role="dialog"]')) {
       return;

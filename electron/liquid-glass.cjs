@@ -48,7 +48,19 @@ async function cloudRequest(path, action = 'status') {
   return JSON.parse(await native.cloudRequest(path, action));
 }
 const checkCloudWrite = (path) => getBinding()?.checkCloudWrite?.(path);
+function setDoubleShift(callback) {
+  const native = getBinding();
+  if (!native?.setDoubleShift)
+    throw Error('Double Shift is unavailable. Choose a different shortcut.');
+  if (callback) native.setDoubleShift(callback);
+  else native.setDoubleShift();
+}
+function capturePanel(window, action) {
+  return getBinding()?.capturePanel?.(window.getNativeWindowHandle(), action);
+}
 module.exports = {
+  capturePanel,
+  setDoubleShift,
   cloudRequest,
   checkCloudWrite,
   folderDisplayName,

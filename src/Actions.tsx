@@ -11,6 +11,7 @@ import {
 } from '@nkzw/design';
 import { useState } from 'react';
 import { Annotations } from './Attachments.tsx';
+import { CaptureSettings } from './CaptureSettings.tsx';
 import type { MeetingDocument as Doc } from './content.ts';
 import { coverFor, CoverPicker } from './Covers.tsx';
 import type { CreateDocumentKind, CreateDocumentRequest } from './documentApi.ts';
@@ -20,6 +21,7 @@ import type { EditorMode } from './PersistentMarkdownEditor.tsx';
 import {
   FolderOpen as IconFolderOpen,
   GearSix as IconGearSix,
+  NotePencil as IconCapture,
   SquaresFour as IconTools,
 } from './symbols.ts';
 import { TextSize } from './TextSize.tsx';
@@ -136,7 +138,7 @@ export function Actions({
       fail(error instanceof Error ? error.message : 'Could not complete this action.');
     }
   };
-  const [section, selectSection] = useState<'general' | 'tools' | 'workspaces'>(
+  const [section, selectSection] = useState<'capture' | 'general' | 'tools' | 'workspaces'>(
     panel === 'Workspaces' ? 'workspaces' : 'general',
   );
   const singleFile = !!window.meetings?.fileName;
@@ -229,12 +231,18 @@ export function Actions({
             onChange={selectSection}
             sections={[
               { icon: <IconGearSix />, label: 'General', value: 'general' },
+              ...(window.meetings?.captureSettings
+                ? [{ icon: <IconCapture />, label: 'Quick capture', value: 'capture' } as const]
+                : []),
               { icon: <IconTools />, label: 'Tools', value: 'tools' },
               { icon: <IconFolderOpen />, label: 'Workspaces', value: 'workspaces' },
             ]}
             value={section}
           >
             {section === 'general' && generalSettings}
+            {section === 'capture' && window.meetings?.captureSettings && (
+              <CaptureSettings request={window.meetings.captureSettings} />
+            )}
             {section === 'tools' && (
               <>
                 <div className="col settingsGroup">

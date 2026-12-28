@@ -90,3 +90,37 @@ export function palettePaths(
   const notes = [...documents].sort((a, b) => groupOrder[a.group] - groupOrder[b.group]);
   return [...new Set([...tabs, ...notes.map(({ path }) => path), ...files])];
 }
+
+// Only search Markdown already loaded by this workspace. Never fetch a cloud
+// placeholder or open a project file to populate the command palette.
+export function excerptMatches(documents: ReadonlyMap<string, MeetingDocument>, query: string) {
+  const needle = query.trim();
+  const matches = new Map<string, { after: string; before: string; match: string }>();
+  if (!needle) {
+    return matches;
+  }
+  const pattern = new RegExp(needle.replaceAll(/[.*+?^${}()|[\]\\]/g, String.raw`\$&`), 'iu');
+  for (const { content, hash, path } of documents.values()) {
+    if (hash === 'cloud-only') {
+      continue;
+    }
+    const found = pattern.exec(content);
+    if (!found) {
+      continue;
+    }
+    const start = found.index;
+    const end = start + found[0].length;
+    const left = Math.max(0, start - 42, content.lastIndexOf('\n', start) + 1);
+    const right = Math.min(end + 88, (content.indexOf('\n', end) + 1 || content.length + 1) - 1);
+    matches.set(path, {
+      after:
+        content.slice(end, right) + (right < content.length && content[right] !== '\n' ? '…' : ''),
+      before: (left > 0 && content[left - 1] !== '\n' ? '…' : '') + content.slice(left, start),
+      match: found[0],
+    });
+    if (matches.size === 100) {
+      break;
+    }
+  }
+  return matches;
+}

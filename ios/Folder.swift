@@ -2,11 +2,6 @@ import CryptoKit
 import Foundation
 
 typealias Object = [String: Any]
-struct Problem: LocalizedError {
-  let text: String
-  init(_ text: String) { self.text = text }
-  var errorDescription: String? { text }
-}
 
 // All file operations run on a serial queue outside the WebView's main thread.
 final class Folder {
@@ -63,6 +58,24 @@ final class Folder {
       "mtimeMs": (values.contentModificationDate?.timeIntervalSince1970 ?? 0) * 1000,
     ]
   }
+  func read(_ path: String) throws -> Object {
+    let item = try file(path)
+    if IdeeCloudState(item)["missing"] as? Bool == true { throw Problem("Download the note first.") }
+    var error: NSError?
+    var result: Result<Object, Error>?
+    NSFileCoordinator().coordinate(readingItemAt: item, options: [], error: &error) { source in
+      result = Result {
+        guard source.standardizedFileURL == (try self.file(path)).standardizedFileURL else {
+          throw Problem("The file moved. Open it again.")
+        }
+        return try self.record(source, path)
+      }
+    }
+    if let error { throw error }
+    guard let result else { throw Problem("The note is unavailable.") }
+    return try result.get()
+  }
+
   private func markdownFiles(onFolder: (String) -> Void = { _ in }) throws -> [(String, URL)] {
     if let fileName { return [(fileName, try file(fileName))] }
     var results = [(String, URL)]()
@@ -95,7 +108,7 @@ final class Folder {
     return (try markdownFiles().map { $0.0 }, entries.contains { $0 != ".DS_Store" })
   }
 
-  private func move(_ from: URL, _ to: URL, expected: String? = nil) throws {
+  private func move(_ from: URL, _ to: URL, expected: String? = nil, content: String? = nil) throws {
     var error: NSError?
     var result: Result<Void, Error>?
     let coordinator = NSFileCoordinator()
@@ -109,7 +122,16 @@ final class Folder {
         if let expected, try self.record(source, source.lastPathComponent)["hash"] as? String != expected {
           throw Problem("The file changed on disk. Review it first.")
         }
+        if let content, content.utf8.count > self.limit { throw Problem("The note exceeds 2 MB.") }
         try self.files.moveItem(at: source, to: target)
+        if let content {
+          do {
+            try Data(content.utf8).write(to: target, options: .atomic)
+          } catch {
+            try self.files.moveItem(at: target, to: source)
+            throw error
+          }
+        }
         coordinator.item(at: source, didMoveTo: target)
       }
     }
@@ -293,7 +315,7 @@ final class Folder {
       let source = try file(path)
       if let reason = IdeeWriteBlock(IdeeCloudState(source)) { throw Problem(reason) }
       let target = try file(next)
-      if next != path { try move(source, target, expected: hash) }
+      if next != path { try move(source, target, expected: hash, content: type == "move" ? args["content"] as? String : nil) }
       return ["document": try record(target, next)]
     default:
       throw Problem("Unknown file action.")
@@ -369,7 +391,7 @@ final class Folder {
       writingItemAt: item, options: remove ? .forDeleting : [], error: &error
     ) { coordinated in
       result = Result {
-        guard coordinated.standardizedFileURL == item.standardizedFileURL else {
+        guard coordinated.standardizedFileURL == (try self.file(path)).standardizedFileURL else {
           throw Problem("The file moved. Reopen it before editing.")
         }
         if remove || method == "save", let reason = IdeeWriteBlock(IdeeCloudState(coordinated)) {

@@ -1,5 +1,6 @@
 import type { CloudState } from './Cloud.tsx';
 import { createPreviewWorkspacePoller, type WorkspaceSnapshot } from './documentApi.ts';
+import { readRecoveryDraft } from './draftRecovery.ts';
 
 const noop = () => () => {};
 type Handler = { postMessage: (request: unknown) => Promise<unknown> };
@@ -17,7 +18,7 @@ export async function installApple() {
     workspaceNames?: Record<string, string>;
     workspaces: Array<string>;
   }>('bootstrap');
-  const load = () => call<WorkspaceSnapshot>('load');
+  const load = () => call<WorkspaceSnapshot>('load', { draftPath: readRecoveryDraft()?.path });
   const monitor = createPreviewWorkspacePoller(load, 4000);
 
   window.meetings = {
@@ -41,9 +42,27 @@ export async function installApple() {
     deleteDocument: (request) => call('delete', request),
     fileName,
     formatDocument: async ({ content }) => content,
+    image: fileName ? undefined : (request) => call('image', { ...request, workspace: root }),
     isIOS: true,
     loadWorkspace: load,
-    manageFile: (request) => call('manage', request),
+    manageFile: async (request) => {
+      if (request.type === 'move') {
+        const { content, hash } = await call<{ content: string; hash: string }>('read', {
+          path: request.path,
+          workspace: root,
+        });
+        if (hash !== request.baseHash) {
+          throw Error('The note changed. Review it before moving it.');
+        }
+        const next = (request.folder ? request.folder + '/' : '') + request.path.split('/').at(-1);
+        const { rebaseImageLinks } = await import('../electron/imageLinks.mjs');
+        const moved = rebaseImageLinks(content, request.path, next);
+        if (content !== moved) {
+          return call('manage', { ...request, content: moved, workspace: root });
+        }
+      }
+      return call('manage', { ...request, workspace: root });
+    },
     onChooseWorkspaceRequested: noop,
     onCloseBlocked: noop,
     onDocumentChange: monitor.subscribeToDocumentChanges,

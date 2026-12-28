@@ -1,0 +1,229 @@
+html[data-capture],
+html[data-capture] body {
+  background: transparent;
+}
+.captureFrame {
+  background: light-dark(rgb(252 252 250 / 0.94), rgb(32 32 32 / 0.94));
+  height: 100%;
+  font-size: 14px;
+  --nkzw-editor-size: 15px;
+  --nkzw-editor-padding: 0px;
+}
+.captureComposer:not([hidden]),
+.capturePicker {
+  display: flex;
+  flex-direction: column;
+  padding: 16px 20px;
+  height: 100%;
+  box-sizing: border-box;
+}
+.captureRow {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+.capturePicker {
+  gap: 12px;
+}
+.captureComposer .captureHead {
+  margin-bottom: 12px;
+}
+.captureHead {
+  -webkit-app-region: drag;
+  user-select: none;
+  color: var(--sidebar-text);
+  font-size: 13px;
+}
+.captureHead button {
+  -webkit-app-region: no-drag;
+}
+.captureHead strong {
+  font-size: 16px;
+  letter-spacing: -0.035em;
+  color: var(--text);
+}
+.captureSpace {
+  flex: 1;
+}
+.captureRow .nkzw-button[aria-label] {
+  --nkzw-button-icon: 18px;
+  color: var(--sidebar-text);
+}
+.captureDestination,
+.captureOptions button {
+  background: none;
+  border: 0;
+  cursor: pointer;
+  max-width: 100%;
+  border-radius: calc(14px * var(--nkzw-radius-scale));
+  font-size: 13px;
+}
+.captureDestination {
+  min-width: 0;
+  padding: 4px 6px;
+  margin: -4px -6px;
+  color: var(--sidebar-text);
+}
+.captureDestination:hover {
+  background: var(--hover);
+}
+.captureDestination strong {
+  min-width: 0;
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+.captureDestination > svg {
+  flex-shrink: 0;
+}
+.captureWrite {
+  display: flex;
+  flex-direction: column;
+  flex: 1;
+  min-height: 0;
+  overflow: auto;
+  cursor: text;
+  font-size: 15px;
+  line-height: 1.6;
+}
+.captureWrite :is(.nkzw-markdown-editor, .nkzw-markdown-source-editor) {
+  flex: 1 0 auto;
+}
+.captureWrite .nkzw-markdown-editor > div:has(> .nkzw-markdown-content),
+.captureWrite .nkzw-markdown-source-editor .cm-scroller {
+  flex: 1 0 auto;
+  overflow: visible;
+}
+.captureWrite .nkzw-markdown-content {
+  font-size: 15px;
+  line-height: 1.6;
+  min-height: 100%;
+  padding-bottom: 12px;
+}
+.captureThumb {
+  display: flex;
+  flex: none;
+  align-items: flex-start;
+  gap: 4px;
+  padding-block: 6px;
+}
+.captureThumb img {
+  max-width: 200px;
+  max-height: 90px;
+  border-radius: calc(18px * var(--nkzw-radius-scale));
+}
+.captureFooter {
+  gap: 4px;
+}
+.captureFooter [role='alert'] {
+  color: var(--nkzw-danger);
+  font-size: 12px;
+  max-height: 44px;
+  overflow: auto;
+  max-width: 260px;
+}
+.captureDestinations {
+  display: grid;
+  grid-template-columns: minmax(0, 45fr) minmax(0, 55fr);
+  gap: 12px;
+  min-height: 0;
+  flex: 1;
+}
+.captureOptions {
+  overflow: auto;
+}
+.captureOptions button {
+  display: flex;
+  gap: 10px;
+  align-items: center;
+  min-height: 51px;
+  padding: 6px 12px;
+  width: 100%;
+  text-align: left;
+}
+.captureOptions button[data-selected='true'] {
+  background: var(--selection);
+}
+.captureOptions button > svg:first-child {
+  color: var(--sidebar-text);
+  font-size: 22px;
+}
+.captureOptions button > svg:last-child {
+  color: var(--accent);
+  font-size: 16px;
+}
+.captureOptions button > span {
+  flex: 1;
+  min-width: 0;
+}
+.captureOptions :is(small, strong) {
+  display: block;
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+.captureOptions small {
+  font-size: 12px;
+  color: var(--sidebar-text);
+  margin-top: 2px;
+}
+.captureEnding {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  background: var(--nkzw-surface);
+  font-size: 13px;
+  line-height: 1.5;
+  padding: 16px 18px;
+  border: 1px solid var(--card-border);
+  border-radius: calc(20px * var(--nkzw-radius-scale));
+  overflow: hidden;
+}
+.captureEndingText {
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  overflow: auto;
+  min-height: 0;
+}
+.captureAddition {
+  background: var(--accent-soft);
+  border-radius: calc(12px * var(--nkzw-radius-scale));
+  display: flex;
+  gap: 6px;
+  padding: 10px;
+  flex: none;
+}
+.captureAddition svg {
+  color: var(--accent);
+  flex: none;
+  margin-top: 3px;
+}
+.captureAddition span {
+  display: -webkit-box;
+  -webkit-line-clamp: 3;
+  -webkit-box-orient: vertical;
+  overflow: hidden;
+  overflow-wrap: anywhere;
+}
+
+.captureWrite .nkzw-markdown-editor {
+  padding: 0;
+}
+
+.captureEndingText strong {
+  font-weight: 650;
+  display: block;
+  margin-bottom: 6px;
+  font-size: 18px;
+  letter-spacing: -0.035em;
+}
+
+.captureWrite .nkzw-markdown-source-editor .cm-scroller .cm-content {
+  --nkzw-source-padding: 0px;
+  --nkzw-source-margin: 0px;
+  align-self: stretch;
+  padding-bottom: 12px;
+}
+.captureWrite .nkzw-markdown-source-editor {
+  --nkzw-source-size: 15px;
+}

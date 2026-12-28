@@ -17,8 +17,6 @@ import { FilePath } from './FilePath.tsx';
 import { FileText } from './symbols.ts';
 import './projectFiles.css';
 
-export { groupFileTabs } from '../editor/FileStrip.tsx';
-
 export const isMarkdown = (path: string) => /\.(md|markdown)$/i.test(path);
 // Workspace Markdown is already in memory. Only loose text and attached
 // files need an opportunistic read, without a navigation or a write grant.

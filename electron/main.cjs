@@ -10,6 +10,7 @@ const {
   BrowserWindow,
   clipboard,
   dialog,
+  globalShortcut,
   ipcMain,
   Menu,
   nativeTheme,
@@ -51,6 +52,8 @@ const {
   folderIndex,
   prefix,
 } = require('./attached-folders.cjs');
+const { createCaptureService } = require('./capture-service.cjs');
+const { captureWindows } = require('./capture-windows.cjs');
 const { createWorkspaceSession } = require('./workspace-session.cjs');
 const { readOpenWindows, writeOpenWindows } = require('./open-windows.cjs');
 const { normalizeWindowLayout } = require('./window-layout.cjs');
@@ -74,9 +77,45 @@ const { openLocalLink } = require('./local-links.cjs');
 const { isSidebarText } = require('./text-paths.cjs');
 const appRoot = dirname(__dirname);
 const backgroundTest = process.env.NOTES_TEST_BACKGROUND === '1';
-if (backgroundTest && process.platform === 'darwin') app.setActivationPolicy('prohibited');
+const commandDirectory = process.argv
+  .find((arg) => arg.startsWith('--idee-command='))
+  ?.slice('--idee-command='.length);
+let serviceOnly = !!commandDirectory;
+if ((backgroundTest || serviceOnly) && process.platform === 'darwin')
+  app.setActivationPolicy('prohibited');
 const closingWindowIds = new Set();
 const windowSessions = new Map();
+const captureService = createCaptureService({
+  storage: () => app.getPath('userData'),
+  ...captureWindows(windowSessions, ipcMain, contents),
+});
+const recordingShortcut = new WeakSet();
+const capturePanel = require('./capture-panel.cjs').createPanel({
+  app,
+  BrowserWindow,
+  globalShortcut,
+  ipcMain,
+  screen,
+  service: captureService,
+  recordingShortcut,
+  readWorkspacePaths,
+  sessions: windowSessions,
+  folderDisplayName: (root) => folderDisplayName(root),
+  openFile: (path) => openPath(path, null),
+  background: backgroundTest,
+});
+function openCapture(root) {
+  capturePanel.open(root);
+}
+ipcMain.on('idee:recording-shortcut', (event, recording) => {
+  if (!windowSessions.has(event.sender.id)) return;
+  if (recording) recordingShortcut.add(event.sender);
+  else recordingShortcut.delete(event.sender);
+  event.sender.setIgnoreMenuShortcuts(!!recording);
+});
+ipcMain.handle('notes:image', (event, request) =>
+  require('./images.cjs').imageRequest(windowSessions.get(event.sender.id), request),
+);
 const granted = new WeakMap();
 // Window toggles are independent and start off after reopening the app.
 const windowAppearances = new Map();
@@ -114,6 +153,7 @@ const updateSystemAccent = () => {
 };
 
 const persistOpenWindows = () => {
+  if (serviceOnly) return;
   if (pendingWindowState) {
     clearTimeout(pendingWindowState);
     pendingWindowState = null;
@@ -376,6 +416,19 @@ const buildApplicationMenu = () =>
           label: 'New Window',
         },
         {
+          label: 'Quick capture…',
+          click: (_, win) => {
+            const session = win && windowSessions.get(win.webContents.id);
+            const root = session && !session.fileName ? session.workspaceRoot : null;
+            if (root || captureService.getDefault())
+              openCapture(captureService.getDefault() || root);
+            else
+              void dialog.showMessageBox({
+                message: 'Open a workspace or choose one in Settings to capture a note.',
+              });
+          },
+        },
+        {
           accelerator: 'CommandOrControl+O',
           click: (_menuItem, browserWindow) => void pickMarkdown(browserWindow),
           label: 'Open File…',
@@ -542,6 +595,7 @@ const createWindow = ({ sourceWindow, restoredSession, startBlank = false } = {}
     releaseSession(session);
     pickedFolders.delete(windowWebContentsId);
     windowSessions.delete(windowWebContentsId);
+    if (!windowSessions.size) capturePanel.syncStandby();
     windowAppearances.delete(windowWebContentsId);
     persistOpenWindows();
   });
@@ -550,7 +604,12 @@ const createWindow = ({ sourceWindow, restoredSession, startBlank = false } = {}
     void shell.openExternal(url);
     return { action: 'deny' };
   });
+  window.webContents.on('did-start-loading', () => {
+    if (recordingShortcut.delete(window.webContents))
+      window.webContents.setIgnoreMenuShortcuts(false);
+  });
   window.webContents.on('before-input-event', (event, input) => {
+    if (recordingShortcut.has(window.webContents)) return;
     if (
       input.type === 'keyDown' &&
       (process.platform === 'darwin' ? input.meta : input.control) &&
@@ -589,6 +648,7 @@ ipcMain.on('meetings:bootstrap', (event) => {
   const roots = new Set(workspaces);
   if (session?.workspaceRoot && !session.fileName) roots.add(session.workspaceRoot);
   event.returnValue = {
+    workspaceRoot: session?.workspaceRoot,
     attachments: describeFolders(session),
     project: Boolean(session?.project),
     textPath: session?.textPath,
@@ -663,6 +723,7 @@ ipcMain.handle('meetings:window-appearance', (event, value) => {
   return appearance;
 });
 ipcMain.on('meetings:renderer-ready', (event) => {
+  if (windowSessions.has(event.sender.id)) capturePanel.syncStandby();
   if (backgroundTest) return;
   const window = BrowserWindow.getAllWindows().find(
     (window) => window.webContents === event.sender,
@@ -1087,7 +1148,76 @@ const pendingFiles = [];
 let ready = false;
 const requestFile = (path) => (ready ? openPath(path) : pendingFiles.push(path));
 
-const lock = !squirrelStartup && app.requestSingleInstanceLock();
+let commands = 0;
+async function runTerminalCommand(directory) {
+  commands++;
+  try {
+    await require('./cli-service.cjs').serveCommand(
+      directory,
+      captureService,
+      (root) => {
+        if (serviceOnly) startDesktop();
+        openCapture(root);
+      },
+      checkFolder,
+    );
+  } catch (error) {
+    console.error('Could not connect to the terminal:', error);
+  } finally {
+    commands--;
+    if (serviceOnly)
+      setTimeout(() => {
+        if (serviceOnly && !commands) app.exit();
+      }, 250);
+  }
+}
+
+function startDesktop() {
+  if (serviceOnly && !backgroundTest && process.platform === 'darwin')
+    app.setActivationPolicy('regular');
+  serviceOnly = false;
+  nativeTheme.on('updated', () => {
+    updateSystemAccent();
+    if (process.platform === 'darwin') return;
+    for (const window of BrowserWindow.getAllWindows()) {
+      if (!window.isDestroyed()) window.setBackgroundColor(windowBackground());
+    }
+  });
+  if (process.platform === 'darwin') {
+    colorPreferencesSubscription = systemPreferences.subscribeNotification(
+      'AppleColorPreferencesChangedNotification',
+      updateSystemAccent,
+    );
+  } else {
+    systemPreferences.on('accent-color-changed', updateSystemAccent);
+  }
+  const resolvedWorkspaceRoot = resolveWorkspaceRoot();
+  workspaceRoot = resolvedWorkspaceRoot ?? '';
+  capturePanel.restore();
+  Menu.setApplicationMenu(buildApplicationMenu());
+  const openWindows = readOpenWindows(app.getPath('userData'));
+  const files = [...pendingFiles, ...fileArguments(process.argv, process.cwd())];
+  if (openWindows.length) {
+    for (const session of openWindows) {
+      // Quitting during setup saves an empty window. An explicit open
+      // should bypass it while still restoring real files and workspaces.
+      if (files.length && !session.workspaceRoot) continue;
+      createWindow({ restoredSession: session });
+    }
+    if (
+      explicitWorkspaceRoot &&
+      !openWindows.some((session) => session.workspaceRoot === explicitWorkspaceRoot)
+    ) {
+      createWindow();
+    }
+  } else if (!files.length) {
+    createWindow({ restoredSession: { recoveryId: 'primary', workspaceRoot } });
+  }
+  ready = true;
+  files.forEach((path) => openPath(path));
+}
+const lock =
+  !squirrelStartup && app.requestSingleInstanceLock(commandDirectory ? { commandDirectory } : {});
 if (squirrelStartup || !lock) {
   app.quit();
 } else {
@@ -1095,14 +1225,22 @@ if (squirrelStartup || !lock) {
   app.on('open-file', (event, path) => {
     event.preventDefault();
     requestFile(path);
+    if (serviceOnly && app.isReady()) startDesktop();
   });
-  app.on('second-instance', (_event, argv, cwd) => {
+  app.on('second-instance', (_event, argv, cwd, data) => {
+    if (data?.commandDirectory) {
+      void runTerminalCommand(data.commandDirectory);
+      return;
+    }
+    if (serviceOnly) startDesktop();
     const files = fileArguments(argv, cwd);
     if (files.length) {
       files.forEach(requestFile);
       return;
     }
-    const window = BrowserWindow.getAllWindows()[0];
+    const window = BrowserWindow.getAllWindows().find((win) =>
+      windowSessions.has(win.webContents.id),
+    );
     if (window && !backgroundTest) {
       if (window.isMinimized()) {
         window.restore();
@@ -1112,46 +1250,11 @@ if (squirrelStartup || !lock) {
     }
   });
   app.on('ready', () => {
-    nativeTheme.on('updated', () => {
-      updateSystemAccent();
-      if (process.platform === 'darwin') return;
-      for (const window of BrowserWindow.getAllWindows()) {
-        if (!window.isDestroyed()) window.setBackgroundColor(windowBackground());
-      }
-    });
-    if (process.platform === 'darwin') {
-      colorPreferencesSubscription = systemPreferences.subscribeNotification(
-        'AppleColorPreferencesChangedNotification',
-        updateSystemAccent,
-      );
-    } else {
-      systemPreferences.on('accent-color-changed', updateSystemAccent);
-    }
-    const resolvedWorkspaceRoot = resolveWorkspaceRoot();
-    workspaceRoot = resolvedWorkspaceRoot ?? '';
-    Menu.setApplicationMenu(buildApplicationMenu());
-    const openWindows = readOpenWindows(app.getPath('userData'));
-    const files = [...pendingFiles, ...fileArguments(process.argv, process.cwd())];
-    if (openWindows.length) {
-      for (const session of openWindows) {
-        // Quitting during setup saves an empty window. An explicit open
-        // should bypass it while still restoring real files and workspaces.
-        if (files.length && !session.workspaceRoot) continue;
-        createWindow({ restoredSession: session });
-      }
-      if (
-        explicitWorkspaceRoot &&
-        !openWindows.some((session) => session.workspaceRoot === explicitWorkspaceRoot)
-      ) {
-        createWindow();
-      }
-    } else if (!files.length) {
-      createWindow({ restoredSession: { recoveryId: 'primary', workspaceRoot } });
-    }
-    ready = true;
-    files.forEach((path) => openPath(path));
+    if (commandDirectory) void runTerminalCommand(commandDirectory);
+    if (!serviceOnly || pendingFiles.length) startDesktop();
   });
   app.on('activate', () => {
+    if (serviceOnly) return;
     if (BrowserWindow.getAllWindows().length === 0) {
       createWindow();
     }

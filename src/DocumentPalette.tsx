@@ -11,7 +11,13 @@ import { displayPath, prefix, type AttachedFolder } from './attached.ts';
 import type { MeetingDocument } from './content.ts';
 import type { CreateDocumentKind, CreateDocumentRequest } from './documentApi.ts';
 import { FilePath } from './FilePath.tsx';
-import { basename, fuzzyMatcher, palettePaths, rankedPaths } from './paletteSearch.ts';
+import {
+  basename,
+  excerptMatches,
+  fuzzyMatcher,
+  palettePaths,
+  rankedPaths,
+} from './paletteSearch.ts';
 import { FileIcon, preloadFile, type Navigation } from './ProjectFiles.tsx';
 import { defaultWindowAppearance, type WindowAppearance } from './windowAppearance.ts';
 
@@ -124,7 +130,7 @@ export function DocumentPalette({
   onCompleteInterview: (path: string) => Promise<void>;
   onCreate: (request: CreateDocumentRequest) => Promise<void>;
   onDeleteDocument: (path: string) => Promise<void>;
-  onNavigate: (path: string) => void;
+  onNavigate: (path: string, match?: string) => void;
   onToggleAlwaysOnTop?: () => Promise<void>;
   onToggleTransparency?: () => Promise<void>;
   project?: Navigation;
@@ -145,10 +151,14 @@ export function DocumentPalette({
     () => palettePaths(documents, filesOnly ? project?.tabs : undefined, files),
     [documents, filesOnly, project?.tabs, files],
   );
-  const results = useMemo(
+  const excerpts = useMemo(() => excerptMatches(byPath, query), [byPath, query]);
+  const ranked = useMemo(
     () => rankedPaths(paths, query, byPath, project?.folders),
     [paths, query, byPath, project?.folders],
   );
+  const results = [
+    ...new Set([...ranked.slice(0, 80), ...excerpts.keys(), ...ranked.slice(80)]),
+  ].slice(0, 100);
   const matches = fuzzyMatcher(query);
   const normalizedQuery = query.trim().toLocaleLowerCase();
   const showCreateAction =
@@ -264,13 +274,16 @@ export function DocumentPalette({
   const navigateAndClose = useCallback(
     (path: string) => {
       onClose();
-      if (project && (filesOnly || !byPath.has(path))) {
+      const excerpt = excerpts.get(path);
+      if (excerpt) {
+        onNavigate(path, excerpt.match);
+      } else if (project && (filesOnly || !byPath.has(path))) {
         project.open(path);
       } else {
         onNavigate(path);
       }
     },
-    [byPath, filesOnly, onClose, onNavigate, project],
+    [byPath, excerpts, filesOnly, onClose, onNavigate, project],
   );
 
   const chooseKind = useCallback(
@@ -556,6 +569,7 @@ export function DocumentPalette({
             })}
             {results.map((path, documentIndex) => {
               const document = byPath.get(path);
+              const excerpt = excerpts.get(path);
               const location = displayPath(path, project?.folders ?? []);
               const index = documentIndex + browseActionCount;
               return (
@@ -574,7 +588,13 @@ export function DocumentPalette({
                   </span>
                   <span className="document-palette-copy">
                     <strong>{document && !projectWindow ? document.title : basename(path)}</strong>
-                    {document?.cue && !projectWindow ? (
+                    {excerpt ? (
+                      <span>
+                        {excerpt.before}
+                        <mark>{excerpt.match}</mark>
+                        {excerpt.after}
+                      </span>
+                    ) : document?.cue && !projectWindow ? (
                       <span>{document.cue}</span>
                     ) : (
                       <FilePath label path={location} />

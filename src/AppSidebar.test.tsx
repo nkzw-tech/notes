@@ -526,6 +526,34 @@ test('shows real folders and only adds a title for an opening H1', async () => {
   expect(window.location.hash).toBe('#/docs/todo.md');
 });
 
+test('pins stay below folders and do not promote parent folders', async () => {
+  localStorage.setItem(
+    'notes.settings:/fictional/workspace',
+    JSON.stringify({ organized: false, pins: ['todo.md', 'Trips/route.md'] }),
+  );
+  const documents = [
+    ...workspace.documents,
+    ...['alpha.md', 'todo.md', 'Trips/map.md', 'Trips/route.md', 'Trips/Islands/plans.md'].map(
+      (path) => ({ content: '', hash: path, mtimeMs: 1, path }),
+    ),
+  ];
+  await act(async () => root.render(<App initialWorkspace={{ ...workspace, documents }} />));
+  const tree = document.querySelector('[role=tree]')!;
+  const entries = () =>
+    [...tree.querySelectorAll<HTMLElement>('[data-entry]')].map((node) => node.dataset.entry);
+  expect(entries()).toEqual(['docs/', 'Trips/', 'todo.md', 'alpha.md']);
+  await click('Trips/');
+  expect(entries()).toEqual([
+    'docs/',
+    'Trips/',
+    'Trips/Islands/',
+    'Trips/route.md',
+    'Trips/map.md',
+    'todo.md',
+    'alpha.md',
+  ]);
+});
+
 test('recent and compact are independent and keep pins above recently edited files', async () => {
   const path = 'notes.settings:/fictional/workspace';
   const documents = [
@@ -753,7 +781,7 @@ test.each([true, false])(
   },
 );
 
-test('moves tabs within each pin group and persists the order without switching files', async () => {
+test('reorders across pinned tabs and persists the order without switching files', async () => {
   width = 1180;
   const updateWindowState = vi.fn();
   const todo = 'docs/todo.md';
@@ -772,7 +800,7 @@ test('moves tabs within each pin group and persists the order without switching 
     { content: '# Route', hash: 'route', mtimeMs: 2, path: route },
   ];
   await act(async () => root.render(<App initialWorkspace={{ ...workspace, documents }} />));
-  expect(tabs()).toEqual([todo, route, 'a.ts', 'b.ts']);
+  expect(tabs()).toEqual(['a.ts', todo, 'b.ts', route]);
   const transfer = { setData: vi.fn() };
   const drag = async (path: string, type: string) =>
     act(async () => {
@@ -784,10 +812,11 @@ test('moves tabs within each pin group and persists the order without switching 
     });
   await drag('b.ts', 'dragstart');
   await drag(route, 'drop');
-  expect(tabs()).toEqual([todo, route, 'a.ts', 'b.ts']);
+  expect(tabs()).toEqual(['a.ts', todo, route, 'b.ts']);
+  await drag('b.ts', 'dragstart');
   await drag('a.ts', 'dragover');
   await drag('a.ts', 'drop');
-  expect(tabs()).toEqual([todo, route, 'b.ts', 'a.ts']);
+  expect(tabs()).toEqual(['b.ts', 'a.ts', todo, route]);
   await drag('b.ts', 'dragstart');
   await act(async () => {
     fileTab('a.ts')
@@ -799,11 +828,11 @@ test('moves tabs within each pin group and persists the order without switching 
         }),
       );
   });
-  expect(tabs()).toEqual([todo, route, 'a.ts', 'b.ts']);
+  expect(tabs()).toEqual(['a.ts', todo, route, 'b.ts']);
   fileTab(todo).focus();
   await press('ArrowRight', { altKey: true, shiftKey: true });
   await press('ArrowRight', { altKey: true, shiftKey: true });
-  expect(tabs()).toEqual([route, todo, 'a.ts', 'b.ts']);
+  expect(tabs()).toEqual(['a.ts', route, 'b.ts', todo]);
   expect(updateWindowState).toHaveBeenLastCalledWith(expect.objectContaining({ tabs: tabs() }));
   expect(active()).toBe(todo);
   expect(flush).not.toHaveBeenCalled();
@@ -1075,7 +1104,7 @@ test('the tab menu pins and unpins a background tab without changing the editor'
   expect(document.querySelector('.fileTabs .tabPin')).toBeNull();
   await menu('Pin tab');
   expect(active()).toBe(todo);
-  expect(tabs()).toEqual(['two.ts', todo, 'one.ts']);
+  expect(tabs()).toEqual([todo, 'one.ts', 'two.ts']);
   expect(JSON.parse(localStorage.getItem(key)!).pins).toEqual(['two.ts']);
   expect(document.querySelectorAll('.fileTabs .tabPin')).toHaveLength(1);
   await menu('Unpin tab');

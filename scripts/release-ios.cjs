@@ -101,6 +101,16 @@ function archive(work, version, build) {
   }
   const app = join(path, 'Products/Applications/Idee.app');
   const info = JSON.parse(read('plutil', '-convert', 'json', '-o', '-', join(app, 'Info.plist')));
+  const extension = join(app, 'PlugIns/Share.appex/Info.plist');
+  const share = JSON.parse(read('plutil', '-convert', 'json', '-o', '-', extension));
+  if (
+    share.CFBundleIdentifier !== bundle + '.share' ||
+    share.CFBundleVersion !== build ||
+    share.CFBundleShortVersionString !== version ||
+    share.NSExtension?.NSExtensionPointIdentifier !== 'com.apple.share-services'
+  ) {
+    throw Error('Unexpected share extension identity, version or extension point.');
+  }
   const sdk = read('xcrun', '--sdk', 'iphoneos', '--show-sdk-version');
   if (!(parseInt(sdk, 10) >= 27) || info.DTSDKName !== 'iphoneos' + sdk) {
     throw Error('Expected the selected iOS 27 or newer SDK (' + sdk + '), got ' + info.DTSDKName);
@@ -123,6 +133,17 @@ function archive(work, version, build) {
     if (!existsSync(join(app, file))) throw Error('Missing ' + file);
   }
   run('plutil', '-lint', join(app, 'PrivacyInfo.xcprivacy'));
+  // Xcode omits entitlements when archiving without a provisioning profile.
+  // Carry the shared container through export with temporary ad hoc signatures.
+  const groups = join(work, 'Idee.entitlements');
+  writeFileSync(
+    groups,
+    readFileSync('ios/Idee.entitlements', 'utf8').replaceAll('$(IDEE_BUNDLE_ID)', bundle),
+  );
+  for (const target of [join(app, 'PlugIns/Share.appex'), app]) {
+    run('codesign', '--force', '--sign', '-', '--entitlements', groups, target);
+  }
+  run('codesign', '--verify', '--strict', '--deep', app);
   report('Verified ' + bundle + ' ' + version + ' (' + build + ') using ' + info.DTSDKName + '.');
   return path;
 }
@@ -172,17 +193,23 @@ function sign(work, path, signingKey) {
   run('ditto', '-x', '-k', ipa, unpacked);
   const signed = join(unpacked, 'Payload/Idee.app');
   run('codesign', '--verify', '--strict', '--deep', signed);
-  const entitlements = JSON.parse(
-    execFileSync('plutil', ['-convert', 'json', '-o', '-', '-'], {
-      input: execFileSync('codesign', ['-d', '--entitlements', '-', '--xml', signed]),
-    }),
-  );
-  if (
-    entitlements['com.apple.developer.team-identifier'] !== team ||
-    !entitlements['application-identifier']?.endsWith('.' + bundle) ||
-    entitlements['get-task-allow']
-  ) {
-    throw Error('Unexpected signing identity or development entitlements.');
+  for (const [target, identifier] of [
+    [signed, bundle],
+    [join(signed, 'PlugIns/Share.appex'), bundle + '.share'],
+  ]) {
+    const entitlements = JSON.parse(
+      execFileSync('plutil', ['-convert', 'json', '-o', '-', '-'], {
+        input: execFileSync('codesign', ['-d', '--entitlements', '-', '--xml', target]),
+      }),
+    );
+    if (
+      entitlements['com.apple.developer.team-identifier'] !== team ||
+      !entitlements['application-identifier']?.endsWith('.' + identifier) ||
+      !entitlements['com.apple.security.application-groups']?.includes('group.' + bundle) ||
+      entitlements['get-task-allow']
+    ) {
+      throw Error('Unexpected signing identity or App Group entitlements for ' + identifier);
+    }
   }
   return ipa;
 }

@@ -59,6 +59,10 @@ function sourceLink(view: EditorView, event: MouseEvent) {
   const side = x < rect.left ? -1 : 1;
   let node: Node | null = tree.resolveInner(pos, side);
   while (node) {
+    if (node.name === 'Image') {
+      const href = destination(node, tree, read);
+      return href ? { image: href } : undefined;
+    }
     if (node.name === 'Link' || node.name === 'Autolink') {
       return destination(node, tree, read);
     }

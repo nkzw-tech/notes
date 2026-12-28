@@ -1488,6 +1488,11 @@ button:disabled {
 .nkzw-markdown-content {
   font-synthesis: style;
 }
+/* Tiptap considers an empty list or heading empty too. Keep the placeholder
+   on the initial paragraph so it never overlaps a Markdown marker. */
+.nkzw-markdown-editor[data-empty] .nkzw-markdown-content:not(:has(> p:only-child))::before {
+  content: none;
+}
 /* Keep the gutters inside each editing surface so native selection can start there. */
 .writing {
   --editor-inset: max(var(--document-gutter), (100cqi - var(--document-width)) / 2);
@@ -2105,4 +2110,14 @@ html[data-meetings-platform='darwin'] .app-shell[data-file] .toolbar {
   align-items: center;
   min-height: 44px;
   color: var(--nkzw-accent);
+}
+
+.document-palette-copy mark {
+  background: color-mix(in srgb, var(--accent) 22%, transparent);
+  color: var(--text);
+  border-radius: 4px;
+}
+
+.fileChangeNotice {
+  -webkit-app-region: no-drag;
 }

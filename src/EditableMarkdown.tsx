@@ -21,6 +21,7 @@ import {
 } from './draftRecovery.ts';
 import { captureEditorView, restoreEditorView } from './editorView.ts';
 import { NoteContents } from './NoteContents.tsx';
+import { useNoteImages } from './noteImages.ts';
 import {
   PersistentMarkdownEditor,
   type EditorMode,
@@ -97,9 +98,11 @@ export type SaveStatus = MarkdownSaveStatus;
 export type EditableMarkdownHandle = {
   append: (text: string) => Promise<boolean>;
   applyExternalChange: (document: StoredDocument) => void;
+  chooseImage?: () => void;
   flush: (options?: { ensureNewline?: boolean }) => Promise<boolean>;
   formatAndSave: () => Promise<boolean>;
   getMarkdown: () => string | null;
+  getVersion?: () => string | undefined;
   hasUnsavedChanges: () => boolean;
   restoreDeletedDocument: () => Promise<boolean>;
 };
@@ -148,6 +151,7 @@ export const EditableMarkdown = forwardRef<
   });
   const scroll = useRef<HTMLDivElement>(null);
   const editorRef = useRef<PersistentMarkdownEditorHandle<PersistedMeetingDocument>>(null);
+  const images = useNoteImages(openedDocument.path || 'untitled.md');
   const formatAndSaveRef = useRef<Promise<boolean> | null>(null);
   const storedDocumentRef = useRef<StoredDocument>(openedDocument);
   const [recoveryDraft, setRecoveryDraft] = useState<RecoveryDraft | null>(() => {
@@ -252,6 +256,7 @@ export const EditableMarkdown = forwardRef<
       applyExternalChange(storedDocument) {
         editorRef.current?.applyExternalChange(toPersistentDocument(storedDocument));
       },
+      chooseImage: () => editorRef.current?.chooseImage(),
       flush(options) {
         if (recoveryDraft) {
           return Promise.resolve(false);
@@ -337,6 +342,7 @@ export const EditableMarkdown = forwardRef<
       getMarkdown() {
         return editorRef.current?.getMarkdown() ?? null;
       },
+      getVersion: () => editorRef.current?.getVersion?.(),
       hasUnsavedChanges() {
         return (
           recoveryDraft !== null ||
@@ -420,6 +426,7 @@ export const EditableMarkdown = forwardRef<
       )}
       {header}
       <PersistentMarkdownEditor
+        {...images}
         adapter={external ? textAdapter : persistenceAdapter}
         document={openedDocument}
         lifecycleFlush={false}

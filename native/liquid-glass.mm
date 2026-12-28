@@ -298,8 +298,14 @@ static napi_value folderDisplayName(napi_env env, napi_callback_info info) {
   }
 }
 
+#include "CaptureGesture.h"
+#include "CapturePanel.h"
+
 static napi_value initialize(napi_env env, napi_value exports) {
+  napi_add_env_cleanup_hook(env, stopShift, nullptr);
   const napi_property_descriptor properties[] = {
+    {"capturePanel", nullptr, capturePanel, nullptr, nullptr, nullptr, napi_default, nullptr},
+    {"setDoubleShift", nullptr, setDoubleShift, nullptr, nullptr, nullptr, napi_default, nullptr},
     {"cloudRequest", nullptr, cloudRequest, nullptr, nullptr, nullptr, napi_default, nullptr},
     {"checkCloudWrite", nullptr, checkCloudWrite, nullptr, nullptr, nullptr, napi_default, nullptr},
     {"folderDisplayName", nullptr, folderDisplayName, nullptr, nullptr, nullptr, napi_default, nullptr},

@@ -1,6 +1,7 @@
 import { MarkdownEditor, type MarkdownEditorHandle } from '@nkzw/design-editor';
 import { CodeEditor } from '@nkzw/design-editor/code';
 import { MarkdownSource } from '@nkzw/design-editor/source';
+import type { Editor } from '@tiptap/core';
 import {
   useEffect,
   useEffectEvent,
@@ -12,6 +13,7 @@ import {
 } from 'react';
 import { ConflictReview } from './ConflictReview.tsx';
 import { EditorNotice, errorMessage, RetryButton } from './EditorNotice.tsx';
+import { useMarkdownImages, type ImageOptions } from './MarkdownImages.tsx';
 import { markdownLink } from './markdownLinks.ts';
 import { matchesStorage, withFinalNewline } from './newline.ts';
 export type EditorMode = 'Document' | 'Markdown' | 'Split';
@@ -29,15 +31,17 @@ export type MarkdownPersistenceAdapter<Document extends MarkdownDocument> = {
 
 export type PersistentMarkdownEditorHandle<Document extends MarkdownDocument> = {
   applyExternalChange: (document: Document) => void;
+  chooseImage: () => void;
   flush: (options?: { ensureNewline?: boolean; keepalive?: boolean }) => Promise<boolean>;
   focusEnd: () => void;
   getMarkdown: () => string;
+  getVersion?: () => string | undefined;
   hasUnsavedChanges: () => boolean;
   insertMarkdown: (markdown: string) => void;
   setMarkdown: (markdown: string) => void;
 };
 
-type Props<Document extends MarkdownDocument> = {
+type Props<Document extends MarkdownDocument> = ImageOptions & {
   adapter: MarkdownPersistenceAdapter<Document>;
   document: Document;
   lifecycleFlush?: boolean;
@@ -74,8 +78,10 @@ export function PersistentMarkdownEditor<Document extends MarkdownDocument>({
   onLocalChange,
   onNavigate,
   onStatusChange,
+  onUploadAsset,
   readOnly,
   ref,
+  resolveImage,
   resolveLink,
   saveCopy,
   textFile,
@@ -117,6 +123,11 @@ export function PersistentMarkdownEditor<Document extends MarkdownDocument>({
     };
   });
 
+  const images = useMarkdownImages(
+    { onUploadAsset, resolveImage },
+    mode,
+    !!readOnly || !!conflict || !!textFile,
+  );
   const setStatus = (status: MarkdownSaveStatus) => callbacks.current.onStatusChange?.(status);
   const clearTimers = () => {
     const session = sessionRef.current;
@@ -127,7 +138,7 @@ export function PersistentMarkdownEditor<Document extends MarkdownDocument>({
   };
   const hasUnsavedChanges = () => {
     const session = sessionRef.current;
-    return session.latest !== session.saved || session.inFlight !== null;
+    return images.hasPending() || session.latest !== session.saved || session.inFlight !== null;
   };
   const acceptDisk = (document: Document, content: string) => {
     const session = sessionRef.current;
@@ -155,6 +166,9 @@ export function PersistentMarkdownEditor<Document extends MarkdownDocument>({
   };
 
   const flush = async ({ ensureNewline = false, keepalive = false } = {}) => {
+    if (images.hasPending() && !(await images.wait())) {
+      return false;
+    }
     const session = sessionRef.current;
     session.keepalive ||= keepalive;
     clearTimers();
@@ -255,6 +269,13 @@ export function PersistentMarkdownEditor<Document extends MarkdownDocument>({
     session.maxTimer ??= setTimeout(save, 250);
   };
 
+  // CodeMirror applies remote edits as a range. Tiptap replaces the entire
+  // document, so restore its selection after an external append.
+  const afterAppend = useRef<(() => void) | null>(null);
+  useLayoutEffect(() => {
+    afterAppend.current?.();
+    afterAppend.current = null;
+  }, [value]);
   useImperativeHandle(ref, () => ({
     applyExternalChange(document) {
       const session = sessionRef.current;
@@ -276,6 +297,32 @@ export function PersistentMarkdownEditor<Document extends MarkdownDocument>({
       } else if (hasUnsavedChanges() || session.conflict) {
         showConflict(document);
       } else {
+        if (content.startsWith(session.latest)) {
+          const host = images.events.ref.current;
+          const rich = host?.querySelector<HTMLElement & { editor?: Editor }>(
+            '.ProseMirror',
+          )?.editor;
+          const scroll = host?.closest('.document-scroll');
+          const top = scroll?.scrollTop;
+          const selection = rich?.state.selection;
+          afterAppend.current = () => {
+            if (
+              rich &&
+              !rich.isDestroyed &&
+              selection &&
+              selection.to <= rich.state.doc.content.size &&
+              session.latest === content
+            ) {
+              const { view } = rich;
+              view.dispatch(
+                view.state.tr.setSelection(selection.getBookmark().resolve(view.state.doc)),
+              );
+            }
+            if (scroll && top != null) {
+              scroll.scrollTop = top;
+            }
+          };
+        }
         session.latest = content;
         replaceContent(content);
         acceptDisk(document, content);
@@ -283,6 +330,7 @@ export function PersistentMarkdownEditor<Document extends MarkdownDocument>({
         setStatus('saved');
       }
     },
+    chooseImage: images.chooseImage,
     flush,
     focusEnd() {
       if (!readOnly) {
@@ -290,6 +338,7 @@ export function PersistentMarkdownEditor<Document extends MarkdownDocument>({
       }
     },
     getMarkdown: () => sessionRef.current.latest,
+    getVersion: () => sessionRef.current.document.version,
     hasUnsavedChanges,
     insertMarkdown(markdown) {
       if (!readOnly) {
@@ -409,6 +458,7 @@ export function PersistentMarkdownEditor<Document extends MarkdownDocument>({
         />
       ) : (
         <div
+          {...images.events}
           className={mode === 'Split' ? 'writing split' : 'writing'}
           onClickCapture={async (event) => {
             if (event.button !== 0 || !(event.metaKey || event.ctrlKey || props.readOnly)) {
@@ -420,6 +470,10 @@ export function PersistentMarkdownEditor<Document extends MarkdownDocument>({
             }
             event.preventDefault();
             event.stopPropagation();
+            if (typeof href !== 'string') {
+              await images.openImage(href.image);
+              return;
+            }
             const request = ++linkRequest.current;
             if (/^(?:https?:\/\/|mailto:|tel:)/i.test(href)) {
               window.open(href, '_blank', 'noopener,noreferrer');
@@ -462,6 +516,7 @@ export function PersistentMarkdownEditor<Document extends MarkdownDocument>({
           )}
         </div>
       )}
+      {images.controls}
     </>
   );
 }

@@ -23,7 +23,12 @@ if [[ ${1-} == --install ]]; then
 fi
 if [[ ${1-} == --help || ${1-} == -h ]]; then
   print 'Usage: idee [folder or text file ...]'
-  print 'With no arguments, open Idee. Pass files or folders to open them directly.'
+  print '       idee capture [text] [--workspace folder] [--json]'
+  print '       idee append file.md [text] [--workspace folder] [--json]'
+  print '       idee search "terms" [--workspace folder] [--json]'
+  print 'Pipe text to capture or append, or run idee capture to open the panel.'
+  print 'To retry a write safely, repeat the same command with --id <request-id>.'
+  print 'Use idee -- capture to open a path named like a command.'
   exit 0
 fi
 if [[ ! -x $app/Contents/MacOS/Idee ]]; then
@@ -33,6 +38,12 @@ fi
 
 if (( ! $# )); then
   exec open "$app"
+fi
+
+if [[ $1 == (capture|append|search) ]]; then
+  ELECTRON_RUN_AS_NODE=1 exec "$app/Contents/MacOS/Idee" "$app/Contents/Resources/app/electron/cli.cjs" "$@"
+elif [[ $1 == -- ]]; then
+  shift
 fi
 
 typeset -a targets

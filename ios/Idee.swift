@@ -28,6 +28,10 @@ final class Application: UIResponder, UIApplicationDelegate {
 final class SceneDelegate: UIResponder, UIWindowSceneDelegate {
   var window: UIWindow?
 
+  func sceneWillEnterForeground(_ scene: UIScene) {
+    (window?.rootViewController as? IdeeController)?.resumeShareAlerts()
+  }
+
   func scene(
     _ scene: UIScene, willConnectTo session: UISceneSession,
     options: UIScene.ConnectionOptions
@@ -77,6 +81,12 @@ final class IdeeController: UIViewController, WKScriptMessageHandlerWithReply,
   private var sidebarOpen = false
   let defaults = UserDefaults.standard
   let queue = DispatchQueue(label: "notes.files")
+  private let receiver = ShareReceiver()
+  private lazy var inbox = try? ShareInbox.shared()
+  private var shareMessage: UIView?
+  private var shareAlerts = [(SharedNote, String)]()
+  private var activeShareAlert: UUID?
+  private var reportedStorageError = false
   var folder: Folder?
   var pickerReply: Reply?
   var pickingMarkdown = false
@@ -252,6 +262,61 @@ final class IdeeController: UIViewController, WKScriptMessageHandlerWithReply,
     }
     present(sheet, animated: true)
   }
+  private func showMessage(_ text: String) {
+    shareMessage?.removeFromSuperview()
+    let pill = UIVisualEffectView(effect: UIBlurEffect(style: .systemThickMaterial))
+    pill.layer.cornerRadius = 18
+    pill.layer.cornerCurve = .continuous
+    pill.clipsToBounds = true
+    pill.isUserInteractionEnabled = false
+    let label = UILabel()
+    label.font = .preferredFont(forTextStyle: .subheadline)
+    label.lineBreakMode = .byTruncatingMiddle
+    label.text = text
+    label.translatesAutoresizingMaskIntoConstraints = false
+    pill.translatesAutoresizingMaskIntoConstraints = false
+    pill.contentView.addSubview(label)
+    view.addSubview(pill)
+    NSLayoutConstraint.activate([
+      label.leadingAnchor.constraint(equalTo: pill.leadingAnchor, constant: 16),
+      label.trailingAnchor.constraint(equalTo: pill.trailingAnchor, constant: -16),
+      label.topAnchor.constraint(equalTo: pill.topAnchor, constant: 10),
+      label.bottomAnchor.constraint(equalTo: pill.bottomAnchor, constant: -10),
+      pill.centerXAnchor.constraint(equalTo: view.centerXAnchor),
+      pill.widthAnchor.constraint(lessThanOrEqualTo: view.safeAreaLayoutGuide.widthAnchor, constant: -32),
+      pill.bottomAnchor.constraint(equalTo: view.safeAreaLayoutGuide.bottomAnchor, constant: -16),
+    ])
+    shareMessage = pill
+    UIAccessibility.post(notification: .announcement, argument: text)
+    DispatchQueue.main.asyncAfter(deadline: .now() + 3) { pill.removeFromSuperview() }
+  }
+
+  func resumeShareAlerts() {
+    queue.async { self.receiver.resumeAlerts() }
+  }
+
+  private func presentShareAlert() {
+    guard presentedViewController == nil, let inbox,
+      view.window?.windowScene?.activationState == .foregroundActive,
+      let index = shareAlerts.firstIndex(where: { $0.0.workspace == currentRoot })
+    else { return }
+    let (note, reason) = shareAlerts.remove(at: index)
+    activeShareAlert = note.id
+    let alert = UIAlertController(title: "Shared note still queued",
+      message: [note.path, reason].compactMap { $0 }.joined(separator: "\n"), preferredStyle: .alert)
+    alert.addAction(UIAlertAction(title: "Keep queued", style: .cancel) { _ in
+      self.activeShareAlert = nil
+    })
+    alert.addAction(UIAlertAction(title: "Save as new note", style: .default) { _ in
+      self.activeShareAlert = nil
+      self.queue.async {
+        do { try self.receiver.makeCopy(note, in: inbox) }
+        catch { DispatchQueue.main.async { self.showMessage("Couldn’t update the queued note.") } }
+      }
+    })
+    present(alert, animated: true)
+  }
+
   func userContentController(
     _ controller: WKUserContentController, didReceive message: WKScriptMessage,
     replyHandler reply: @escaping Reply
@@ -404,8 +469,20 @@ final class IdeeController: UIViewController, WKScriptMessageHandlerWithReply,
         }
         if path.isEmpty { share(folder.url) } else { share(try folder.file(path)) }
         reply(true, nil)
+      case "image", "read":
+        guard args["workspace"] as? String == currentRoot else { throw Problem("The workspace changed.") }
+        guard let folder, let path = args["path"] as? String else { throw Problem("Choose a note.") }
+        queue.async {
+          do {
+            let value: Any
+            if method == "image" { value = try folder.image(args) }
+            else { value = try folder.read(path) }
+            DispatchQueue.main.async { reply(value, nil) }
+          } catch { DispatchQueue.main.async { reply(nil, error.localizedDescription) } }
+        }
       case "load", "save", "restore", "manage", "create", "delete", "complete":
         let root = currentRoot
+        if method == "manage", args["workspace"] as? String != root { throw Problem("The workspace changed.") }
         guard let folder else {
           if method == "load" {
             reply(
@@ -423,6 +500,33 @@ final class IdeeController: UIViewController, WKScriptMessageHandlerWithReply,
             if method == "load" {
               data = try folder.snapshot()
               data["workspacePath"] = root
+              if let inbox = self.inbox {
+                do {
+                  try self.receiver.receive(inbox, folder: folder, workspace: root,
+                    draft: args["draftPath"] as? String, snapshot: &data,
+                    saved: { id, path in
+                      DispatchQueue.main.async {
+                        self.shareAlerts.removeAll { $0.0.id == id }
+                        if self.currentRoot == root { self.showMessage("Saved to " + path) }
+                      }
+                    },
+                    blocked: { note, reason in
+                      DispatchQueue.main.async {
+                        guard self.activeShareAlert != note.id else { return }
+                        self.shareAlerts.removeAll { $0.0.id == note.id }
+                        self.shareAlerts.append((note, reason))
+                      }
+                    })
+                  DispatchQueue.main.async { self.presentShareAlert() }
+                } catch {
+                  DispatchQueue.main.async {
+                    if !self.reportedStorageError {
+                      self.reportedStorageError = true
+                      self.showMessage("Couldn’t access shared notes.")
+                    }
+                  }
+                }
+              }
             } else {
               data = try folder.perform(method, args)
             }

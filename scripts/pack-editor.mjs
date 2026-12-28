@@ -17,7 +17,7 @@ rmSync(root, { force: true, recursive: true });
 execFileSync('tsc', ['-p', 'editor/tsconfig.build.json'], { stdio: 'inherit' });
 copyFileSync('LICENSE', resolve(stage, 'LICENSE'));
 copyFileSync('editor/README.md', resolve(stage, 'README.md'));
-for (const file of ['editorNotice.css', 'fileTabs.css']) {
+for (const file of ['editorNotice.css', 'fileTabs.css', 'markdownImages.css']) {
   copyFileSync('editor/' + file, resolve(stage, 'dist', file));
 }
 const manifest = {

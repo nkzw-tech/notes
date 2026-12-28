@@ -16,7 +16,8 @@ export type FileNavigation = {
   formatPath?: (path: string) => string;
   open: (path: string) => void;
   pinLabels?: { pin: string; unpin: string };
-  pinnedCount: number;
+  pinnedCount?: number;
+  pins?: ReadonlyArray<string>;
   preload?: (path: string, active: string) => void;
   renderIcon?: (path: string) => ReactNode;
   reorder: (paths: Array<string>) => void;
@@ -48,7 +49,7 @@ export function FileStrip({
   const [folded, fold] = useState(false);
   const [menu, setMenu] = useState<{ anchor: DOMRectReadOnly; path: string } | null>(null);
   const items = nav.tabs;
-  const pinned = sidebar ? [] : items.slice(0, nav.pinnedCount);
+  const pinned = sidebar || nav.pins ? [] : items.slice(0, nav.pinnedCount ?? 0);
   const regular = items.slice(pinned.length);
   if (!items.length) {
     return null;
@@ -57,7 +58,7 @@ export function FileStrip({
     !sidebar && nav.togglePin
       ? (path: string, anchor: DOMRectReadOnly) => setMenu({ anchor, path })
       : undefined;
-  const isPinned = menu && pinned.includes(menu.path);
+  const isPinned = menu && (nav.pins ?? pinned).includes(menu.path);
   return (
     <nav
       aria-label={sidebar ? 'Open files' : 'File tabs'}
@@ -132,7 +133,7 @@ function TabGroup({
   nav,
   onContextMenu,
   paths,
-  pinned = false,
+  pinned: grouped = false,
   sidebar = false,
 }: {
   formatLabel: (path: string) => string;
@@ -226,6 +227,7 @@ function TabGroup({
 
   const tabs = paths.map((path, index) => {
     const current = path === nav.active;
+    const pinned = grouped || (!sidebar && !!nav.pins?.includes(path));
     const label = nav.formatPath?.(path) ?? path;
     const duplicate = nav.tabs.some((p) => p !== path && basename(path) === basename(p));
     return (
@@ -344,9 +346,9 @@ function TabGroup({
     tabs
   ) : (
     <div
-      aria-label={pinned ? 'Pinned tabs' : 'Other tabs'}
+      aria-label={grouped ? 'Pinned tabs' : nav.pinnedCount ? 'Other tabs' : 'Tabs'}
       className="fileTabGroup"
-      data-pinned={pinned}
+      data-pinned={grouped}
       ref={group}
       role="group"
     >

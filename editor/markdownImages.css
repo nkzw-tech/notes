@@ -1,0 +1,94 @@
+.ideeImage {
+  display: inline-grid;
+  max-width: 100%;
+  gap: var(--nkzw-space-8);
+  vertical-align: middle;
+  text-align: center;
+  color: var(--nkzw-muted);
+  font-size: 0.875em;
+}
+.ideeImage > button,
+.ideeImageViewport > button {
+  display: block;
+  padding: 0;
+  border: 0;
+  background: none;
+  cursor: zoom-in;
+}
+.ideeImage > button:disabled,
+.ideeImage > span:empty {
+  display: none;
+}
+.ideeImage > button > img {
+  display: block;
+  max-width: 100%;
+  max-height: 72dvh;
+  height: auto;
+  object-fit: contain;
+  border-radius: var(--nkzw-panel-radius);
+}
+.ideeImageViewer .nkzw-dialog-content {
+  text-align: center;
+}
+.ideeImageViewport {
+  max-height: 72dvh;
+  overflow: auto;
+  overscroll-behavior: contain;
+  border-radius: var(--nkzw-panel-radius);
+}
+.ideeImageViewport > button {
+  margin-inline: auto;
+  width: 100%;
+}
+.ideeImageViewport img {
+  display: block;
+  width: 100%;
+  max-height: 72dvh;
+  object-fit: contain;
+}
+.ideeImageViewport > button[data-zoom='true'] {
+  width: max-content;
+  min-width: 170%;
+  cursor: zoom-out;
+}
+.ideeImageViewport > button[data-zoom='true'] img {
+  max-height: none;
+}
+.ideeImage > button {
+  position: relative;
+}
+.ideeImage > button::after {
+  content: '';
+  position: absolute;
+  top: var(--nkzw-space-12);
+  right: var(--nkzw-space-12);
+  width: 30px;
+  aspect-ratio: 1;
+  border-radius: var(--nkzw-radius);
+  background: #162d4070
+    url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24'%3E%3Cpath fill='none' stroke='white' stroke-width='1.8' stroke-linejoin='round' stroke-linecap='round' d='M13 11L21 3m-7 0h7v7M11 13L3 21m7 0H3v-7'/%3E%3C/svg%3E")
+    center / 16px no-repeat;
+}
+.ideeImageViewer.nkzw-dialog[data-size] {
+  color-scheme: dark;
+  color: white;
+  background: #10141bf7;
+  width: min(1120px, 100% - 24px);
+}
+.ideeImageViewer .nkzw-dialog-header {
+  border: none;
+}
+.ideeImageViewer .nkzw-dialog-header h2 {
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+.ideeImageViewer .nkzw-dialog-header button {
+  color: white;
+}
+.ideeImageViewer .nkzw-dialog-header button:hover {
+  background: #ffffff20;
+}
+.ideeImageViewer .nkzw-dialog-content {
+  padding-top: 0;
+}

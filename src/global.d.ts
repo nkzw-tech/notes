@@ -17,6 +17,7 @@ type SaveDocumentResult =
 
 declare global {
   interface Window {
+    ideeCapture?: import('./captureDraft.ts').CaptureAPI;
     ideeSidebarPan?: (
       phase: 'start' | 'move' | 'end' | 'cancel',
       distance: number,
@@ -25,6 +26,27 @@ declare global {
     meetings?: {
       attachments?: Array<import('./attached.ts').AttachedFolder>;
       cancelClose?: () => void;
+      captureFiles?: (root: string) => Promise<Array<string>>;
+      captureSettings?: (
+        change?:
+          | { root: string | null; type: 'workspace' }
+          | { path: string | null; root: string; type: 'file' }
+          | { type: 'placement'; value: 'append' | 'prepend' }
+          | { type: 'position'; value: number }
+          | { type: 'try' }
+          | { type: 'shortcut'; value: string }
+          | { type: 'enabled'; value: boolean },
+      ) => Promise<{
+        currentRoot: string;
+        enabled: boolean;
+        error: string;
+        path: string | null;
+        placement: 'append' | 'prepend';
+        position: number;
+        root: string | null;
+        shortcut: string;
+        workspaces: Array<{ name: string; root: string }>;
+      }>;
       chooseWorkspace: (options?: {
         cloud?: boolean;
         confirm?: boolean;
@@ -64,6 +86,9 @@ declare global {
       fileName?: string;
       folderAction?: (id: string, action: import('./attached.ts').FolderAction) => Promise<void>;
       formatDocument: (request: { content: string; path: string }) => Promise<string>;
+      image?: (
+        request: { path: string } & ({ href: string } | { data: string; name: string }),
+      ) => Promise<string>;
       initialWindowAppearance?: WindowAppearance;
       initialWindowLayout?: WindowLayout | null;
       isIOS?: boolean;
@@ -73,6 +98,10 @@ declare global {
       manageFile?: (
         request: import('./documentApi.ts').FileRequest,
       ) => Promise<import('./documentApi.ts').FileResult>;
+      onCaptureFlush?: (handler: (path: string) => Promise<string | false>) => () => void;
+      onCapturePrepare?: (
+        handler: (path: string) => Promise<'clean' | 'dirty' | 'blocked'>,
+      ) => () => void;
       onChooseWorkspaceRequested: (callback: () => void) => () => void;
       onCloseBlocked: (callback: (message: string) => void) => () => void;
       onCloseTab?: (callback: () => void) => () => void;
@@ -98,6 +127,7 @@ declare global {
       project?: boolean;
       readText?: (path: string) => Promise<StoredDocument>;
       readyToClose: () => void;
+      recordingShortcut?: (onCurrent: () => void) => () => void;
       recoveryDraftKey?: string;
       rendererReady?: () => void;
       restoreDocument: (request: { content: string; path: string }) => Promise<StoredDocument>;

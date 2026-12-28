@@ -1,0 +1,179 @@
+.shortcut-row {
+  font-weight: 600;
+  min-height: 38px;
+  flex: none;
+}
+.shortcut-display,
+.shortcut-field,
+.shortcut-actions,
+.shortcut-preview,
+.shortcut-binding > span,
+.key-combo {
+  display: flex;
+  align-items: center;
+}
+.shortcut-display,
+.shortcut-binding > span {
+  gap: 8px;
+  justify-content: flex-end;
+  min-width: 0;
+}
+.shortcut-binding {
+  min-width: 0;
+  min-height: 32px;
+  background: transparent;
+  border: none;
+  cursor: pointer;
+  border-radius: var(--nkzw-radius);
+  padding: 5px 2px;
+}
+.shortcut-binding > span {
+  flex-wrap: wrap;
+}
+.key-combo {
+  gap: 3px;
+}
+
+.key-combo kbd {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-width: 25px;
+  height: 24px;
+  padding-inline: 5px;
+  background: var(--code-bg);
+  border: var(--edge);
+  border-radius: calc(10px * var(--nkzw-radius-scale));
+  corner-shape: var(--nkzw-shape);
+  box-shadow: 0 1px var(--sidebar-border);
+  color: var(--sidebar-text);
+  font: 500 13px/1 var(--nkzw-font);
+}
+.shortcut-binding:hover kbd {
+  background: var(--hover);
+  color: var(--text);
+}
+@media (hover: hover) {
+  .shortcut-row:not(:hover, :focus-within) .shortcut-type {
+    opacity: 0;
+  }
+}
+.shortcut-field {
+  gap: 4px;
+  width: min(258px, 74%);
+  min-width: 0;
+  height: 33px;
+  padding: 0 4px 0 10px;
+  border: 1px solid var(--nkzw-focus);
+  border-radius: var(--nkzw-radius);
+  corner-shape: var(--nkzw-shape);
+  background: var(--code-bg);
+}
+.noteSettings .shortcut-field input,
+.shortcut-preview {
+  color: var(--text);
+  flex: 1;
+  min-width: 0;
+  height: 100%;
+  min-height: 0;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  outline: none;
+  font: 400 12.5px var(--nkzw-font);
+}
+.shortcut-preview {
+  overflow: auto;
+  scrollbar-width: none;
+  color: var(--sidebar-text);
+}
+.shortcut-preview kbd {
+  min-width: 21px;
+  height: 21px;
+  font-size: 12px;
+}
+.shortcut-actions {
+  flex: none;
+  gap: 2px;
+}
+.shortcut-row .nkzw-button {
+  width: 25px;
+  min-height: 25px;
+  height: 25px;
+  padding: 0;
+  border-radius: calc(10px * var(--nkzw-radius-scale));
+  color: var(--sidebar-text);
+}
+.noteSettings .shortcut-row .shortcut-apply {
+  color: var(--nkzw-success);
+  background: color-mix(in srgb, var(--nkzw-success) 10%, transparent);
+}
+.shortcut-row .shortcut-apply:hover:not(:disabled) {
+  background: color-mix(in srgb, var(--nkzw-success) 17%, transparent);
+}
+.captureSettings .row {
+  gap: 8px;
+}
+.captureSettings label.row {
+  font-weight: 600;
+}
+.captureSettings .nkzw-select {
+  max-width: 58%;
+  min-width: 0;
+}
+.captureSettings p {
+  margin: 0;
+  line-height: 1.5;
+  font-size: 13px;
+  color: var(--sidebar-text);
+}
+.captureIntro .nkzw-button {
+  flex: none;
+}
+.captureSettings .captureIntro {
+  gap: 16px;
+  margin-bottom: 4px;
+}
+.capturePosition {
+  display: grid;
+  grid-template-columns: repeat(3, 34px);
+  gap: 3px;
+  padding: 5px;
+  border: var(--edge);
+  border-radius: var(--nkzw-radius);
+  background: var(--code-bg);
+}
+.capturePosition label {
+  position: relative;
+  cursor: pointer;
+}
+.capturePosition input {
+  position: absolute;
+  inset: 0;
+  opacity: 0;
+  cursor: pointer;
+  margin: 0;
+  width: 100%;
+  height: 100%;
+}
+.capturePosition span {
+  height: 22px;
+  display: grid;
+  place-items: center;
+  border-radius: calc(8px * var(--nkzw-radius-scale));
+  background: color-mix(in srgb, var(--sidebar-text) 14%, transparent);
+}
+.capturePosition label:hover span {
+  background: color-mix(in srgb, var(--nkzw-focus) 24%, transparent);
+}
+.capturePosition input:checked + span {
+  background: var(--nkzw-focus);
+  color: white;
+}
+.capturePosition input:focus-visible + span {
+  outline: 2px solid var(--nkzw-focus);
+  outline-offset: 1px;
+}
+.captureSettings .captureProblem {
+  color: var(--nkzw-danger);
+}

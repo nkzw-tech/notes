@@ -169,3 +169,49 @@ describe('DocumentPalette creation flow', () => {
     expect(onClose).toHaveBeenCalledOnce();
   });
 });
+
+test.each([true, false])(
+  'opens a highlighted body match even with over 100 matching paths (files only %s)',
+  async (filesOnly) => {
+    const container = document.createElement('div');
+    document.body.append(container);
+    const root = createRoot(container);
+    roots.push(root);
+    const onNavigate = vi.fn();
+    const documents = Array.from({ length: 105 }, (_, i) =>
+      createMeetingDocument({ content: '', hash: 'v1', mtimeMs: i, path: 'maps/map-' + i + '.md' }),
+    );
+    documents.push(
+      createMeetingDocument({
+        content: '# Harbor\n\nFind the Map by the creek.',
+        hash: 'v2',
+        mtimeMs: 108,
+        path: 'Trips.md',
+      }),
+    );
+    await act(async () =>
+      root.render(
+        <DocumentPalette
+          activeDocument={undefined}
+          documents={documents}
+          filesOnly={filesOnly}
+          onClose={vi.fn()}
+          onCompleteInterview={vi.fn()}
+          onCreate={vi.fn()}
+          onDeleteDocument={vi.fn()}
+          onNavigate={onNavigate}
+        />,
+      ),
+    );
+    const input = dialog().querySelector('input')!;
+    await act(async () => {
+      Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value')?.set?.call(input, 'map');
+      input.dispatchEvent(new Event('input', { bubbles: true }));
+    });
+    const match = dialog().querySelector('mark');
+    expect(match?.textContent).toBe('Map');
+    expect(match?.parentElement?.textContent).toBe('Find the Map by the creek.');
+    await act(async () => match?.closest('button')?.click());
+    expect(onNavigate).toHaveBeenCalledWith('Trips.md', 'Map');
+  },
+);

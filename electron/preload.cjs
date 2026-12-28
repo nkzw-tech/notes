@@ -121,7 +121,31 @@ window.addEventListener(
   },
   true,
 );
+const captureCheck = (channel, callback) =>
+  listen(channel, async ({ path, token }) => {
+    let result = false;
+    try {
+      result = await callback(path);
+    } catch {
+      // A failed check cannot authorize an append.
+    }
+    ipcRenderer.send('notes:capture-result', token, result);
+  });
 const meetings = {
+  image: (request) =>
+    ipcRenderer.invoke('notes:image', { ...request, workspace: bootstrap.workspaceRoot }),
+  recordingShortcut: (onCurrent) => {
+    const remove = listen('idee:record-current-shortcut', onCurrent);
+    ipcRenderer.send('idee:recording-shortcut', true);
+    return () => {
+      remove();
+      ipcRenderer.send('idee:recording-shortcut', false);
+    };
+  },
+  captureFiles: (root) => ipcRenderer.invoke('idee:capture-files', root),
+  captureSettings: (change) => ipcRenderer.invoke('idee:capture-settings', change),
+  onCapturePrepare: (callback) => captureCheck('notes:capture-prepare', callback),
+  onCaptureFlush: (callback) => captureCheck('notes:capture-flush', callback),
   openLocalLink: (from, href) => {
     if (!linkClick?.eventPhase) return Promise.reject(Error('Click a link to open it.'));
     linkClick = undefined;

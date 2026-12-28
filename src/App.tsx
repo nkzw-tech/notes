@@ -55,6 +55,7 @@ import {
 } from './draftRecovery.ts';
 import EditableMarkdown, { type EditableMarkdownHandle } from './EditableMarkdown.tsx';
 import { fileManagerLabel, FilePath } from './FilePath.tsx';
+import { useFileUndo } from './FileUndo.tsx';
 import { FindInFile } from './FindInFile.tsx';
 import { Library, Tool, WorkspaceButton } from './Library.tsx';
 import { FileStrip, TextFile, isMarkdown } from './ProjectFiles.tsx';
@@ -542,6 +543,9 @@ function NotesWindow({
     const unsubscribe = subscribe(adjust);
     // Also accept the unshifted equals key and alternate keyboard layouts.
     function onKeyDown(event: KeyboardEvent) {
+      if ((event.target as Element | null)?.closest?.('.shortcut-field')) {
+        return;
+      }
       const shortcut =
         document.documentElement.dataset.meetingsPlatform === 'darwin'
           ? event.metaKey
@@ -1127,6 +1131,49 @@ function NotesWindow({
     return latestSave.current?.path === path ? latestSave.current.hash : doc.hash;
   };
 
+  const captureStatus = useEffectEvent((path: string): 'clean' | 'dirty' | 'blocked' => {
+    if (fileLock.current || orphanedRecoveryDraft?.path === path || activeDeletedPath === path) {
+      return 'blocked';
+    }
+    if (textPath === path && text.current?.hasUnsavedChanges()) {
+      return 'dirty';
+    }
+    if (readRecoveryDraft(textDraftStorage)?.path === path) {
+      return 'blocked';
+    }
+    if (activePathRef.current === path && editorRef.current?.hasUnsavedChanges()) {
+      return 'dirty';
+    }
+    return readRecoveryDraft()?.path === path ? 'blocked' : 'clean';
+  });
+  const activeCapturePath = useEffectEvent((isText: boolean) =>
+    isText ? textPath : activePathRef.current,
+  );
+  const flushCapture = useEffectEvent(async (path: string) => {
+    if (captureStatus(path) !== 'dirty') {
+      return false;
+    }
+    const ref = textPath === path ? text : editorRef;
+    const editor = ref.current;
+    if (
+      !editor ||
+      !(await editor.flush()) ||
+      activeCapturePath(ref === text) !== path ||
+      captureStatus(path) !== 'clean'
+    ) {
+      return false;
+    }
+    return ref.current?.getVersion?.() ?? false;
+  });
+  useEffect(() => {
+    const prepare = window.meetings?.onCapturePrepare?.(async (path) => captureStatus(path));
+    const flush = window.meetings?.onCaptureFlush?.(flushCapture);
+    return () => {
+      prepare?.();
+      flush?.();
+    };
+  }, []);
+
   const changeFiles = async (action: () => Promise<void>) => {
     if (fileLock.current) {
       throw new Error('Wait for the current file change to finish.');
@@ -1271,9 +1318,17 @@ function NotesWindow({
       applyFolderRename(folder, result.folder);
     });
 
-  const relocate = (path: string, destination: { folder: string } | { name: string }) =>
+  const [jump, setJump] = useState<{ match: string; path: string } | null>(null);
+  const relocate = (
+    path: string,
+    destination: { folder: string } | { name: string },
+    expectedHash?: string,
+  ): Promise<void> =>
     changeFiles(async () => {
       const baseHash = documentHash(path);
+      if (expectedHash && baseHash !== expectedHash) {
+        throw new Error('The note changed after the file operation.');
+      }
       intentionalDocumentDeletionsRef.current.add(path);
       try {
         const result = await manageFile(
@@ -1285,6 +1340,9 @@ function NotesWindow({
           throw new Error('Could not move the note.');
         }
         const next = result.document;
+        if (!expectedHash) {
+          fileUndo.record(path, next.path, next.hash, 'folder' in destination);
+        }
         const covers = { ...prefs.covers };
         if (Object.hasOwn(covers, path) && path !== next.path) {
           covers[next.path] = covers[path];
@@ -1314,6 +1372,8 @@ function NotesWindow({
         intentionalDocumentDeletionsRef.current.delete(path);
       }
     });
+
+  const fileUndo = useFileUndo(root, relocate);
 
   const forgetFiles = (paths: Set<string>, removedFolders: Array<string> = []) => {
     const covers = { ...prefs.covers };
@@ -1634,6 +1694,7 @@ function NotesWindow({
             }
       }
     >
+      {fileUndo.notice}
       {!solo && (
         <>
           <aside
@@ -1956,7 +2017,9 @@ function NotesWindow({
                   )}
                   <DropdownMenu
                     action={(value) => {
-                      if (value === 'commands') {
+                      if (value === 'image') {
+                        editorRef.current?.chooseImage?.();
+                      } else if (value === 'commands') {
                         setDocumentPaletteScope('all');
                       } else {
                         show(value);
@@ -1965,6 +2028,9 @@ function NotesWindow({
                     align="end"
                     items={
                       [
+                        ...(window.meetings?.image
+                          ? ([{ label: 'Insert image…', value: 'image' }] as const)
+                          : []),
                         { label: cover !== null ? 'Change cover' : 'Add cover', value: 'Cover' },
                         { label: 'Share', value: 'Share' },
                         ...(paperTools
@@ -1996,6 +2062,8 @@ function NotesWindow({
             !documentPaletteScope &&
             (textPath || activeDocument) && (
               <FindInFile
+                consume={() => setJump(null)}
+                jump={jump?.path === current ? jump.match : undefined}
                 key={JSON.stringify([
                   textPath,
                   activeDocument?.path,
@@ -2216,7 +2284,10 @@ function NotesWindow({
           onCompleteInterview={handleCompleteInterview}
           onCreate={handleCreateDocument}
           onDeleteDocument={handleDeleteDocument}
-          onNavigate={(path) => void handleNavigate(path)}
+          onNavigate={(path, match) => {
+            setJump(match ? { match, path } : null);
+            void handleNavigate(path);
+          }}
           onToggleAlwaysOnTop={
             window.meetings?.updateWindowAppearance
               ? () =>

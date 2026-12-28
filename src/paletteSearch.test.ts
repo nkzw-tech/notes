@@ -1,6 +1,6 @@
 import { describe, expect, test } from 'vite-plus/test';
 import type { MeetingDocument } from './content.ts';
-import { palettePaths, rankedPaths } from './paletteSearch.ts';
+import { excerptMatches, palettePaths, rankedPaths } from './paletteSearch.ts';
 
 const document = (
   title: string,
@@ -78,4 +78,17 @@ describe('document palette', () => {
   test('matches numbers in the original heading', () => {
     expect(search('31. Ada')[0]?.title).toBe('31. Ada Example');
   });
+});
+
+test('excerpt search is literal, bounded, case insensitive and skips cloud placeholders', () => {
+  const note = {
+    ...documents[0],
+    content: 'Unrelated\n' + 'x'.repeat(200) + ' [first] test\nAnother line',
+  };
+  const pending = { ...documents[1], content: note.content, hash: 'cloud-only' };
+  const notes = new Map([note, pending].map((d) => [d.path, d]));
+  expect([...excerptMatches(notes, '[FIRST]')]).toEqual([
+    [note.path, { after: ' test', before: '…' + 'x'.repeat(41) + ' ', match: '[first]' }],
+  ]);
+  expect(excerptMatches(notes, ' ').size).toBe(0);
 });

@@ -26,21 +26,20 @@ import {
 import { collapsibleGroups, type CollapsibleGroup, type WindowLayout } from './windowLayout.ts';
 import type { Preferences } from './Workspace.tsx';
 
-type FileRow = TreeItem & { empty: boolean; mtimeMs: number; pinned: boolean };
+type FileRow = TreeItem & { empty: boolean; mtimeMs: number };
 type Navigation = {
   current: string;
   onNavigate: (path: string) => void;
 };
 const names = new Intl.Collator(undefined, { numeric: true, sensitivity: 'base' });
 
-function fileRow(doc: MeetingDocument, pinned: boolean): FileRow {
+function fileRow(doc: MeetingDocument): FileRow {
   return {
     detail: doc.heading,
     empty: !/\S/.test(doc.content),
     id: doc.path,
     label: doc.path.slice(doc.path.lastIndexOf('/') + 1),
     mtimeMs: doc.mtimeMs,
-    pinned,
   };
 }
 
@@ -69,13 +68,13 @@ function folderDescription({ documents, folders }: FolderDeletion) {
 function folderTree(
   files: Array<FileRow>,
   directories: ReadonlyArray<string>,
+  pins: ReadonlySet<string>,
   draft: string | null,
   isOpen: (id: string) => boolean,
 ) {
   const roots: Array<TreeItem> = [];
   const folders = new Map<string, Array<TreeItem>>();
-  const pinned = new Set<string>();
-  function branch(directory: string, pin = false) {
+  function branch(directory: string) {
     let items = roots;
     let path = '';
     if (directory) {
@@ -86,9 +85,6 @@ function folderTree(
           children = [];
           folders.set(path, children);
           items.push({ children, id: path, label });
-        }
-        if (pin) {
-          pinned.add(path);
         }
         if (!isOpen(path)) {
           return;
@@ -105,17 +101,14 @@ function folderTree(
     branch(draft)?.push({ children: [], id: newFolderKey(draft), label: 'untitled folder' });
   }
   for (const file of files) {
-    branch(parent(file.id), file.pinned)?.push(file);
-    if (file.pinned) {
-      pinned.add(file.id);
-    }
+    branch(parent(file.id))?.push(file);
   }
   const entries: Array<Entry> = [];
   function visit(items: ReadonlyArray<TreeItem>, level: number) {
     const sorted = [...items].sort(
       (a, b) =>
-        Number(pinned.has(b.id)) - Number(pinned.has(a.id)) ||
         Number(!!b.children) - Number(!!a.children) ||
+        Number(pins.has(b.id)) - Number(pins.has(a.id)) ||
         names.compare(a.label, b.label),
     );
     sorted.forEach((item, index) => {
@@ -187,7 +180,7 @@ export function SidebarFiles({
   const pins = new Set(prefs.pins);
   for (const doc of documents) {
     const { group } = doc;
-    const row = fileRow(doc, pins.has(doc.path));
+    const row = fileRow(doc);
     if (prefs.organized && group !== 'Docs' && enabled(group, prefs.tools)) {
       const section = sections.get(group) ?? [];
       section.push(row);
@@ -203,14 +196,16 @@ export function SidebarFiles({
     const filter = search.toLocaleLowerCase();
     for (const path of textPaths) {
       if (!filter || path.toLocaleLowerCase().includes(filter)) {
-        files.push({ empty: false, id: path, label: leaf(path), mtimeMs: 0, pinned: false });
+        files.push({ empty: false, id: path, label: leaf(path), mtimeMs: 0 });
       }
     }
   }
   if (recent) {
     files.sort(
       (a, b) =>
-        Number(b.pinned) - Number(a.pinned) || b.mtimeMs - a.mtimeMs || names.compare(a.id, b.id),
+        Number(pins.has(b.id)) - Number(pins.has(a.id)) ||
+        b.mtimeMs - a.mtimeMs ||
+        names.compare(a.id, b.id),
     );
   }
   const [openFolders, setOpenFolders] = useState(new Set<string>());
@@ -241,7 +236,7 @@ export function SidebarFiles({
     search
       ? searchFold.query !== search || !searchFold.closed.has(id)
       : openFolders.has(id) || (editing !== id && !!editing?.startsWith(id));
-  const tree = recent ? [] : folderTree(files, search ? [] : directories, draft, isOpen);
+  const tree = recent ? [] : folderTree(files, search ? [] : directories, pins, draft, isOpen);
   const entry = tree.find((row) => row.item.id === current)?.item.id ?? tree[0]?.item.id;
   function reveal(path: string) {
     setOpenFolders((previous) => {

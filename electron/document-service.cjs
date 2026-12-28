@@ -476,6 +476,41 @@ async function manageFile(root, request, trash) {
           }
           await rename(source, target);
         } else {
+          if (request.type === 'move' && current.content.includes('![')) {
+            const { rebaseImageLinks } = await import('./imageLinks.mjs');
+            const content = rebaseImageLinks(current.content, path, next);
+            if (content !== current.content) {
+              // readDocument decodes malformed UTF-8 with replacement characters.
+              // Rewriting is safe only when the bytes round-trip exactly.
+              const original = Buffer.from(current.content, 'utf8');
+              const sourceMatches = () =>
+                readFileSync(resolveDocumentPath(root, path).absolutePath).equals(original);
+              if (!sourceMatches())
+                throw Error('Review the file and its UTF-8 encoding before moving it.');
+              // Publish exclusively before removing the original. If another
+              // editor changed either side, preserve both files for recovery.
+              const moved = await restoreDocumentUnlocked({
+                content,
+                mode: info.mode & 0o777,
+                path: next,
+                root,
+              });
+              const latest = lstatSync(source);
+              if (
+                latest.dev !== info.dev ||
+                latest.ino !== info.ino ||
+                moved.content !== content ||
+                !readFileSync(resolveDocumentPath(root, next).absolutePath).equals(
+                  Buffer.from(content, 'utf8'),
+                ) ||
+                !sourceMatches()
+              )
+                throw Error('The file changed during the move. Both copies were kept.');
+              await unlink(source);
+              await syncDirectory(source);
+              return { document: moved };
+            }
+          }
           // rename() can replace another file. Reserve the new name without clobbering it.
           await link(source, target);
           try {
@@ -626,8 +661,8 @@ const deleteInterview = async ({ path, root }) =>
     });
   });
 
-/** @param {{content: string; path: string; root: string}} request */
-const restoreDocumentUnlocked = async ({ content, path, root }) => {
+/** @param {{content: string; mode?: number; path: string; root: string}} request */
+const restoreDocumentUnlocked = async ({ content, mode = 0o644, path, root }) => {
   if (Buffer.byteLength(content, 'utf8') > MAX_DOCUMENT_BYTES) {
     throw new Error('Document exceeds the 2 MB limit.');
   }
@@ -636,7 +671,7 @@ const restoreDocumentUnlocked = async ({ content, path, root }) => {
     dirname(resolved.absolutePath),
     `.${resolved.path.split('/').at(-1)}.${process.pid}.${randomUUID()}.tmp`,
   );
-  const file = await open(temporaryPath, 'wx', 0o644);
+  const file = await open(temporaryPath, 'wx', mode);
   try {
     await file.writeFile(content, 'utf8');
     await file.sync();

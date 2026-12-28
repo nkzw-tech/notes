@@ -107,6 +107,33 @@ idee "Project notes/Plan.markdown"
 
 From the terminal, each folder opens in its own window. Opening it again brings that window forward. A new project starts with the root README when available and shows visible folders, including empty ones, alongside notes and plain text. Use ⌘P or Ctrl+P to open other text files. Idee leaves your workspace list and the folder contents alone. A single file opens without a sidebar.
 
+### Quick capture
+
+Open **Settings → Quick capture** and choose **Try Quick Capture** to save text, links or images while you work. Paste or drop links, text or an image into the editor. The composer follows the selected file’s open editor or the current window’s editing mode. Pick a workspace and an existing Markdown file like `todo.md`, or create a new note each time. **Append** adds entries at the end. **Prepend** adds them at the top, below any front matter and leading `#` title. If you delete the default file, Idee switches back to **New note**. If the file is temporarily unavailable, choose another destination for that capture. Press ⌘↵ to save or Escape to keep a draft.
+
+Use **File → Quick capture…** in Idee. To capture from any app, turn on **Enable Quick Capture** in Settings and press ⌃⇧N on Mac or Ctrl+Shift+Space on Windows and Linux. Click the shortcut to record a different one. The window starts at the bottom right of the screen with your pointer. Pick another position in the grid.
+
+`idee capture` opens the panel. With text it saves to your configured destination. Pass `--workspace` to capture a new note in another folder. `idee search` searches the current directory unless you specify a folder. Use `idee ./capture` or `idee -- capture` for a path named like a command.
+
+```sh
+idee capture "Take the coastal train" --workspace ./Trips
+idee append Trips/Weekend.md "Stay for sunset."
+git diff --stat | idee append release.md
+idee search "sunset" --workspace ./Trips --json
+```
+
+When creating a new note, Idee uses the first line as the filename and adds a suffix if the name is taken. Append needs an existing Markdown file. Relative paths start in the current directory or in the folder passed to `--workspace`. Idee checks for unsaved edits in open windows, preserves the original text and skips formatting. Download cloud-only files before appending.
+
+Both commands print the saved path after the local write succeeds. Search prints `path:line: excerpt` for each matching line and exits with code 1 for no matches. Errors go to standard error with exit code 2. Use `--json` for structured results. If a write loses its reply, repeat the same command and input with the `--id` shown in the error so Idee can check the previous write before retrying.
+
+### Finding and organizing notes
+
+Quick open also searches the contents of downloaded Markdown notes in your workspace. Choose a highlighted excerpt to jump to the passage. After a file move or rename, choose **Undo** in the notification or press ⌘Z outside a text field. If the file changed or another file now occupies its old path, Idee leaves both alone.
+
+Paste an image into a workspace note or choose **Insert image…** in the note menu. Idee copies it into an adjacent `assets` folder and writes a relative Markdown link. Keep that folder with your notes when copying them elsewhere.
+
+On iPhone, share text, a web link or a picture to Idee. The share sheet queues it privately on that device. Open the destination workspace in Idee to finish saving it.
+
 To work in the same window, drag one or more folders into Idee or choose **File → Add Folder to Window…**. Each folder has its own sidebar tree. Use its menu to show only open files, change how Markdown opens, open a separate window or close the folder. Closing a folder saves pending edits and removes its tabs without deleting any files. These folders belong to the window and stay out of your workspace list. A Git repository can still be a regular notes workspace.
 
 On desktop, use **Quick open** (⌘P or Ctrl+P) to find a file across the window by name, path or workspace note title. Opening a file from the sidebar or Quick open adds a tab to the toolbar. Reopening the same file selects its tab. Open files outside the folder tree appear separately in the sidebar. Switch tabs with Ctrl+Tab and close a tab with ⌘W or Ctrl+W. You can also keep the note beside the code.
