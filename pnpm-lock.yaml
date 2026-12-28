@@ -119,6 +119,9 @@ overrides:
   vite: npm:@voidzero-dev/vite-plus-core@^0.3.2
   vite-plus>vitest: 5.0.0
 
+patchedDependencies:
+  '@codemirror/lang-markdown@6.5.3': e1c69b4c1c26be05f7a1df232c4f412b5d519571d7cd6865c9815341409de6b7
+
 importers:
 
   .:
@@ -5137,7 +5140,7 @@ snapshots:
       '@codemirror/language': 6.13.1
       '@lezer/json': 1.0.3
 
-  '@codemirror/lang-markdown@6.5.3':
+  '@codemirror/lang-markdown@6.5.3(patch_hash=e1c69b4c1c26be05f7a1df232c4f412b5d519571d7cd6865c9815341409de6b7)':
     dependencies:
       '@codemirror/autocomplete': 6.20.4
       '@codemirror/lang-html': 6.4.12
@@ -6093,7 +6096,7 @@ snapshots:
       '@codemirror/lang-html': 6.4.12
       '@codemirror/lang-javascript': 6.2.5
       '@codemirror/lang-json': 6.0.2
-      '@codemirror/lang-markdown': 6.5.3
+      '@codemirror/lang-markdown': 6.5.3(patch_hash=e1c69b4c1c26be05f7a1df232c4f412b5d519571d7cd6865c9815341409de6b7)
       '@codemirror/lang-python': 6.2.1
       '@codemirror/lang-rust': 6.0.2
       '@codemirror/lang-sql': 6.10.0

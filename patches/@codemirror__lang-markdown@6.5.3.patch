@@ -1,0 +1,44 @@
+diff --git a/dist/index.cjs b/dist/index.cjs
+index 5af4835f7fc0fbf88c8860aecf5acdcb3434f40c..9dadf8c971b7d877253a9bd07b2492b6147a0d08 100644
+--- a/dist/index.cjs
++++ b/dist/index.cjs
+@@ -274,7 +274,7 @@ const insertNewlineContinueMarkupCommand = (config = {}) => ({ state: state$1, d
+         while (from > line.from && /\s/.test(line.text.charAt(from - line.from - 1)))
+             from--;
+         insert = normalizeIndent(insert, state$1);
+-        if (nonTightList(inner.node, state$1.doc))
++        if (config.nonTightLists !== false && nonTightList(inner.node, state$1.doc))
+             insert = blankLine(context, state$1, line) + state$1.lineBreak + insert;
+         changes.push({ from, to: pos, insert: state$1.lineBreak + insert });
+         return { range: state.EditorSelection.cursor(from + insert.length + 1), changes };
+@@ -295,7 +295,7 @@ The command does nothing in non-Markdown context, so it should
+ not be used as the only binding for Enter (even in a Markdown
+ document, HTML and code regions might use a different language).
+ */
+-const insertNewlineContinueMarkup = insertNewlineContinueMarkupCommand();
++const insertNewlineContinueMarkup = insertNewlineContinueMarkupCommand({ nonTightLists: false });
+ function isMark(node) {
+     return node.name == "QuoteMark" || node.name == "ListMark";
+ }
+diff --git a/dist/index.js b/dist/index.js
+index 8738513b24ef37db869e0b9c1072952c620f40d4..fc2a36bf0aa90346d4f97aa0040bb838db400649 100644
+--- a/dist/index.js
++++ b/dist/index.js
+@@ -272,7 +272,7 @@ const insertNewlineContinueMarkupCommand = (config = {}) => ({ state, dispatch }
+         while (from > line.from && /\s/.test(line.text.charAt(from - line.from - 1)))
+             from--;
+         insert = normalizeIndent(insert, state);
+-        if (nonTightList(inner.node, state.doc))
++        if (config.nonTightLists !== false && nonTightList(inner.node, state.doc))
+             insert = blankLine(context, state, line) + state.lineBreak + insert;
+         changes.push({ from, to: pos, insert: state.lineBreak + insert });
+         return { range: EditorSelection.cursor(from + insert.length + 1), changes };
+@@ -293,7 +293,7 @@ The command does nothing in non-Markdown context, so it should
+ not be used as the only binding for Enter (even in a Markdown
+ document, HTML and code regions might use a different language).
+ */
+-const insertNewlineContinueMarkup = /*@__PURE__*/insertNewlineContinueMarkupCommand();
++const insertNewlineContinueMarkup = /*@__PURE__*/insertNewlineContinueMarkupCommand({ nonTightLists: false });
+ function isMark(node) {
+     return node.name == "QuoteMark" || node.name == "ListMark";
+ }

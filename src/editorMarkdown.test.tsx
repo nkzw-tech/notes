@@ -1,5 +1,6 @@
 import { readFileSync } from 'node:fs';
 // @vitest-environment jsdom
+import { EditorView, runScopeHandlers } from '@codemirror/view';
 import { MarkdownEditor } from '@nkzw/design-editor';
 import { MarkdownSource } from '@nkzw/design-editor/source';
 import { act } from 'react';
@@ -115,3 +116,38 @@ test('Markdown source permits italic emphasis in Fira Code and leaves literal te
     container.remove();
   }
 });
+
+test.each([
+  ['* One', '\n\n* Two', '* ', '\n\n* Two'],
+  ['* One\n\n* Two', '', '* ', ''],
+  ['- [x] One', '\n\n- [ ] Two', '- [ ] ', '\n\n- [ ] Two'],
+  ['1. One', '\n\n2. Two', '2. ', '\n\n3. Two'],
+  ['* One', '', '* ', ''],
+])(
+  'source continues %j directly below and exits an empty item (suffix %j)',
+  async (line, suffix, marker, remaining) => {
+    const container = document.createElement('div');
+    document.body.append(container);
+    const root = createRoot(container);
+    const before = '# Packing list\n\n' + line;
+    try {
+      await act(async () => root.render(<MarkdownSource value={before + suffix} />));
+      const view = EditorView.findFromDOM(container.querySelector('.cm-content')!)!;
+      view.dispatch({ selection: { anchor: before.length } });
+      const enter = () =>
+        act(() => {
+          expect(
+            runScopeHandlers(view, new KeyboardEvent('keydown', { key: 'Enter' }), 'editor'),
+          ).toBe(true);
+        });
+      await enter();
+      expect(view.state.sliceDoc()).toBe(before + '\n' + marker + remaining);
+      expect(view.state.selection.main.head).toBe(before.length + 1 + marker.length);
+      await enter();
+      expect(view.state.sliceDoc()).toBe(before + '\n' + suffix);
+    } finally {
+      await act(async () => root.unmount());
+      container.remove();
+    }
+  },
+);

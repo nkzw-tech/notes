@@ -1,13 +1,7 @@
 ## What’s new
 
-- Press ⌘N on Mac or Ctrl+N on Windows and Linux to create a note and edit its filename in the sidebar. Add Shift to open a new window.
-- Save text, links or images from any app with Quick Capture. Choose a shortcut in Settings and send each capture to a new note or an existing file.
-- Paste images into Markdown notes. Idee saves each image beside the note in an `assets` folder and inserts a relative link.
-- Search inside downloaded notes with Quick open, jump to matching passages and undo file moves and renames.
-- Follow links in both editors, pin and reorder tabs, and navigate headings with the table of contents.
-- Capture, append and search from the terminal with [the Idee CLI](https://github.com/nkzw-tech/idee/tree/idee-v1.1.0#quick-capture).
-
-Use [`@nkzw/idee-editor`](https://www.npmjs.com/package/@nkzw/idee-editor) to bring the Markdown editor and file tabs into a React app.
+- In Markdown source, Enter adds the next bullet, checkbox or numbered item directly below the current one. Existing blank lines stay in place.
+- Press Enter on an empty item to leave the list or move up one level in a nested list.
 
 ## Install Idee
 

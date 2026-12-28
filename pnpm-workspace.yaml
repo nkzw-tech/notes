@@ -26,3 +26,5 @@ peerDependencyRules:
   allowedVersions:
     vite: '*'
     vitest: '*'
+patchedDependencies:
+  '@codemirror/lang-markdown@6.5.3': patches/@codemirror__lang-markdown@6.5.3.patch
