@@ -143,6 +143,65 @@ describe('Electron document service', () => {
     await expect(readFile(join(root, path))).rejects.toMatchObject({ code: 'ENOENT' });
   });
 
+  test('reviews every attachment before sending the whole folder to Trash once', async () => {
+    const root = await createWorkspace();
+    const folder = 'assets';
+    const directory = join(root, folder);
+    await mkdir(directory);
+    await writeFile(join(directory, '.DS_Store'), 'Finder metadata');
+    const trash = vi.fn(async () => {});
+    const plan = { documents: [], folder, folders: [folder] };
+    const check = async () => {
+      const preview = await manageFile(root, { ...plan, type: 'checkDeleteFolder' }, trash);
+      if (!('folder' in preview)) throw Error('Expected a folder');
+      return preview.extras;
+    };
+    expect(await check()).toBeUndefined();
+    const photo = join(directory, 'photo.PNG');
+    await writeFile(photo, 'Fictional attachment');
+    const snapshot = await readWorkspaceFiles(root);
+    expect(snapshot.folders).toContain(folder);
+    expect(snapshot.documents.some(({ path }) => path.startsWith('assets/'))).toBe(false);
+    const extras = await check();
+    expect(extras).toMatchObject({ images: 1, files: 0, pdfs: 0 });
+    const remove = { ...plan, extras, type: 'deleteFolder' as const };
+    await expect(manageFile(root, { ...remove, extras: undefined }, trash)).rejects.toThrow(
+      'folder changed',
+    );
+    await writeFile(photo, 'A replacement with the same name');
+    await expect(manageFile(root, remove, trash)).rejects.toThrow('folder changed');
+    await mkdir(join(directory, 'Exports'));
+    plan.folders.push('assets/Exports');
+    await writeFile(join(directory, 'Exports', 'cover.jpg'), 'A cover');
+    await writeFile(join(directory, 'Exports', 'map.PDF'), 'A map');
+    await writeFile(join(directory, 'index.txt'), 'An index');
+    const reviewed = await check();
+    expect(reviewed).toMatchObject({ images: 2, files: 1, pdfs: 1 });
+    expect(trash).not.toHaveBeenCalled();
+    await manageFile(root, { ...remove, extras: reviewed }, trash);
+    expect(trash).toHaveBeenCalledExactlyOnceWith(directory);
+  });
+
+  test('a desktop review never authorizes permanent deletion or following a link', async () => {
+    const root = await createWorkspace();
+    const folder = 'assets';
+    await mkdir(join(root, folder));
+    const photo = join(root, folder, 'photo.png');
+    await writeFile(photo, 'Fictional attachment');
+    const plan = { documents: [], folder, folders: [folder], type: 'checkDeleteFolder' as const };
+    const trash = vi.fn(async () => {});
+    const preview = await manageFile(root, plan, trash);
+    if (!('extras' in preview)) throw Error('Expected an attachment');
+    await expect(manageFile(root, plan)).rejects.toThrow('photo.png');
+    await expect(
+      manageFile(root, { ...plan, type: 'deleteFolder', extras: preview.extras }),
+    ).rejects.toThrow('photo.png');
+    await symlink(await createWorkspace(), join(root, folder, 'Alias'), 'junction');
+    await expect(manageFile(root, plan, trash)).rejects.toThrow('Alias');
+    expect(trash).not.toHaveBeenCalled();
+    expect(await readFile(photo, 'utf8')).toBe('Fictional attachment');
+  });
+
   test('trashes a confirmed folder once and guards the root, linked paths and unreviewed contents', async () => {
     const root = await createWorkspace();
     const path = 'docs/todo.md';

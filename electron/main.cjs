@@ -25,6 +25,7 @@ const {
   createWorkspaceDocument,
   deleteDocument,
   deleteInterview,
+  folderPrefix,
   formatDocumentContent,
   isWorkspaceRoot,
   manageFile,
@@ -832,6 +833,13 @@ ipcMain.handle('meetings:cloud', async (event, path, action) => {
 ipcMain.handle('meetings:share', async (event, path, reveal = false) => {
   const session = sessionForSender(event.sender);
   const root = session.documentRoot(path);
+  if (reveal && path.endsWith('/')) {
+    const folder = path.slice(0, -1);
+    if (!folder) throw Error('Choose a folder inside this workspace.');
+    folderPrefix(root, folder);
+    shell.showItemInFolder(join(root, folder));
+    return;
+  }
   if (reveal && isSidebarText(path)) {
     const files = await session.textIndex();
     if (session !== sessionForSender(event.sender) || !files.has(path)) {
@@ -871,6 +879,7 @@ ipcMain.handle('meetings:manage-file', async (event, request) => {
   const result = await manageFile(session.requireWorkspaceRoot(), request, (path) =>
     shell.trashItem(path),
   );
+  if (request.type === 'checkDeleteFolder') return result;
   if ('document' in result) {
     session.rememberWrite(result.document);
     session.publishSavedDocument(result.document, event.sender);

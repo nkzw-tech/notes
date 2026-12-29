@@ -251,7 +251,9 @@ export const completeInterview = async (path: string) => {
 
 export type FileRequest = import('../electron/document-service.cjs').FileRequest;
 export type FolderDeletion = Extract<FileRequest, { type: 'deleteFolder' }>;
-export type FileResult = { document: StoredDocument } | { folder: string };
+export type FileResult = Awaited<
+  ReturnType<typeof import('../electron/document-service.cjs').manageFile>
+>;
 
 export async function manageFile(request: FileRequest): Promise<FileResult> {
   if (window.meetings?.manageFile) {

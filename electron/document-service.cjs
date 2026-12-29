@@ -18,6 +18,7 @@ const {
 const {
   open,
   link,
+  lstat,
   mkdir,
   readdir,
   readFile,
@@ -308,12 +309,14 @@ function folderPrefix(root, folder) {
 }
 
 /**
- * @typedef {{type:'deleteFolder';folder:string;folders:string[];documents:Array<{path:string;hash:string}>}} FolderDeletion
+ * @typedef {{folder:string;folders:string[];documents:Array<{path:string;hash:string}>}} FolderContents
+ * @typedef {{images:number;pdfs:number;files:number;version:string}} FolderExtras
+ * @typedef {(FolderContents & {type:'deleteFolder'; extras?:FolderExtras}) | (FolderContents & {type:'checkDeleteFolder'})} FolderDeletion
  * @param {string} root
  * @param {FolderDeletion} plan
  * @param {((file:string)=>Promise<void>) | undefined} trash
  */
-async function removeNoteFolder(root, plan, trash) {
+async function handleFolderDeletion(root, plan, trash) {
   const { folder, folders, documents } = plan;
   if (!folder || !Array.isArray(folders) || !Array.isArray(documents))
     throw new Error('Choose a folder.');
@@ -322,6 +325,65 @@ async function removeNoteFolder(root, plan, trash) {
   const paths = [...hashes.keys()].sort();
   if (paths.some((path) => !path.startsWith(prefix) || normalizeDocumentPath(path) !== path)) {
     throw new Error('Choose files inside this folder.');
+  }
+  // Check names before asking for confirmation. Repeat under the write locks
+  // with hashes at deletion time, even if a client skips the preview.
+  async function verifyContents() {
+    const changed = 'The folder changed. Review its contents before deleting it.';
+    const pending = new Set(folders);
+    const remaining = new Set(paths);
+    const directories = [folder];
+    const extras = { files: 0, images: 0, pdfs: 0, version: '' };
+    // Fingerprint metadata without reading or downloading the attachments.
+    const versions = [];
+    for (const directory of directories) {
+      if (!pending.delete(directory)) throw new Error(changed);
+      folderPrefix(root, directory);
+      for (const entry of await readdir(resolve(root, directory), { withFileTypes: true })) {
+        const path = directory + '/' + entry.name;
+        if (entry.isDirectory() && visibleDirectory(entry.name)) {
+          directories.push(path);
+        } else if (entry.isFile() && normalizeDocumentPath(path) === path) {
+          if (!remaining.delete(path)) throw new Error(changed);
+          if (plan.type === 'deleteFolder') {
+            checkCloudWrite(resolveDocumentPath(root, path).absolutePath);
+            if ((await readDocument(root, path)).hash !== hashes.get(path))
+              throw new Error(changed);
+          }
+        } else if (trash && entry.isFile()) {
+          if (entry.name === '.DS_Store') continue;
+          const file = resolve(root, path);
+          const info = await lstat(file, { bigint: true });
+          if (!info.isFile()) throw new Error(changed);
+          if (plan.type === 'deleteFolder') checkCloudWrite(file);
+          versions.push(
+            JSON.stringify([
+              path,
+              String(info.ino),
+              String(info.size),
+              String(info.ctimeNs),
+              String(info.mtimeNs),
+            ]),
+          );
+          if (/\.(?:avif|bmp|gif|heic|heif|ico|jpe?g|png|svg|tiff?|webp)$/i.test(path))
+            extras.images++;
+          else if (/\.pdf$/i.test(path)) extras.pdfs++;
+          else extras.files++;
+        } else {
+          throw new Error('Move “' + path.slice(prefix.length) + '” out of this folder first.');
+        }
+      }
+    }
+    if (pending.size || remaining.size) throw new Error(changed);
+    folderPrefix(root, folder);
+    if (versions.length) extras.version = hashContent(JSON.stringify(versions.sort()));
+    if (plan.type === 'deleteFolder' && extras.version !== (plan.extras?.version ?? ''))
+      throw new Error(changed);
+    return { directories, extras: versions.length ? extras : undefined };
+  }
+  if (plan.type === 'checkDeleteFolder') {
+    const { extras } = await verifyContents();
+    return extras ? { folder, extras } : { folder };
   }
   // Take the same locks, in the same order, as moves and saves in other windows.
   /** @param {number} index @returns {Promise<void>} */
@@ -336,28 +398,7 @@ async function removeNoteFolder(root, plan, trash) {
       if (linked)
         throw new Error('Remove references in ' + linked.path + ' before deleting this folder.');
     }
-    const changed = 'The folder changed. Review its contents before deleting it.';
-    const pending = new Set(folders);
-    const remaining = new Set(paths);
-    const directories = [folder];
-    for (const directory of directories) {
-      if (!pending.delete(directory)) throw new Error(changed);
-      folderPrefix(root, directory);
-      for (const entry of await readdir(resolve(root, directory), { withFileTypes: true })) {
-        const path = directory + '/' + entry.name;
-        if (entry.isDirectory() && visibleDirectory(entry.name)) {
-          directories.push(path);
-        } else if (entry.isFile() && normalizeDocumentPath(path) === path) {
-          checkCloudWrite(resolveDocumentPath(root, path).absolutePath);
-          if (!remaining.delete(path) || (await readDocument(root, path)).hash !== hashes.get(path))
-            throw new Error(changed);
-        } else if (!(trash && entry.isFile() && entry.name === '.DS_Store')) {
-          throw new Error('This folder contains items outside Idee. Move those items first.');
-        }
-      }
-    }
-    if (pending.size || remaining.size) throw new Error(changed);
-    folderPrefix(root, folder);
+    const { directories } = await verifyContents();
     if (trash) {
       await trash(resolve(root, folder));
     } else {
@@ -368,6 +409,7 @@ async function removeNoteFolder(root, plan, trash) {
     await syncDirectory(resolve(root, folder));
   }
   await removeLocked(0);
+  return { folder };
 }
 
 /**
@@ -377,12 +419,11 @@ async function removeNoteFolder(root, plan, trash) {
  * @param {string} root
  * @param {FileRequest} request
  * @param {(path:string)=>Promise<void>} [trash]
- * @returns {Promise<{document: StoredDocument} | {folder: string}>}
+ * @returns {Promise<{document: StoredDocument} | {folder: string;extras?:FolderExtras}>}
  */
 async function manageFile(root, request, trash) {
-  if (request.type === 'deleteFolder') {
-    await removeNoteFolder(root, request, trash);
-    return { folder: request.folder };
+  if (request.type === 'deleteFolder' || request.type === 'checkDeleteFolder') {
+    return handleFolderDeletion(root, request, trash);
   }
   if (request.type === 'create') {
     const prefix = folderPrefix(root, request.folder);
@@ -769,6 +810,7 @@ module.exports = {
   createWorkspaceDocument,
   deleteDocument,
   deleteInterview,
+  folderPrefix,
   formatDocumentContent,
   hashContent,
   isWorkspaceRoot,

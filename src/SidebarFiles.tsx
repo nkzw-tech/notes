@@ -1,6 +1,7 @@
 import {
   accents,
   type Accent,
+  Button,
   Dialog,
   Disclosure,
   DropdownMenu,
@@ -51,16 +52,23 @@ const parent = (id: string) => id.slice(0, Math.max(0, id.lastIndexOf('/')));
 const leaf = (id: string) => id.slice(id.lastIndexOf('/') + 1);
 const newFolderKey = (folder: string) => (folder ? folder + '/' : '') + '.new/';
 
-function folderDescription({ documents, folders }: FolderDeletion) {
-  const items = [];
-  const count = documents.length;
-  if (count) {
-    items.push(count + (count === 1 ? ' note' : ' notes'));
+function folderDescription({ documents, extras, folders }: FolderDeletion) {
+  const items: Array<string> = [];
+  const add = (count: number, label: string) => {
+    if (count) {
+      items.push(count + ' ' + label + (count === 1 ? '' : 's'));
+    }
+  };
+  add(documents.length, 'note');
+  if (extras) {
+    add(extras.images, 'image');
+    add(extras.pdfs, 'PDF');
+    add(extras.files, items.length ? 'other file' : 'file');
   }
-  if (folders.length > 1) {
-    items.push(folders.length - 1 + (folders.length === 2 ? ' subfolder' : ' subfolders'));
-  }
-  const folder = items.length ? 'the folder and its ' + items.join(' and ') : 'this empty folder';
+  add(folders.length - 1, 'subfolder');
+  const folder = items.length
+    ? 'the folder and its ' + new Intl.ListFormat('en').format(items)
+    : 'this folder';
   return window.meetings
     ? 'This moves ' + folder + ' to the Trash.'
     : 'This permanently deletes ' + folder + '.';
@@ -216,9 +224,16 @@ export function SidebarFiles({
     | { folder: string; path: string }
     | { document: MeetingDocument; folder?: never; path: string }
     | { folder?: never; path: string; plan: FolderDeletion }
+    | { folder?: never; issue: string; path: string }
     | null
   >(null);
   const [problem, setProblem] = useState<string | null>(null);
+  const closeDialog = (open: boolean) => {
+    if (!open) {
+      confirm(null);
+      setProblem(null);
+    }
+  };
   const deleting = confirmation && 'document' in confirmation ? confirmation.document : null;
   const needsDownload = deleting?.hash === 'cloud-only';
   const [drop, setDrop] = useState<string | null>(null);
@@ -765,11 +780,11 @@ export function SidebarFiles({
                     className="deleteFile"
                     onClick={() => {
                       setMenu(null);
+                      const path = menu.id.slice(0, -1);
                       setProblem(null);
-                      run(
-                        prepareDeleteFolder(menu.id.slice(0, -1)).then((plan) =>
-                          confirm({ path: plan.folder, plan }),
-                        ),
+                      void prepareDeleteFolder(path).then(
+                        (plan) => confirm({ path, plan }),
+                        (error) => confirm({ issue: fileError(error), path }),
                       );
                     }}
                   >
@@ -832,7 +847,39 @@ export function SidebarFiles({
           )}
         </DropdownMenu>
       )}
-      {confirmation && (
+      {confirmation && 'issue' in confirmation && (
+        <Dialog
+          className="noteDialog"
+          description={confirmation.issue}
+          footer={
+            <>
+              <Button onClick={() => closeDialog(false)}>Close</Button>
+              {window.meetings?.share && !touch && (
+                <Button
+                  action={async () => {
+                    try {
+                      await window.meetings!.share!(confirmation.path + '/', true);
+                      closeDialog(false);
+                    } catch (error) {
+                      setProblem(fileError(error));
+                    }
+                  }}
+                  variant="primary"
+                >
+                  {fileManagerLabel()}
+                </Button>
+              )}
+            </>
+          }
+          onOpenChange={closeDialog}
+          open
+          size="small"
+          title={'Can’t delete folder “' + leaf(confirmation.path) + '”'}
+        >
+          {problem && <div role="alert">{problem}</div>}
+        </Dialog>
+      )}
+      {confirmation && !('issue' in confirmation) && (
         <Dialog
           action={async () => {
             try {
@@ -854,7 +901,11 @@ export function SidebarFiles({
                 reveal(confirmation.folder + '/');
               }
             } catch (error) {
-              setProblem(fileError(error));
+              if ('plan' in confirmation) {
+                confirm({ issue: fileError(error), path: confirmation.path });
+              } else {
+                setProblem(fileError(error));
+              }
               return false;
             }
           }}
@@ -883,15 +934,13 @@ export function SidebarFiles({
                 <span role="status">{needsDownload ? 'Starting download…' : 'Deleting…'}</span>
               </span>
             ) : 'plan' in confirmation ? (
-              folderDescription(confirmation.plan)
+              <span className="deleteMessage">
+                <span>{folderDescription(confirmation.plan)}</span>
+                <span role="status">Deleting…</span>
+              </span>
             ) : undefined
           }
-          onOpenChange={(open) => {
-            if (!open) {
-              confirm(null);
-              setProblem(null);
-            }
-          }}
+          onOpenChange={closeDialog}
           open
           size="small"
           title={

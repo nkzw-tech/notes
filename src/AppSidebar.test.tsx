@@ -3,7 +3,7 @@
 import { act, useImperativeHandle } from 'react';
 import { createRoot, type Root } from 'react-dom/client';
 import { afterEach, beforeEach, expect, test, vi } from 'vite-plus/test';
-import type { WorkspaceSnapshot } from './documentApi.ts';
+import type { FolderDeletion, WorkspaceSnapshot } from './documentApi.ts';
 import type { EditableMarkdownHandle } from './EditableMarkdown.tsx';
 
 const { flush, formatAndSave } = vi.hoisted(() => ({
@@ -116,6 +116,119 @@ async function openDelete(placeholder = false) {
   )!;
   return { cloud, confirm, remove, row };
 }
+
+async function openFolderDelete(
+  blocked: 'before' | 'after' | null,
+  extras?: FolderDeletion['extras'],
+) {
+  width = 1180;
+  flush.mockResolvedValue(true);
+  const share = vi.fn().mockResolvedValue(undefined);
+  const manageFile = vi.fn(async ({ type }) => {
+    if (blocked && type === (blocked === 'before' ? 'checkDeleteFolder' : 'deleteFolder')) {
+      throw new Error('The folder changed. Review its contents before deleting it.');
+    }
+    return { extras, folder: 'assets' };
+  });
+  vi.stubGlobal('meetings', {
+    manageFile,
+    onChooseWorkspaceRequested: vi.fn(),
+    onCloseBlocked: vi.fn(),
+    share,
+  });
+  await act(async () =>
+    root.render(<App initialWorkspace={{ ...workspace, folders: ['assets'] }} />),
+  );
+  const row = document.querySelector('[data-entry="assets/"]')!;
+  await act(async () => row.dispatchEvent(new MouseEvent('contextmenu', { bubbles: true })));
+  await act(async () => document.querySelector<HTMLButtonElement>('.deleteFile')!.click());
+  expect(manageFile).toHaveBeenCalledExactlyOnceWith({
+    documents: [],
+    folder: 'assets',
+    folders: ['assets'],
+    type: 'checkDeleteFolder',
+  });
+  return { manageFile, row, share };
+}
+
+const folderAction = () =>
+  document.querySelector<HTMLButtonElement>('.noteDialog .nkzw-dialog-footer button:last-child')!;
+
+test.each(['before', 'after'] as const)(
+  'a change detected %s confirmation replaces Delete with a way to inspect the folder',
+  async (when) => {
+    const { manageFile, row, share } = await openFolderDelete(when);
+    if (when === 'after') {
+      expect(folderAction().textContent).toBe('Delete');
+      await act(async () => folderAction().click());
+    }
+    const dialog = document.querySelector('.noteDialog')!;
+    expect(dialog.textContent).toContain('The folder changed');
+    expect(dialog.textContent).not.toContain('empty folder');
+    expect(dialog.textContent).not.toContain('Trash');
+    expect(folderAction().textContent).toMatch(/^Open in /);
+    await act(async () => folderAction().click());
+    expect(share).toHaveBeenCalledExactlyOnceWith('assets/', true);
+    expect(manageFile).toHaveBeenCalledTimes(when === 'after' ? 2 : 1);
+    expect(row.isConnected).toBe(true);
+    expect(document.querySelector('.noteDialog')).toBeNull();
+  },
+);
+
+test.each([
+  [{ files: 0, images: 14, pdfs: 0 }, '14 images'],
+  [{ files: 2, images: 1, pdfs: 1 }, '1 image, 1 PDF, and 2 other files'],
+] as const)('confirms the reviewed folder contents with %s', async (counts, expected) => {
+  const extras = { ...counts, version: 'reviewed' };
+  const { manageFile, row } = await openFolderDelete(null, extras);
+  expect(document.querySelector('.deleteMessage')?.textContent).toContain(
+    'This moves the folder and its ' + expected + ' to the Trash.',
+  );
+  expect(folderAction().textContent).toBe('Delete');
+  expect(row.isConnected).toBe(true);
+  await act(async () => folderAction().click());
+  expect(manageFile).toHaveBeenCalledTimes(2);
+  expect(manageFile).toHaveBeenLastCalledWith({
+    documents: [],
+    extras,
+    folder: 'assets',
+    folders: ['assets'],
+    type: 'deleteFolder',
+  });
+  expect(row.isConnected).toBe(false);
+  expect(document.querySelector('.noteDialog')).toBeNull();
+});
+
+test('cancelling a reviewed folder leaves it in the sidebar', async () => {
+  const { manageFile, row } = await openFolderDelete(null, {
+    files: 0,
+    images: 1,
+    pdfs: 0,
+    version: 'reviewed',
+  });
+  await act(async () =>
+    document
+      .querySelector<HTMLButtonElement>('.noteDialog .nkzw-dialog-footer button:first-child')!
+      .click(),
+  );
+  expect(manageFile).toHaveBeenCalledTimes(1);
+  expect(row.isConnected).toBe(true);
+  expect(document.querySelector('.noteDialog')).toBeNull();
+});
+
+test('an empty folder is removed only after confirmation', async () => {
+  const { manageFile, row } = await openFolderDelete(null);
+  expect(row.isConnected).toBe(true);
+  await act(async () => folderAction().click());
+  expect(manageFile).toHaveBeenLastCalledWith({
+    documents: [],
+    folder: 'assets',
+    folders: ['assets'],
+    type: 'deleteFolder',
+  });
+  expect(row.isConnected).toBe(false);
+  expect(document.querySelector('.noteDialog')).toBeNull();
+});
 
 test('deleting a local draft waits for saving but not for unrelated iCloud downloads', async () => {
   const { confirm, remove, row } = await openDelete();

@@ -1392,11 +1392,11 @@ function NotesWindow({
     });
   };
   const prepareDeleteFolder = async (folder: string): Promise<FolderDeletion> => {
-    if (!(await (editorRef.current?.flush() ?? true))) {
+    if (!(await flushText()) || !(await (editorRef.current?.flush() ?? true))) {
       throw new Error('Resolve the current save issue before deleting a folder.');
     }
     const prefix = folder + '/';
-    return {
+    const plan: FolderDeletion = {
       documents: documentsRef.current
         .filter((doc) => doc.path.startsWith(prefix))
         .map(({ hash, path }) => ({
@@ -1407,6 +1407,13 @@ function NotesWindow({
       folders: [folder, ...folders.filter((dir) => dir.startsWith(prefix))],
       type: 'deleteFolder',
     };
+    if (!window.meetings?.isIOS) {
+      const preview = await manageFile({ ...plan, type: 'checkDeleteFolder' });
+      if ('extras' in preview && preview.extras) {
+        plan.extras = preview.extras;
+      }
+    }
+    return plan;
   };
   const deleteFolder = (plan: FolderDeletion) =>
     changeFiles(async () => {
@@ -1419,9 +1426,14 @@ function NotesWindow({
         forgetFiles(paths, plan.folders);
         const active = activePathRef.current;
         const remaining = documentsRef.current.filter((doc) => !paths.has(doc.path));
-        setFolders((current) =>
-          current.filter((dir) => dir !== plan.folder && !dir.startsWith(plan.folder + '/')),
-        );
+        const outside = (path: string) => !path.startsWith(plan.folder + '/');
+        setFolders((current) => current.filter((dir) => dir !== plan.folder && outside(dir)));
+        setTextPaths((current) => new Set([...current].filter(outside)));
+        setTabs((current) => current.filter(outside));
+        if (textPath && !outside(textPath)) {
+          setTextPath(null);
+          setCompanion(false);
+        }
         setDocuments((current) => current.filter((doc) => !paths.has(doc.path)));
         if (active && paths.has(active)) {
           setDeletedActivePath(null);
