@@ -424,6 +424,79 @@ function deliver(work, mode, version, resume, contact, signingKey) {
   }
 }
 
+function updateIOS(work, version, resume, signingKey) {
+  if (
+    version !== '1.1.1' ||
+    process.env.GITHUB_REF !== 'refs/heads/main' ||
+    process.env.RELEASE_TAG
+  ) {
+    throw Error('Only the main branch can replace Idee 1.1.1.');
+  }
+  const app = ['--app', '6852452002'];
+  const ios = [...app, '--platform', 'IOS'];
+  const selector = [...ios, '--version', version];
+  const lookup = () => {
+    const response = asc('versions', 'list', ...selector, '--include', 'build');
+    const current = response.data.find(
+      (v) => v.attributes.versionString === version && v.attributes.platform === 'IOS',
+    );
+    if (!current) throw Error('Missing Idee 1.1.1.');
+    const state = current.attributes.appVersionState || current.attributes.appStoreState;
+    const attached = current.relationships?.build?.data?.id;
+    const build = response.included?.find(
+      (b) => b.type === 'builds' && (!attached || attached === b.id),
+    );
+    const number = build?.attributes.version;
+    report('Idee 1.1.1 (' + number + '): ' + state + ', ' + current.attributes.releaseType + '.');
+    return { id: current.id, number, state };
+  };
+  const waiting = (state) => state === 'WAITING_FOR_REVIEW';
+  const original = lookup();
+  if (!resume && (original.number !== '12' || !waiting(original.state))) {
+    report('No change to the submission.');
+    return;
+  }
+
+  const next =
+    resume ||
+    String(
+      asc('builds', 'next-build-number', ...selector, '--initial-build-number', '13')
+        .nextBuildNumber,
+    );
+  if (next !== '13') throw Error('Unexpected replacement number: ' + next);
+
+  if (!resume) {
+    const ipa = sign(work, archive(work, version, next), signingKey);
+    run('asc', 'builds', 'upload', ...app, '--ipa', ipa, '--wait');
+  }
+  const build = asc(
+    'builds',
+    'info',
+    ...selector,
+    '--build-number',
+    next,
+    '--wait',
+    '--timeout',
+    '15m',
+  ).data;
+  if (
+    !build.id ||
+    build.attributes.version !== next ||
+    build.attributes.processingState !== 'VALID' ||
+    build.attributes.expired ||
+    build.attributes.usesNonExemptEncryption !== false
+  ) {
+    throw Error(
+      'Check processed build and encryption declaration: ' +
+        build.attributes.processingState +
+        ' ' +
+        build.attributes.usesNonExemptEncryption,
+    );
+  }
+  report('Apple processed build 13. Non-exempt encryption: false.');
+  report('Upload only. No change to the submission.');
+}
+
 function main() {
   const {
     MODE: mode = 'verify',
@@ -433,7 +506,7 @@ function main() {
   } = process.env;
   const version = versionOf(require('../package.json').version, tag);
   if (
-    !['verify', 'prepare', 'release'].includes(mode) ||
+    !['verify', 'prepare', 'release', 'upload-1.1.1'].includes(mode) ||
     (mode === 'release' && !tag) ||
     (resume && mode === 'verify')
   ) {
@@ -479,7 +552,11 @@ function main() {
     writeFileSync(path, key.trim() + '\n', { mode: 0o600 });
     process.env.ASC_PRIVATE_KEY_PATH = path;
     process.env.ASC_BYPASS_KEYCHAIN = '1';
-    deliver(work, mode, version, resume, contact, signingKey);
+    if (mode === 'upload-1.1.1') {
+      updateIOS(work, version, resume, signingKey);
+    } else {
+      deliver(work, mode, version, resume, contact, signingKey);
+    }
   } finally {
     rmSync(directory, { recursive: true, force: true });
   }
