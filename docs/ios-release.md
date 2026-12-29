@@ -62,6 +62,8 @@ The development app with bundle ID `tech.nakazawa.Notes` stays installed separat
 
 When planning an iOS update, update [what’s new](../ios/store/changes.txt) before tagging. The selected tag supplies the numeric version, including when it has a beta suffix. For example, `idee-v1.0.0-beta.2` and `idee-v1.0.0` both map to `1.0`. Once it is live, use a new version such as `idee-v1.0.1`. CI won’t replace a version under review or already released.
 
+For an iOS-only release, match the root package version and append `-ios` to the signed tag (for example, `idee-v1.3.0-ios`). Publish the GitHub release with `--latest=false` to keep desktop downloads on the last desktop release. This suffix skips the desktop and npm workflow.
+
 To submit an update, choose the published tag you want to send to Apple.
 
 ```sh

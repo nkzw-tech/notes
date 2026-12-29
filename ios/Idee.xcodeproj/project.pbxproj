@@ -21,6 +21,7 @@
 		9539497E5EFEEFD110E04654 /* dist in Resources */ = {isa = PBXBuildFile; fileRef = CA7DD739B660CF1ECC5782CE /* dist */; };
 		F58965DE020375F791345FB6 /* workspace-starter in Resources */ = {isa = PBXBuildFile; fileRef = FEBA552712B3DE66857692BF /* workspace-starter */; };
 		FACC2F95156AFEA60C07D191 /* Idee.swift in Sources */ = {isa = PBXBuildFile; fileRef = 231A2C7935E3718C4CF4002A /* Idee.swift */; };
+		FACD2F95156AFEA60C07D192 /* NativeShell.swift in Sources */ = {isa = PBXBuildFile; fileRef = 231A2C7935E3718C4CF4002B /* NativeShell.swift */; };
 /* End PBXBuildFile section */
 
 /* Begin PBXContainerItemProxy section */
@@ -46,6 +47,7 @@
 		33704B0D44E84AA882A1E292 /* PrivacyInfo.xcprivacy */ = {isa = PBXFileReference; lastKnownFileType = text.xml; path = PrivacyInfo.xcprivacy; sourceTree = "<group>"; };
 		E0DB0F451F6E451C8B1A2AEE /* Assets.xcassets */ = {isa = PBXFileReference; lastKnownFileType = folder.assetcatalog; path = Assets.xcassets; sourceTree = "<group>"; };
 		231A2C7935E3718C4CF4002A /* Idee.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; path = Idee.swift; sourceTree = "<group>"; };
+		231A2C7935E3718C4CF4002B /* NativeShell.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; path = NativeShell.swift; sourceTree = "<group>"; };
 		675E81F1122E8ED1736B602D /* Foundation.framework */ = {isa = PBXFileReference; lastKnownFileType = wrapper.framework; name = Foundation.framework; path = System/Library/Frameworks/Foundation.framework; sourceTree = SDKROOT; };
 		A6F5823DDB3385A18CC568D0 /* Folder.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; path = Folder.swift; sourceTree = "<group>"; };
 		CA7DD739B660CF1ECC5782CE /* dist */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = folder; name = dist; path = ../dist; sourceTree = "<group>"; };
@@ -85,6 +87,7 @@
 				89EDAA69DC7E07C24C5332E7 /* Products */,
 				CE031C89154CA79556F13C43 /* Frameworks */,
 				231A2C7935E3718C4CF4002A /* Idee.swift */,
+				231A2C7935E3718C4CF4002B /* NativeShell.swift */,
 				A6F5823DDB3385A18CC568D0 /* Folder.swift */,
 				CA7DD739B660CF1ECC5782CE /* dist */,
 				33704B0D44E84AA882A1E292 /* PrivacyInfo.xcprivacy */,
@@ -191,6 +194,7 @@
 				63E281B18439F8771C31000B /* Images.swift in Sources */,
 				63E281B18439F8771C31000C /* ShareReceiver.swift in Sources */,
 				FACC2F95156AFEA60C07D191 /* Idee.swift in Sources */,
+				FACD2F95156AFEA60C07D192 /* NativeShell.swift in Sources */,
 				1C0CA52C176F440C1592CD78 /* Folder.swift in Sources */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;

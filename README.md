@@ -6,7 +6,7 @@ Idee is a local-first Markdown and text editor built with [Apollo](https://desig
 
 [Download the 18-second launch video](https://github.com/nkzw-tech/idee/releases/download/idee-v1.0.0-beta.2/Idee-launch.mp4) (MP4, 17 MB)
 
-Choose a folder on your device or in iCloud Drive and switch between a formatted document and Markdown source. The desktop app uses Electron. The [iPhone project](ios/Idee.xcodeproj) wraps the same editor in WebKit.
+Choose a folder on your device or in iCloud Drive and switch between a formatted document and Markdown source. The desktop app uses Electron. The [iPhone and iPad app](ios/Idee.xcodeproj) uses a native Swift sidebar and toolbar with the same editors in WebKit.
 
 ## Install Idee
 
@@ -175,7 +175,7 @@ Open a note and choose **reMarkable**. Pick a writing margin or an extra page an
 
 ## iPhone and iPad
 
-Idee reopens the last note you viewed in each workspace. If there’s no note to reopen, start typing in the empty editor to create one. On iPhone, swipe right from the left edge or tap the sidebar button to browse or search your files. Tap the clock in the sidebar for recent notes.
+Idee reopens the last note you viewed in each workspace. If there’s no note to reopen, start typing in the empty editor to create one. On iPhone, swipe right from the left edge or tap the sidebar button to browse or search your files. On wider iPads the sidebar stays alongside the editor. Tap the clock for recent notes, or touch and hold a note or folder for file actions.
 
 See the [App Store release guide](docs/ios-release.md), [support](docs/support.md) and [privacy policy](docs/privacy.md).
 

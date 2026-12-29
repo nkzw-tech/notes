@@ -2193,3 +2193,24 @@ html[data-density='touch'] {
     padding-inline: 6px;
   }
 }
+
+/* UIKit owns the sidebar and the controls in the reserved toolbar strip. */
+.app-shell[data-native] {
+  display: block;
+}
+.app-shell[data-native] > .main {
+  height: 100%;
+}
+.app-shell[data-native] > :is(.sidebar, .sidebar-resizer, .sidebar-backdrop) {
+  display: none;
+}
+.app-shell[data-native] .toolbar {
+  background: none;
+  box-shadow: none;
+  backdrop-filter: none;
+}
+@media (min-width: 781px) {
+  .app-shell[data-native]:not(.sidebar-collapsed, [data-file]) > .main {
+    margin-inline-start: 310px;
+  }
+}

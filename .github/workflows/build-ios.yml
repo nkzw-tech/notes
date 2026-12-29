@@ -43,7 +43,7 @@ jobs:
         run: |
           set -euo pipefail
           if [[ -n "$RELEASE_TAG" ]]; then
-            [[ "$RELEASE_TAG" =~ ^idee-v[0-9]+\.[0-9]+\.[0-9]+(-beta\.[0-9]+)?$ ]]
+            [[ "$RELEASE_TAG" =~ ^idee-v[0-9]+\.[0-9]+\.[0-9]+(-beta\.[0-9]+|-ios)?$ ]]
           else
             [[ "$GITHUB_REF" == refs/heads/main && "$MODE" != release ]]
           fi

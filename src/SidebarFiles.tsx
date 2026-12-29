@@ -9,9 +9,10 @@ import {
   type TreeItem,
 } from '@nkzw/design';
 import { useEffect, useRef, useState, type KeyboardEvent, type DragEvent } from 'react';
+import { AppleSurface } from './AppleSurface.tsx';
 import { getGroup, type MeetingDocument } from './content.ts';
 import type { FolderDeletion } from './documentApi.ts';
-import { FileNameEditor, fileError } from './FileNameEditor.tsx';
+import { FileNameEditor, fileError, invalid } from './FileNameEditor.tsx';
 import { fileManagerLabel } from './FilePath.tsx';
 import { preloadFile } from './ProjectFiles.tsx';
 import {
@@ -227,6 +228,7 @@ export function SidebarFiles({
     | { folder?: never; issue: string; path: string }
     | null
   >(null);
+  const [retry, setRetry] = useState(0);
   const [problem, setProblem] = useState<string | null>(null);
   const closeDialog = (open: boolean) => {
     if (!open) {
@@ -425,7 +427,7 @@ export function SidebarFiles({
     }
     return folder === parent(origin) ? null : folder;
   }
-  const run = (action: Promise<void>) => {
+  const run = (action: Promise<unknown>) => {
     setProblem(null);
     void action.catch((error) => setProblem(fileError(error)));
   };
@@ -433,6 +435,153 @@ export function SidebarFiles({
     startDrag(null);
     setDrop(null);
   };
+  async function commitName(id: string, label: string, name: string) {
+    const branch = id.endsWith('/');
+    const folder = id.slice(0, -1);
+    const prefix = draft ?? parent(branch ? folder : id);
+    const next = (prefix ? prefix + '/' : '') + name + (branch ? '/' : '');
+    if (draft !== null) {
+      await onFolder(draft, name);
+    } else if (branch) {
+      if (name !== label) {
+        await onRenameFolder(folder, name);
+        setOpenFolders(
+          (previous) =>
+            new Set(
+              [...previous].map((path) =>
+                path.startsWith(id) ? next + path.slice(id.length) : path,
+              ),
+            ),
+        );
+      }
+    } else {
+      await onRelocate(id, { name });
+    }
+    reveal(branch ? next.slice(0, -1) : next);
+    onEdit(null);
+    return next;
+  }
+  function requestDelete(id: string) {
+    setMenu(null);
+    setProblem(null);
+    if (id.endsWith('/')) {
+      const path = id.slice(0, -1);
+      void prepareDeleteFolder(path).then(
+        (plan) => confirm({ path, plan }),
+        (error) => confirm({ issue: fileError(error), path }),
+      );
+    } else {
+      const doc = documents.find((doc) => doc.path === id);
+      if (doc) {
+        confirm({ document: doc, path: id });
+      }
+    }
+  }
+  function requestMove(id: string) {
+    setMenu(null);
+    setProblem(null);
+    const folder = destinations(id)[0];
+    if (folder !== undefined) {
+      confirm({ folder, path: id });
+    }
+  }
+  function nativeFiles() {
+    const empty = new Set(files.filter((file) => file.empty).map((file) => file.id));
+    const describe = ({ children, detail, id, label }: TreeItem, level = 1) => ({
+      color: children ? prefs.folderColors[id.slice(0, -1)] : undefined,
+      detail:
+        !children && prefs.fileDetails === 'title'
+          ? detail || (empty.has(id) ? 'Draft' : 'No title')
+          : undefined,
+      id,
+      label,
+      level,
+      movable: !children && directories.length > 0,
+      open: children ? isOpen(id) : undefined,
+      pinned: pins.has(id),
+    });
+    const rows: Array<object> = recent
+      ? files.map((item) => describe(item))
+      : tree.map(({ item, level }) => describe(item, level));
+    for (const group of collapsibleGroups) {
+      const items = sections.get(group);
+      if (!items) {
+        continue;
+      }
+      const expanded =
+        !!search || (sectionExpanded[group] ?? items.some((item) => item.id === current));
+      rows.push({ count: items.length, group: true, id: group, label: group, open: expanded });
+      if (expanded) {
+        rows.push(...items.map((item) => describe(item)));
+      }
+    }
+    return (
+      <AppleSurface
+        dispatch={(action, id, value) => {
+          const folder = id.slice(0, -1);
+          switch (action) {
+            case 'select':
+              if (id.endsWith('/')) {
+                toggle(id);
+              } else {
+                onNavigate(id);
+              }
+              break;
+            case 'group': {
+              const group = collapsibleGroups.find((g) => g === id);
+              if (group && !search) {
+                onToggle(group, value === 'open');
+              }
+              break;
+            }
+            case 'note':
+              createNote(folder);
+              break;
+            case 'folder':
+              onCreateFolder(folder);
+              break;
+            case 'color':
+              onFolderColor(folder, accents.find((c) => c === value) ?? null);
+              break;
+            case 'rename':
+              beginRename(id);
+              break;
+            case 'cancel':
+              onEdit(null);
+              setProblem(null);
+              break;
+            case 'commit': {
+              if (editing !== id) {
+                return;
+              }
+              const branch = id.endsWith('/');
+              const error = invalid(value, branch);
+              if (error) {
+                setRetry((n) => n + 1);
+                setProblem(error);
+                return;
+              }
+              const label = leaf(branch ? folder : id);
+              if (!branch && value === label) {
+                onEdit(null);
+              } else {
+                run(commitName(id, label, value));
+              }
+              break;
+            }
+            case 'move':
+              requestMove(id);
+              break;
+            case 'delete':
+              requestDelete(id);
+              break;
+          }
+        }}
+        name="files"
+        state={{ colors: accents, current, editing, modal: !!confirmation, problem, retry, rows }}
+      />
+    );
+  }
   function row({ children, detail, empty, id, label }: TreeItem & { empty?: boolean }, index = -1) {
     const branch = !!children;
     const plain = textPaths.has(id);
@@ -591,27 +740,7 @@ export function SidebarFiles({
             name={label}
             onCancel={closeEdit}
             onCommit={async (name, restoreFocus) => {
-              const prefix = draft ?? parent(branch ? folder : id);
-              const next = (prefix ? prefix + '/' : '') + name + (branch ? '/' : '');
-              if (draft !== null) {
-                await onFolder(draft, name);
-              } else if (branch) {
-                if (name !== label) {
-                  await onRenameFolder(folder, name);
-                  setOpenFolders(
-                    (previous) =>
-                      new Set(
-                        [...previous].map((path) =>
-                          path.startsWith(id) ? next + path.slice(id.length) : path,
-                        ),
-                      ),
-                  );
-                }
-              } else {
-                await onRelocate(id, { name });
-              }
-              reveal(branch ? next.slice(0, -1) : next);
-              onEdit(null);
+              const next = await commitName(id, label, name);
               if (restoreFocus) {
                 focusRow(next);
               }
@@ -622,7 +751,7 @@ export function SidebarFiles({
       </div>
     );
   }
-  return (
+  const browser = () => (
     <>
       <div
         className="fileBrowser"
@@ -776,18 +905,7 @@ export function SidebarFiles({
                     })}
                   </div>
                   <div className="nkzw-menu-separator" role="separator" />
-                  <DropdownMenu.Item
-                    className="deleteFile"
-                    onClick={() => {
-                      setMenu(null);
-                      const path = menu.id.slice(0, -1);
-                      setProblem(null);
-                      void prepareDeleteFolder(path).then(
-                        (plan) => confirm({ path, plan }),
-                        (error) => confirm({ issue: fileError(error), path }),
-                      );
-                    }}
-                  >
+                  <DropdownMenu.Item className="deleteFile" onClick={() => requestDelete(menu.id)}>
                     Delete folder…
                   </DropdownMenu.Item>
                 </>
@@ -808,15 +926,7 @@ export function SidebarFiles({
                 <DropdownMenu.Item onClick={() => beginRename(menu.id)}>Rename</DropdownMenu.Item>
               )}
               {!textPaths.has(menu.id) && destinations(menu.id).length > 0 && (
-                <DropdownMenu.Item
-                  onClick={() => {
-                    setMenu(null);
-                    setProblem(null);
-                    confirm({ folder: destinations(menu.id)[0], path: menu.id });
-                  }}
-                >
-                  Move to…
-                </DropdownMenu.Item>
+                <DropdownMenu.Item onClick={() => requestMove(menu.id)}>Move to…</DropdownMenu.Item>
               )}
               {window.meetings?.share && !window.meetings.isIOS && (
                 <DropdownMenu.Item
@@ -829,17 +939,7 @@ export function SidebarFiles({
                 </DropdownMenu.Item>
               )}
               {!textPaths.has(menu.id) && (
-                <DropdownMenu.Item
-                  className="deleteFile"
-                  onClick={() => {
-                    setProblem(null);
-                    setMenu(null);
-                    const doc = documents.find((doc) => doc.path === menu.id);
-                    if (doc) {
-                      confirm({ document: doc, path: menu.id });
-                    }
-                  }}
-                >
+                <DropdownMenu.Item className="deleteFile" onClick={() => requestDelete(menu.id)}>
                   Delete…
                 </DropdownMenu.Item>
               )}
@@ -847,6 +947,11 @@ export function SidebarFiles({
           )}
         </DropdownMenu>
       )}
+    </>
+  );
+  return (
+    <>
+      {window.meetings?.surface ? nativeFiles() : browser()}
       {confirmation && 'issue' in confirmation && (
         <Dialog
           className="noteDialog"

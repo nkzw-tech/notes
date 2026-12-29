@@ -98,7 +98,7 @@ final class ActiveNotePresenter: NSObject, NSFilePresenter {
 }
 
 final class IdeeController: UIViewController, WKScriptMessageHandlerWithReply,
-  UIDocumentPickerDelegate, WKNavigationDelegate, WKUIDelegate, UIGestureRecognizerDelegate
+  UIDocumentPickerDelegate, WKNavigationDelegate, WKUIDelegate
 {
   var web: WKWebView?
   private var watchedURL: URL?
@@ -112,8 +112,7 @@ final class IdeeController: UIViewController, WKScriptMessageHandlerWithReply,
       presenter = next
     }
   }
-  private let sidebarPan = UIPanGestureRecognizer()
-  private var sidebarOpen = false
+  private var shell: NativeShell?
   let defaults = UserDefaults.standard
   let queue = DispatchQueue(label: "notes.files")
   // A foreground read should not sit behind a full workspace inventory.
@@ -149,47 +148,10 @@ final class IdeeController: UIViewController, WKScriptMessageHandlerWithReply,
     browser.scrollView.pinchGestureRecognizer?.isEnabled = false
     browser.scrollView.contentInsetAdjustmentBehavior = .never
     view.addSubview(browser)
-    sidebarPan.addTarget(self, action: #selector(panSidebar))
-    sidebarPan.delegate = self
-    sidebarPan.maximumNumberOfTouches = 1
-    sidebarPan.allowedTouchTypes = [NSNumber(value: UITouch.TouchType.direct.rawValue)]
-    sidebarPan.isEnabled = false
-    browser.addGestureRecognizer(sidebarPan)
+    shell = NativeShell(controller: self, browser: browser)
     web = browser
     browser.load(URLRequest(url: URL(string: "notes://app/index.html")!))
   }
-  // Gate on the initial touch, before the pan threshold moves it out of the leading quarter.
-  func gestureRecognizer(_ recognizer: UIGestureRecognizer, shouldReceive touch: UITouch) -> Bool {
-    guard let web, web.bounds.width <= 780, web.scrollView.zoomScale == 1,
-      presentedViewController == nil else { return false }
-    return sidebarOpen || touch.location(in: web).x <= min(112, web.bounds.width / 4)
-  }
-
-  func gestureRecognizerShouldBegin(_ recognizer: UIGestureRecognizer) -> Bool {
-    let velocity = sidebarPan.velocity(in: web)
-    return (sidebarOpen ? -velocity.x : velocity.x) > abs(velocity.y)
-  }
-
-  // Let vertical drags through to the nested WebKit scroll views as soon as direction is known.
-  func gestureRecognizer(
-    _ recognizer: UIGestureRecognizer, shouldBeRequiredToFailBy other: UIGestureRecognizer
-  ) -> Bool {
-    other === (other.view as? UIScrollView)?.panGestureRecognizer
-  }
-
-  @objc private func panSidebar() {
-    let phase: String
-    switch sidebarPan.state {
-    case .began: phase = "start"
-    case .changed: phase = "move"
-    case .ended: phase = "end"
-    default: phase = "cancel"
-    }
-    let distance = sidebarPan.translation(in: web).x
-    let velocity = sidebarPan.velocity(in: web).x
-    web?.evaluateJavaScript("window.ideeSidebarPan?.('\(phase)', \(distance), \(velocity))")
-  }
-
   func webView(
     _ webView: WKWebView, decidePolicyFor action: WKNavigationAction,
     decisionHandler: @escaping (WKNavigationActionPolicy) -> Void
@@ -379,17 +341,16 @@ final class IdeeController: UIViewController, WKScriptMessageHandlerWithReply,
     }
     do {
       switch method {
-      case "sidebar":
-        sidebarOpen = args["open"] as? Bool ?? false
-        sidebarPan.isEnabled = args["open"] is Bool
-        reply(true, nil)
+      case "surface":
+        shell?.update(args["name"] as? String, args["state"] as? Object)
+        reply(true,nil)
       case "theme":
         let theme = args["theme"] as? String
         view.window?.overrideUserInterfaceStyle =
           theme == "light" ? .light : theme == "dark" ? .dark : .unspecified
         reply(true, nil)
       case "bootstrap":
-        sidebarPan.isEnabled = false
+        shell?.reset()
         folder = nil
         fileID = nil
         if let file = defaults.dictionary(forKey: "openFile"), let data = file["bookmark"] as? Data,

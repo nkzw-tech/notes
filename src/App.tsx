@@ -17,6 +17,7 @@ import { flushSync } from 'react-dom';
 import { FateClient } from 'react-fate';
 import { EditorFeedback, EditorNotice, errorMessage } from '../editor/EditorNotice.tsx';
 import { Actions } from './Actions.tsx';
+import { AppleSurface } from './AppleSurface.tsx';
 import { displayPath, folderFor, isAttached } from './attached.ts';
 import { AttachedFolders } from './AttachedFolders.tsx';
 import { CloudNotice, OfflineNotes, useCloud } from './Cloud.tsx';
@@ -989,6 +990,10 @@ function NotesWindow({
           setSidebarCollapsed(false);
         }
         requestAnimationFrame(() => {
+          if (window.meetings?.surface) {
+            window.meetings.surface('files', { focusSearch: true });
+            return;
+          }
           searchRef.current?.focus();
           searchRef.current?.select();
         });
@@ -1691,6 +1696,36 @@ function NotesWindow({
   const pinned = prefs.pins.includes(current);
   const openSpaces = () => show('Workspaces');
   const openSettings = () => show('Settings');
+  const noteItems = [
+    ...(window.meetings?.image ? ([{ label: 'Insert image…', value: 'image' }] as const) : []),
+    { label: cover !== null ? 'Change cover' : 'Add cover', value: 'Cover' },
+    { label: 'Share', value: 'Share' },
+    ...(!cloudOnly ? ([{ label: 'Version history', value: 'versions' }] as const) : []),
+    ...(paperTools
+      ? ([
+          { label: 'reMarkable', separatorBefore: true, value: 'reMarkable' },
+          { label: 'Annotations', value: 'Annotations' },
+        ] as const)
+      : []),
+    { label: 'All commands', separatorBefore: true, value: 'commands' },
+  ] as const;
+  const noteAction = (value: (typeof noteItems)[number]['value']) => {
+    if (!activeDocument) {
+      return;
+    }
+    if (value === 'image') {
+      editorRef.current?.chooseImage?.();
+    } else if (value === 'versions') {
+      const content = editorRef.current?.getMarkdown();
+      if (content != null) {
+        setHistoryNote({ current: content, path: activeDocument.path });
+      }
+    } else if (value === 'commands') {
+      setDocumentPaletteScope('all');
+    } else {
+      show(value);
+    }
+  };
   const resolveLink = async (from: string, href: string) => {
     if (!isAttached(from)) {
       const note = resolveMarkdownPath(from, href);
@@ -1717,11 +1752,12 @@ function NotesWindow({
     <div
       className={`app-shell${sidebarCollapsed ? ' sidebar-collapsed' : ''}${mobileNavigationOpen ? ' mobile-navigation-open' : ''}`}
       data-file={solo ? true : undefined}
+      data-native={window.meetings?.surface ? true : undefined}
       onKeyDownCapture={(event) => event.currentTarget.removeAttribute('data-pointer-input')}
       onPointerDownCapture={(event) =>
         event.currentTarget.toggleAttribute('data-pointer-input', true)
       }
-      ref={solo ? undefined : sidebarSwipe}
+      ref={solo || window.meetings?.surface ? undefined : sidebarSwipe}
       style={
         sidebarCollapsed || solo
           ? undefined
@@ -1730,6 +1766,79 @@ function NotesWindow({
             }
       }
     >
+      {window.meetings?.surface && (
+        <AppleSurface
+          dispatch={(action, id) => {
+            switch (action) {
+              case 'sidebar':
+                toggleSidebar();
+                break;
+              case 'search':
+                setQuery(id);
+                break;
+              case 'spaces':
+                openSpaces();
+                break;
+              case 'settings':
+                openSettings();
+                break;
+              case 'new':
+                newNote();
+                break;
+              case 'folder':
+                createFolder('');
+                break;
+              case 'open':
+                void changeFile();
+                break;
+              case 'back':
+                void changeFile(true);
+                break;
+              case 'Recent':
+              case 'Schedule':
+                setMobileNavigationOpen(false);
+                browse(action);
+                break;
+              case 'Document':
+              case 'Markdown':
+              case 'Split':
+                setEditorMode(action);
+                break;
+              case 'pin':
+                if (current) {
+                  togglePin(current);
+                }
+                break;
+              case 'image':
+              case 'versions':
+              case 'commands':
+              case 'Cover':
+              case 'Share':
+              case 'reMarkable':
+              case 'Annotations':
+                noteAction(action);
+                break;
+            }
+          }}
+          name="toolbar"
+          state={{
+            accent: prefs.accent,
+            active: !!activeDocument,
+            blocked: !!panel || adding || !!documentPaletteScope || !!library || !!historyNote,
+            busy: changingFile,
+            collapsed: sidebarCollapsed,
+            editor: !!editorDocument,
+            fileName,
+            mode: editorMode,
+            name,
+            noteItems: fileName ? [{ label: 'Share', value: 'Share' }] : noteItems,
+            open: mobileNavigationOpen,
+            pinned,
+            query,
+            schedule: !!prefs.tools.length,
+          }}
+        />
+      )}
       {fileUndo.notice}
       {!solo && (
         <>
@@ -1849,53 +1958,55 @@ function NotesWindow({
               </SidebarFiles>
             )}
 
-            <footer className="sidebar-footer row">
-              {supportsFiles && (
-                <Button
-                  aria-label="Quick open"
-                  className="quickLink"
-                  icon={<MagnifyingGlassIcon />}
-                  onClick={() => setDocumentPaletteScope('files')}
-                  title="Quick open (⌘P)"
-                  variant="quiet"
-                >
-                  <span className="quickLabel">Quick open</span>
-                </Button>
-              )}
-              {!supportsFiles && window.meetings?.openMarkdown && (
-                <Tool
-                  icon={<IconFileText />}
-                  label={window.meetings?.readText ? 'Open file' : 'Open Markdown file'}
-                  onClick={() => void changeFile()}
-                />
-              )}
-              {!fileName && (
-                <>
-                  <Tool icon={<IconGearSix />} label="Settings" onClick={openSettings} />
-                  <div className="grow" />
-                  {prefs.tools.length > 0 && (
+            {!window.meetings?.surface && (
+              <footer className="sidebar-footer row">
+                {supportsFiles && (
+                  <Button
+                    aria-label="Quick open"
+                    className="quickLink"
+                    icon={<MagnifyingGlassIcon />}
+                    onClick={() => setDocumentPaletteScope('files')}
+                    title="Quick open (⌘P)"
+                    variant="quiet"
+                  >
+                    <span className="quickLabel">Quick open</span>
+                  </Button>
+                )}
+                {!supportsFiles && window.meetings?.openMarkdown && (
+                  <Tool
+                    icon={<IconFileText />}
+                    label={window.meetings?.readText ? 'Open file' : 'Open Markdown file'}
+                    onClick={() => void changeFile()}
+                  />
+                )}
+                {!fileName && (
+                  <>
+                    <Tool icon={<IconGearSix />} label="Settings" onClick={openSettings} />
+                    <div className="grow" />
+                    {prefs.tools.length > 0 && (
+                      <Tool
+                        icon={<IconCalendarBlank />}
+                        label="Schedule"
+                        onClick={() => {
+                          setMobileNavigationOpen(false);
+                          browse('Schedule');
+                        }}
+                      />
+                    )}
                     <Tool
-                      icon={<IconCalendarBlank />}
-                      label="Schedule"
+                      icon={
+                        window.meetings?.isIOS ? <ClockCounterClockwiseIcon /> : <IconSquaresFour />
+                      }
+                      label={window.meetings?.isIOS ? 'Recent notes' : 'Library'}
                       onClick={() => {
                         setMobileNavigationOpen(false);
-                        browse('Schedule');
+                        browse(window.meetings?.isIOS ? 'Recent' : 'Gallery');
                       }}
                     />
-                  )}
-                  <Tool
-                    icon={
-                      window.meetings?.isIOS ? <ClockCounterClockwiseIcon /> : <IconSquaresFour />
-                    }
-                    label={window.meetings?.isIOS ? 'Recent notes' : 'Library'}
-                    onClick={() => {
-                      setMobileNavigationOpen(false);
-                      browse(window.meetings?.isIOS ? 'Recent' : 'Gallery');
-                    }}
-                  />
-                </>
-              )}
-            </footer>
+                  </>
+                )}
+              </footer>
+            )}
           </aside>
 
           <div aria-hidden className="sidebar-resizer" onPointerDown={resizeSidebar} />
@@ -1912,190 +2023,163 @@ function NotesWindow({
       )}
       <main className="main" inert={mobileNavigationOpen || !!library || adding || changingFile}>
         <header className="toolbar">
-          {fileName && window.meetings?.closeMarkdown && (
-            <Tool
-              icon={<IconCaretLeft />}
-              label="Back to Idee"
-              onClick={() => void changeFile(true)}
-            />
-          )}
-          {solo ? (
-            <strong className="fileName" title={fileName}>
-              {fileName}
-            </strong>
-          ) : (
+          {!window.meetings?.surface && (
             <>
-              <button
-                aria-label={sidebarCollapsed ? 'Expand sidebar' : 'Collapse sidebar'}
-                className="sidebar-toggle-button"
-                onClick={toggleSidebar}
-                title={`${sidebarCollapsed ? 'Expand' : 'Collapse'} sidebar (⌘⇧B)`}
-                type="button"
-              >
-                <IconSidebarSimple size={19} />
-              </button>
-              <button
-                aria-controls="sidebar"
-                aria-expanded={mobileNavigationOpen}
-                aria-label="Open navigation"
-                className="mobile-menu"
-                onClick={() => setMobileNavigationOpen(true)}
-                onPointerDown={(event) => {
-                  if (event.button === 0) {
-                    setMobileNavigationOpen(true);
-                  }
-                }}
-                title="Expand sidebar (⌘⇧B)"
-                type="button"
-              >
-                <IconSidebarSimple size={19} />
-              </button>
-              {!fileName && !window.meetings?.isIOS && (
+              {fileName && window.meetings?.closeMarkdown && (
                 <Tool
-                  className="libraryToggle"
-                  icon={<IconSquaresFour />}
-                  label="Library"
-                  onClick={() => browse('Gallery')}
+                  icon={<IconCaretLeft />}
+                  label="Back to Idee"
+                  onClick={() => void changeFile(true)}
                 />
               )}
-            </>
-          )}
-          {supportsFiles &&
-            (editorDocument === blankNote && !nav.tabs.length ? (
-              <div aria-hidden className="fileTabs" />
-            ) : (
-              <FileStrip nav={{ ...nav, togglePin }} />
-            ))}
-          <div className="grow" />
-          {textPath && activeDocument && (
-            <Tool
-              icon={<SquareSplitHorizontalIcon />}
-              label="Show note beside file"
-              onClick={async () => {
-                if (!companion || (await (editorRef.current?.flush() ?? true))) {
-                  setCompanion(!companion);
-                }
-              }}
-              pressed={companion}
-            />
-          )}
-          {activeFolder && (
-            <SegmentedControl
-              label="Editor"
-              onChange={(mode) => void window.meetings?.folderAction?.(activeFolder.id, mode)}
-              options={(['Document', 'Markdown'] as const).map((value) => ({
-                label: value,
-                value,
-              }))}
-              value={activeFolder.mode}
-            />
-          )}
-          {editorDocument && !textPath && (
-            <>
-              <SegmentedControl
-                label="Editor"
-                onChange={setEditorMode}
-                options={(['Document', 'Markdown'] as const).map((value) => ({
-                  label: value,
-                  value,
-                }))}
-                value={editorMode === 'Split' ? 'Document' : editorMode}
-              />
-              <Tool
-                className="wideTool"
-                icon={
-                  <svg
-                    aria-hidden
-                    fill="none"
-                    stroke="currentColor"
-                    strokeLinecap="round"
-                    strokeWidth="1.8"
-                    viewBox="0 0 24 24"
-                  >
-                    <rect height="16" rx="2.5" width="20" x="2" y="4" />
-                    <path d="M12 4v16M5.5 9h3m-3 3.5h2m8-3.5h3m-3 3.5h3" />
-                  </svg>
-                }
-                label="Split view"
-                onClick={() => setEditorMode(editorMode === 'Split' ? 'Document' : 'Split')}
-                pressed={editorMode === 'Split'}
-              />
-              {fileName && window.meetings?.cloud && (
-                <Tool icon={<IconShareNetwork />} label="Share" onClick={() => show('Share')} />
-              )}
-              {fileName && !window.meetings?.isIOS && (
-                <Tool icon={<IconGearSix />} label="Settings" onClick={openSettings} />
-              )}
-              {activeDocument && !fileName && (
+              {solo ? (
+                <strong className="fileName" title={fileName}>
+                  {fileName}
+                </strong>
+              ) : (
                 <>
-                  <Tool
-                    className="wideTool"
-                    icon={<IconShareNetwork />}
-                    label="Share"
-                    onClick={() => show('Share')}
-                  />
-                  {paperTools && (
-                    <Tool
-                      className="wideTool"
-                      icon={<IconDeviceTablet />}
-                      label="reMarkable"
-                      onClick={() => show('reMarkable')}
-                    />
-                  )}
-                  {(!supportsFiles || !nav.tabs.includes(current)) && (
-                    <Tool
-                      className="notePin"
-                      icon={<IconPushPin weight={pinned ? 'fill' : 'regular'} />}
-                      label={pinned ? 'Unpin' : 'Pin'}
-                      onClick={() => togglePin(current)}
-                      pressed={pinned}
-                    />
-                  )}
-                  <DropdownMenu
-                    action={(value) => {
-                      if (value === 'image') {
-                        editorRef.current?.chooseImage?.();
-                      } else if (value === 'versions') {
-                        const content = editorRef.current?.getMarkdown();
-                        if (content != null) {
-                          setHistoryNote({ current: content, path: activeDocument.path });
-                        }
-                      } else if (value === 'commands') {
-                        setDocumentPaletteScope('all');
-                      } else {
-                        show(value);
+                  <button
+                    aria-label={sidebarCollapsed ? 'Expand sidebar' : 'Collapse sidebar'}
+                    className="sidebar-toggle-button"
+                    onClick={toggleSidebar}
+                    title={`${sidebarCollapsed ? 'Expand' : 'Collapse'} sidebar (⌘⇧B)`}
+                    type="button"
+                  >
+                    <IconSidebarSimple size={19} />
+                  </button>
+                  <button
+                    aria-controls="sidebar"
+                    aria-expanded={mobileNavigationOpen}
+                    aria-label="Open navigation"
+                    className="mobile-menu"
+                    onClick={() => setMobileNavigationOpen(true)}
+                    onPointerDown={(event) => {
+                      if (event.button === 0) {
+                        setMobileNavigationOpen(true);
                       }
                     }}
-                    align="end"
-                    items={
-                      [
-                        ...(window.meetings?.image
-                          ? ([{ label: 'Insert image…', value: 'image' }] as const)
-                          : []),
-                        { label: cover !== null ? 'Change cover' : 'Add cover', value: 'Cover' },
-                        { label: 'Share', value: 'Share' },
-                        ...(!cloudOnly
-                          ? ([{ label: 'Version history', value: 'versions' }] as const)
-                          : []),
-                        ...(paperTools
-                          ? ([
-                              { label: 'reMarkable', separatorBefore: true, value: 'reMarkable' },
-                              { label: 'Annotations', value: 'Annotations' },
-                            ] as const)
-                          : []),
-                        { label: 'All commands', separatorBefore: true, value: 'commands' },
-                      ] as const
+                    title="Expand sidebar (⌘⇧B)"
+                    type="button"
+                  >
+                    <IconSidebarSimple size={19} />
+                  </button>
+                  {!fileName && !window.meetings?.isIOS && (
+                    <Tool
+                      className="libraryToggle"
+                      icon={<IconSquaresFour />}
+                      label="Library"
+                      onClick={() => browse('Gallery')}
+                    />
+                  )}
+                </>
+              )}
+              {supportsFiles &&
+                (editorDocument === blankNote && !nav.tabs.length ? (
+                  <div aria-hidden className="fileTabs" />
+                ) : (
+                  <FileStrip nav={{ ...nav, togglePin }} />
+                ))}
+              <div className="grow" />
+              {textPath && activeDocument && (
+                <Tool
+                  icon={<SquareSplitHorizontalIcon />}
+                  label="Show note beside file"
+                  onClick={async () => {
+                    if (!companion || (await (editorRef.current?.flush() ?? true))) {
+                      setCompanion(!companion);
                     }
-                    label="Note actions"
-                    trigger={
-                      <Button
-                        aria-label="Note actions"
-                        icon={<IconDotsThree weight="bold" />}
-                        iconOnly
-                        variant="quiet"
-                      />
-                    }
+                  }}
+                  pressed={companion}
+                />
+              )}
+              {activeFolder && (
+                <SegmentedControl
+                  label="Editor"
+                  onChange={(mode) => void window.meetings?.folderAction?.(activeFolder.id, mode)}
+                  options={(['Document', 'Markdown'] as const).map((value) => ({
+                    label: value,
+                    value,
+                  }))}
+                  value={activeFolder.mode}
+                />
+              )}
+              {editorDocument && !textPath && (
+                <>
+                  <SegmentedControl
+                    label="Editor"
+                    onChange={setEditorMode}
+                    options={(['Document', 'Markdown'] as const).map((value) => ({
+                      label: value,
+                      value,
+                    }))}
+                    value={editorMode === 'Split' ? 'Document' : editorMode}
                   />
+                  <Tool
+                    className="wideTool"
+                    icon={
+                      <svg
+                        aria-hidden
+                        fill="none"
+                        stroke="currentColor"
+                        strokeLinecap="round"
+                        strokeWidth="1.8"
+                        viewBox="0 0 24 24"
+                      >
+                        <rect height="16" rx="2.5" width="20" x="2" y="4" />
+                        <path d="M12 4v16M5.5 9h3m-3 3.5h2m8-3.5h3m-3 3.5h3" />
+                      </svg>
+                    }
+                    label="Split view"
+                    onClick={() => setEditorMode(editorMode === 'Split' ? 'Document' : 'Split')}
+                    pressed={editorMode === 'Split'}
+                  />
+                  {fileName && window.meetings?.cloud && (
+                    <Tool icon={<IconShareNetwork />} label="Share" onClick={() => show('Share')} />
+                  )}
+                  {fileName && !window.meetings?.isIOS && (
+                    <Tool icon={<IconGearSix />} label="Settings" onClick={openSettings} />
+                  )}
+                  {activeDocument && !fileName && (
+                    <>
+                      <Tool
+                        className="wideTool"
+                        icon={<IconShareNetwork />}
+                        label="Share"
+                        onClick={() => show('Share')}
+                      />
+                      {paperTools && (
+                        <Tool
+                          className="wideTool"
+                          icon={<IconDeviceTablet />}
+                          label="reMarkable"
+                          onClick={() => show('reMarkable')}
+                        />
+                      )}
+                      {(!supportsFiles || !nav.tabs.includes(current)) && (
+                        <Tool
+                          className="notePin"
+                          icon={<IconPushPin weight={pinned ? 'fill' : 'regular'} />}
+                          label={pinned ? 'Unpin' : 'Pin'}
+                          onClick={() => togglePin(current)}
+                          pressed={pinned}
+                        />
+                      )}
+                      <DropdownMenu
+                        action={noteAction}
+                        align="end"
+                        items={noteItems}
+                        label="Note actions"
+                        trigger={
+                          <Button
+                            aria-label="Note actions"
+                            icon={<IconDotsThree weight="bold" />}
+                            iconOnly
+                            variant="quiet"
+                          />
+                        }
+                      />
+                    </>
+                  )}
                 </>
               )}
             </>

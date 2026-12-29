@@ -121,6 +121,8 @@ describe('App Store release policy', () => {
     expect(versionOf('1.0.0-beta.2', 'idee-v1.0.0-beta.2')).toBe('1.0');
     expect(versionOf('1.0.0')).toBe('1.0');
     expect(versionOf('1.0.1-beta.1')).toBe('1.0.1');
+    expect(versionOf('1.3.0', 'idee-v1.3.0-ios')).toBe('1.3');
+    expect(() => versionOf('1.3.0', 'idee-v1.2.0-ios')).toThrow();
     expect(versionOf('1.10.0')).toBe('1.10');
     expect(() => versionOf('1.0.1', 'idee-v1.0.0')).toThrow();
     expect(() => versionOf('1.0.0-rc.1')).toThrow();

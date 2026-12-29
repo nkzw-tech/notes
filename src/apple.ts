@@ -1,3 +1,4 @@
+import { appleActions } from './AppleSurface.tsx';
 import type { CloudState } from './Cloud.tsx';
 import type { StoredDocument } from './content.ts';
 import { createPreviewWorkspacePoller, type WorkspaceSnapshot } from './documentApi.ts';
@@ -34,6 +35,7 @@ export async function installApple() {
   const monitor = createPreviewWorkspacePoller(load, 12_000);
   let writes = 0;
 
+  window.ideeAction = (name, action, id, value) => appleActions[name]?.(action, id, value);
   window.meetings = {
     chooseWorkspace: (options) => call('choose', options),
     closeMarkdown: async () => {
@@ -99,14 +101,6 @@ export async function installApple() {
     onChooseWorkspaceRequested: noop,
     onCloseBlocked: noop,
     onDocumentChange: monitor.subscribeToDocumentChanges,
-    onSidebarPan: (open, pan) => {
-      window.ideeSidebarPan = pan;
-      void call('sidebar', { open });
-      return () => {
-        delete window.ideeSidebarPan;
-        void call('sidebar');
-      };
-    },
     onWorkspaceMetadataChange: monitor.subscribeToWorkspaceMetadataChanges,
     openMarkdown: async () => {
       const { canceled } = await call<{ canceled: boolean }>('openFile');
@@ -130,6 +124,7 @@ export async function installApple() {
     sendPDF: (name, data) => call('pdf', { data, name }),
     setTheme: (theme) => void call('theme', { theme }),
     share: (path) => call('share', { path }),
+    surface: (name, state) => void call('surface', { name, state }),
     watchNote: (path) => {
       let generation = 0;
       let stopped = false;

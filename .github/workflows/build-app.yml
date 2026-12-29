@@ -2,7 +2,7 @@ name: build-app
 
 on:
   push:
-    tags: ['idee-v*']
+    tags: ['idee-v*', '!idee-v*-ios']
   workflow_dispatch:
     inputs:
       release_tag:

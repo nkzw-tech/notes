@@ -1,9 +1,5 @@
-Open the note menu and choose Version history to compare and restore recent edits on this device.
+Browse notes in a new native sidebar. Search shows matching notes with their folders, and you can create a note with one tap at the bottom of the sidebar.
 
-Keep typing while iCloud Drive downloads an update. Idee combines independent edits and asks you to review changes that overlap.
+On wider iPads, keep the sidebar open beside your document as you switch between notes.
 
-Choose a folder on your device or in iCloud Drive and review any file moves before creating a workspace. You can now remove a workspace from Idee without deleting its files.
-
-Press and hold a file or folder in the sidebar to rename it or open its menu. Larger controls make tapping easier, and the editor stays at the same zoom level while you type.
-
-Pasting text from the web keeps paragraphs separate. Switching between Document and Markdown preserves line breaks.
+Switch between Document and Markdown from the new native toolbar. On iOS 26 and later, the controls use Liquid Glass.

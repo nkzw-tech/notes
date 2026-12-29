@@ -6,7 +6,7 @@ export function fileError(error: unknown) {
     : 'Could not change this file.';
 }
 
-function invalid(name: string, folder: boolean) {
+export function invalid(name: string, folder: boolean) {
   if (
     !name ||
     name.startsWith('.') ||

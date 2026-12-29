@@ -29,13 +29,7 @@ export function bindSidebarSwipe(
     return;
   }
 
-  // UIKit supplies points and points per second. Keep the drawer in the same
-  // composited layers as the menu button transition, including on interruption.
-  const pan: NonNullable<Window['ideeSidebarPan']> = (phase, distance, velocity) => {
-    if (phase === 'cancel') {
-      resetDrag();
-      return;
-    }
+  const pan = (phase: 'start' | 'move' | 'end', distance: number, velocity: number) => {
     if (phase === 'start') {
       const bounds = sidebar.getBoundingClientRect();
       width = bounds.width;
@@ -69,18 +63,6 @@ export function bindSidebarSwipe(
       }
     }
   };
-
-  if (window.meetings?.onSidebarPan) {
-    const unsubscribe = window.meetings.onSidebarPan(open, pan);
-    window.addEventListener('resize', resetDrag);
-    return () => {
-      unsubscribe();
-      window.removeEventListener('resize', resetDrag);
-      if (width) {
-        resetDrag();
-      }
-    };
-  }
 
   // Touch fallback for the browser preview.
   let cancel: (() => void) | undefined;

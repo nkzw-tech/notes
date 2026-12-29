@@ -17,12 +17,8 @@ type SaveDocumentResult =
 
 declare global {
   interface Window {
+    ideeAction?: (name: 'toolbar' | 'files', action: string, id: string, value: string) => void;
     ideeCapture?: import('./captureDraft.ts').CaptureAPI;
-    ideeSidebarPan?: (
-      phase: 'start' | 'move' | 'end' | 'cancel',
-      distance: number,
-      velocity: number,
-    ) => void;
     meetings?: {
       attachments?: Array<import('./attached.ts').AttachedFolder>;
       cancelClose?: () => void;
@@ -120,7 +116,6 @@ declare global {
         }) => void,
       ) => () => void;
       onNewNote?: (callback: () => void) => () => void;
-      onSidebarPan?: (open: boolean, pan: NonNullable<Window['ideeSidebarPan']>) => () => void;
       onTextChange?: (callback: (path: string) => void) => () => void;
       onWorkspaceMetadataChange: (
         callback: (change: WorkspaceMetadataChangeEvent) => void,
@@ -151,6 +146,7 @@ declare global {
       sendPDF?: (name: string, data: string) => Promise<void>;
       setTheme?: (theme: Theme) => void;
       share?: (path: string, reveal?: boolean) => Promise<void>;
+      surface?: (name: 'toolbar' | 'files', state: object | null) => void;
       tabs?: Array<string>;
       textPath?: string;
       updateWindowAppearance?: (appearance: WindowAppearance) => Promise<WindowAppearance>;

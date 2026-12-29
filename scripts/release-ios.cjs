@@ -19,7 +19,7 @@ const listing = (name) => readFileSync(join(store, name + '.txt'), 'utf8').trim(
 const docs = 'https://github.com/nkzw-tech/idee/blob/main/docs/';
 const versionOf = (version, tag) => {
   const match = /^(\d+)\.(\d+)\.(\d+)(?:-beta\.\d+)?$/.exec(version);
-  if (!match || (tag && tag !== 'idee-v' + version))
+  if (!match || (tag && tag !== 'idee-v' + version && tag !== 'idee-v' + version + '-ios'))
     throw Error('Expected an Idee tag matching package.json.');
   return match.slice(1, match[3] === '0' ? 3 : 4).join('.');
 };

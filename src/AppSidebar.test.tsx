@@ -42,6 +42,7 @@ vi.mock('./documentApi.ts', async (importOriginal) => ({
 }));
 
 import App from './App.tsx';
+import { appleActions } from './AppleSurface.tsx';
 
 (globalThis as typeof globalThis & { IS_REACT_ACT_ENVIRONMENT: boolean }).IS_REACT_ACT_ENVIRONMENT =
   true;
@@ -378,53 +379,38 @@ test('the narrow sidebar tracks the finger and settles on distance or a quick fl
   expect(flush).not.toHaveBeenCalled();
 });
 
-test('iOS uses one native pan, including its final distance and release velocity', async () => {
-  let pan!: NonNullable<Window['ideeSidebarPan']>;
-  const unsubscribe = vi.fn();
-  const onSidebarPan = vi.fn((_open: boolean, next: typeof pan) => {
-    pan = next;
-    return unsubscribe;
-  });
+const dispatch = async (name: 'toolbar' | 'files', action: string, id = '', value = '') =>
+  act(async () => appleActions[name]!(action, id, value));
+
+test('native navigation uses the shared folder, search, rename and deletion guards', async () => {
+  const surface = vi.fn();
   vi.stubGlobal('meetings', {
+    isIOS: true,
     onChooseWorkspaceRequested: vi.fn(),
     onCloseBlocked: vi.fn(),
-    onSidebarPan,
+    surface,
   });
+  const latest = (name: string) => surface.mock.calls.findLast(([key]) => key === name)?.[1];
   await render();
-  const sidebar = document.querySelector<HTMLElement>('#sidebar')!;
-  vi.spyOn(sidebar, 'getBoundingClientRect').mockImplementation(
-    () => new DOMRect(isOpen() ? 0 : -310, 0, 310, 800),
-  );
-  expect(onSidebarPan).toHaveBeenLastCalledWith(false, pan);
-  const main = document.querySelector('main')!;
-  touch(main, 'touchstart', 5, 0);
-  expect(touch(main, 'touchmove', 220, 150)).toBe(false);
-  pan('start', 12, 240);
-  pan('move', 155, 400);
-  expect(sidebar.style.transform).toBe('translateX(-50%)');
-  pan('cancel', 155, 0);
-  expect(sidebar.style.transform).toBe('');
-  expect(isOpen()).toBe(false);
-  pan('start', 15, 800);
-  await act(async () => {
-    pan('end', 65, 750);
-    // No snap to the closed position while the new Fate state is in flight.
-    expect(sidebar.style.transform).not.toBe('');
-    expect(
-      Number(document.querySelector<HTMLElement>('.sidebar-backdrop')!.style.opacity),
-    ).toBeCloseTo(65 / 310);
-  });
-  expect(sidebar.style.transform).toBe('');
-  expect(isOpen()).toBe(true);
-  expect(unsubscribe).toHaveBeenCalled();
-  expect(onSidebarPan).toHaveBeenLastCalledWith(true, pan);
-  pan('start', -20, -100);
-  await act(async () => {
-    pan('end', -170, 0);
-    expect(sidebar.style.transform).not.toBe('');
-  });
-  expect(sidebar.style.transform).toBe('');
-  expect(isOpen()).toBe(false);
+  expect(document.querySelector('.fileBrowser')).toBeNull();
+  await dispatch('toolbar', 'sidebar');
+  expect(latest('toolbar').open).toBe(true);
+  await dispatch('files', 'select', 'docs/');
+  expect(latest('files').rows).toMatchObject([
+    { id: 'docs/', open: true },
+    { id: 'docs/todo.md', level: 2 },
+  ]);
+  await dispatch('toolbar', 'search', 'unrelated');
+  expect(latest('files').rows).toEqual([]);
+  await dispatch('toolbar', 'search', '');
+  await dispatch('files', 'rename', 'docs/todo.md');
+  await dispatch('files', 'commit', 'docs/todo.md', '../bad.md');
+  expect(latest('files').problem).toContain('visible name');
+  await dispatch('files', 'cancel');
+  expect(latest('files').editing).toBeNull();
+  await dispatch('files', 'delete', 'docs/todo.md');
+  expect(latest('files').modal).toBe(true);
+  expect(document.querySelector('[role="dialog"]')).toBeTruthy();
 });
 
 test('scrolling, selection, cancellation and short pulls leave the drawer closed', async () => {
