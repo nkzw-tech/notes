@@ -595,7 +595,7 @@ function NotesWindow({
     }
   }, [root, fileName, activePath, activeDocument?.path]);
 
-  const blockSwipe = !!panel || adding || !!documentPaletteScope || changingFile;
+  const blockSwipe = !!panel || adding || !!documentPaletteScope || changingFile || !!fileEdit;
   const sidebarSwipe = useCallback(
     (shell: HTMLDivElement | null) =>
       shell
@@ -1010,7 +1010,7 @@ function NotesWindow({
         target?.closest?.('.nkzw-markdown-content,.cm-content, input, textarea, select'),
       );
 
-      if (event.key === 'Escape') {
+      if (event.key === 'Escape' && !target?.closest?.('.fileNameEdit, [role="menu"]')) {
         setMobileNavigationOpen(false);
         if (!editorHasFocus) {
           searchRef.current?.blur();
@@ -1579,7 +1579,7 @@ function NotesWindow({
       <Setup
         choose={handleChooseWorkspace}
         error={loadError}
-        gate={gate}
+        gate={gate || !!(window.meetings?.isIOS && window.meetings.workspaces?.length)}
         openFile={openFile}
         pending={workspaceSelectionPending}
       />

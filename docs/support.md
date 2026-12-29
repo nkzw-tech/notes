@@ -4,7 +4,9 @@
 
 ## Open your first note
 
-Choose **Continue with just notes**, select **Local folder** or **iCloud Drive**, then **Choose folder**. You can create an empty folder in Files. To keep an existing folder intact, choose **Use files as they are**. To edit one file, choose **Open Markdown file** instead.
+Tap **Continue**, then choose **iCloud Drive**, **On My iPhone** or **On My iPad**. Select or create a folder in Files. Check its name and tap **Create workspace**. Existing files stay in place unless you turn on **Organize by tool** and select files to move.
+
+To edit a single file, tap **Open Markdown file** on the welcome screen.
 
 ## Find a missing note
 

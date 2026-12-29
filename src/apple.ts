@@ -1,6 +1,9 @@
 import type { CloudState } from './Cloud.tsx';
 import { createPreviewWorkspacePoller, type WorkspaceSnapshot } from './documentApi.ts';
 import { readRecoveryDraft } from './draftRecovery.ts';
+import { rememberLastNote } from './windowLayout.ts';
+
+const draftKey = (id: string) => 'notes.apple.draft:' + id;
 
 const noop = () => () => {};
 type Handler = { postMessage: (request: unknown) => Promise<unknown> };
@@ -10,10 +13,18 @@ export async function installApple() {
   if (!handler || location.protocol !== 'notes:') {
     return;
   }
+  document.documentElement.dataset.density = 'touch';
+  document
+    .querySelector('meta[name="viewport"]')
+    ?.setAttribute(
+      'content',
+      'width=device-width, initial-scale=1, minimum-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover',
+    );
   const call = <T>(method: string, params: object = {}) =>
     handler.postMessage({ method, ...params }) as Promise<T>;
-  const { fileName, root, workspaceNames, workspaces } = await call<{
+  const { fileName, isIPad, root, workspaceNames, workspaces } = await call<{
     fileName?: string;
+    isIPad: boolean;
     root: string;
     workspaceNames?: Record<string, string>;
     workspaces: Array<string>;
@@ -41,9 +52,25 @@ export async function installApple() {
     createDocument: (request) => call('create', request),
     deleteDocument: (request) => call('delete', request),
     fileName,
+    forgetWorkspace: async (id) => {
+      if (localStorage.getItem(draftKey(id))) {
+        throw Error('Restore or discard the recovered draft in this workspace first.');
+      }
+      await call('forgetWorkspace', { id });
+      const index = workspaces.indexOf(id);
+      if (index !== -1) {
+        workspaces.splice(index, 1);
+      }
+      rememberLastNote(id, null);
+      if (id === root || !root) {
+        history.replaceState(null, '', location.pathname);
+        location.reload();
+      }
+    },
     formatDocument: async ({ content }) => content,
     image: fileName ? undefined : (request) => call('image', { ...request, workspace: root }),
     isIOS: true,
+    isIPad,
     loadWorkspace: load,
     manageFile: async (request) => {
       if (request.type === 'move') {
@@ -83,7 +110,7 @@ export async function installApple() {
       }
     },
     readyToClose: () => {},
-    recoveryDraftKey: 'notes.apple.draft:' + root,
+    recoveryDraftKey: draftKey(root),
     restoreDocument: (request) => call('restore', request),
     saveDocument: (request) => call('save', request),
     sendPDF: (name, data) => call('pdf', { data, name }),

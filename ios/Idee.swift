@@ -101,6 +101,7 @@ final class IdeeController: UIViewController, WKScriptMessageHandlerWithReply,
   override func viewDidLoad() {
     super.viewDidLoad()
     let configuration = WKWebViewConfiguration()
+    configuration.ignoresViewportScaleLimits = false
     configuration.setURLSchemeHandler(Resources(), forURLScheme: "notes")
     configuration.userContentController.addScriptMessageHandler(
       self, contentWorld: .page, name: "notes")
@@ -108,6 +109,7 @@ final class IdeeController: UIViewController, WKScriptMessageHandlerWithReply,
     browser.autoresizingMask = [.flexibleWidth, .flexibleHeight]
     browser.navigationDelegate = self
     browser.uiDelegate = self
+    browser.scrollView.pinchGestureRecognizer?.isEnabled = false
     browser.scrollView.contentInsetAdjustmentBehavior = .never
     view.addSubview(browser)
     sidebarPan.addTarget(self, action: #selector(panSidebar))
@@ -237,13 +239,24 @@ final class IdeeController: UIViewController, WKScriptMessageHandlerWithReply,
       queue.async {
         do {
           let preview = try next.preview()
+          // Files lets people switch providers after the picker opens.
+          let files = FileManager.default
+          let storage: String
+          if files.isUbiquitousItem(at: next.url) {
+            storage = "cloud"
+          } else {
+            var relationship = FileManager.URLRelationship.other
+            try? files.getRelationship(
+              &relationship, of: .documentDirectory, in: .userDomainMask, toItemAt: next.url)
+            storage = relationship == .other ? "files" : "local"
+          }
           DispatchQueue.main.async {
             self.picked = (id, data, preview.paths)
             callback?(
               [
                 "canceled": false, "workspacePath": id, "paths": preview.paths,
                 "displayName": FileManager.default.displayName(atPath: next.url.path),
-                "populated": preview.populated,
+                "populated": preview.populated, "storage": storage,
               ], nil)
           }
         } catch { DispatchQueue.main.async { callback?(nil, error.localizedDescription) } }
@@ -355,7 +368,10 @@ final class IdeeController: UIViewController, WKScriptMessageHandlerWithReply,
           }
         }
         if folder == nil && !active.isEmpty { do { try open(active) } catch { folder = nil } }
-        var config: Object = ["root": currentRoot, "workspaces": Array(bookmarks.keys).sorted()]
+        var config: Object = [
+          "root": currentRoot, "workspaces": Array(bookmarks.keys).sorted(),
+          "isIPad": UIDevice.current.userInterfaceIdiom == .pad,
+        ]
         if let name = folder?.fileName {
           config["fileName"] = name
         } else if let folder {
@@ -375,6 +391,23 @@ final class IdeeController: UIViewController, WKScriptMessageHandlerWithReply,
         let picker = UIDocumentPickerViewController(forOpeningContentTypes: types, asCopy: false)
         picker.delegate = self
         present(picker, animated: true)
+      case "forgetWorkspace":
+        guard fileID == nil, pickerReply == nil, let id = args["id"] as? String else {
+          throw Problem("Finish choosing a folder first.")
+        }
+        let wasActive = active == id
+        let storage = try ShareInbox.shared()
+        queue.async {
+          do {
+            try forgetWorkspace(id, defaults: self.defaults, inbox: storage)
+            DispatchQueue.main.async {
+              if wasActive { self.folder = nil }
+              if self.picked?.id == id { self.picked = nil }
+              self.shareAlerts.removeAll { $0.0.workspace == id }
+              reply(true, nil)
+            }
+          } catch { DispatchQueue.main.async { reply(nil, error.localizedDescription) } }
+        }
       case "choose":
         if args["confirm"] as? Bool == true {
           guard let picked else { throw Problem("Choose the folder again.") }
@@ -500,7 +533,7 @@ final class IdeeController: UIViewController, WKScriptMessageHandlerWithReply,
             if method == "load" {
               data = try folder.snapshot()
               data["workspacePath"] = root
-              if let inbox = self.inbox {
+              if let inbox = self.inbox, self.bookmarks[root] != nil {
                 do {
                   try self.receiver.receive(inbox, folder: folder, workspace: root,
                     draft: args["draftPath"] as? String, snapshot: &data,

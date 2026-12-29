@@ -137,6 +137,36 @@ struct ShareTests {
         catalog: updated, target: nil, text: String(repeating: "a", count: 2 * 1024 * 1024),
         hasImage: false)
     }
+    let suite = "workspace-test-" + UUID().uuidString
+    let defaults = UserDefaults(suiteName: suite)!
+    defer { defaults.removePersistentDomain(forName: suite) }
+    let bookmark = Data("bookmark".utf8)
+    defaults.set(["current": bookmark, "other": bookmark], forKey: "bookmarks")
+    defaults.set(bookmark, forKey: "settings.current")
+    defaults.set("current", forKey: "active")
+    func forget(_ id: String) throws {
+      try forgetWorkspace(id, defaults: defaults, inbox: inbox)
+    }
+    rejects { try forget("unknown") }
+    try forget("other")
+    equal(defaults.string(forKey: "active"), "current")
+    equal(defaults.dictionary(forKey: "bookmarks") as? [String: Data], ["current": bookmark])
+    try equal(inbox.catalog().workspace, "current")
+    try inbox.enqueue(a, image: nil)
+    rejects { try forget("current") }
+    equal(defaults.data(forKey: "settings.current"), bookmark)
+    try equal(inbox.pending().first?.id, a.id)
+    try inbox.finish(a)
+    let original = try contents(path)
+    try forget("current")
+    equal(defaults.string(forKey: "active"), nil)
+    equal(defaults.data(forKey: "settings.current"), nil)
+    equal(defaults.dictionary(forKey: "bookmarks")?.count, 0)
+    try equal(contents(path), original)
+    rejects { _ = try inbox.catalog() }
+    rejects { try inbox.enqueue(a, image: nil) }
+    try inbox.publish(updated)
+
     let broken = inbox.root.appendingPathComponent(UUID().uuidString)
     try files.createDirectory(at: broken, withIntermediateDirectories: false)
     try inbox.enqueue(

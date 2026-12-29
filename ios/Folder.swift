@@ -3,6 +3,17 @@ import Foundation
 
 typealias Object = [String: Any]
 
+// Forget only the device's references, even when the original folder is unavailable.
+func forgetWorkspace(_ id: String, defaults: UserDefaults, inbox: ShareInbox) throws {
+  guard var bookmarks = defaults.dictionary(forKey: "bookmarks") as? [String: Data],
+    bookmarks.removeValue(forKey: id) != nil
+  else { throw Problem("Choose a saved workspace.") }
+  try inbox.forget(id)
+  if defaults.string(forKey: "active") == id { defaults.removeObject(forKey: "active") }
+  defaults.removeObject(forKey: "settings." + id)
+  defaults.set(bookmarks, forKey: "bookmarks")
+}
+
 // All file operations run on a serial queue outside the WebView's main thread.
 final class Folder {
   let url: URL

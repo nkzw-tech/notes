@@ -39,7 +39,7 @@ vi.mock('./documentApi.ts', async (importOriginal) => ({
 import App from './App.tsx';
 import { loadWorkspace, subscribeToDocumentChanges } from './documentApi.ts';
 import { writeRecoveryDraft } from './draftRecovery.ts';
-import { labelFor, readPreferences } from './Workspace.tsx';
+import { labelFor, readPreferences, Setup } from './Workspace.tsx';
 
 (globalThis as typeof globalThis & { IS_REACT_ACT_ENVIRONMENT: boolean }).IS_REACT_ACT_ENVIRONMENT =
   true;
@@ -137,6 +137,57 @@ test('iOS launches in the editor, opens recent notes from the sidebar and resume
   await relaunch(workspace);
   expect(currentNote()).toBe('docs/example.md');
   await relaunch({ ...workspace, documents: [workspace.documents[0]!] });
+  expect(currentNote()).toBe('');
+});
+
+test('a sidebar hold opens actions without following the touch, but scrolling cancels it', async () => {
+  stubPhone();
+  await render({ initialWorkspace: workspace });
+  await click('Open navigation');
+  const folder = document.querySelector<HTMLButtonElement>('[data-entry="docs/"]')!;
+  vi.spyOn(folder, 'getClientRects').mockReturnValue([new DOMRect()] as unknown as DOMRectList);
+  const touch = (type: string, clientY = 10) =>
+    folder.dispatchEvent(
+      Object.assign(new Event(type, { bubbles: true, cancelable: true }), {
+        touches: [{ clientX: 20, clientY }],
+      }),
+    );
+  vi.useFakeTimers();
+  try {
+    await act(async () => {
+      touch('touchstart');
+      touch('touchmove', 45);
+      vi.advanceTimersByTime(500);
+    });
+    expect(touch('touchend')).toBe(true);
+    expect(document.querySelector('[role="menu"]')).toBeNull();
+    await act(async () => {
+      touch('touchstart');
+      vi.advanceTimersByTime(500);
+    });
+    expect(touch('touchend')).toBe(false);
+    expect(document.querySelector('[role="menu"]')?.textContent).toContain('Rename');
+    expect(folder.getAttribute('aria-expanded')).toBe('false');
+  } finally {
+    vi.useRealTimers();
+  }
+});
+
+test('iOS lets you rename a note without opening it or dismissing the sidebar', async () => {
+  stubPhone();
+  await render({ initialWorkspace: workspace });
+  await click('Open navigation');
+  await act(async () => document.querySelector<HTMLButtonElement>('[data-entry="docs/"]')!.click());
+  await click('Actions for example.md');
+  await press('Rename');
+  const input = document.querySelector<HTMLInputElement>('.fileNameEdit')!;
+  expect(document.activeElement).toBe(input);
+  expect(input.value.slice(input.selectionStart!, input.selectionEnd!)).toBe('example');
+  await act(async () => {
+    input.dispatchEvent(new KeyboardEvent('keydown', { bubbles: true, key: 'Escape' }));
+  });
+  expect(document.querySelector('.fileNameEdit')).toBeNull();
+  expect(document.querySelector('.mobile-open [data-entry="docs/example.md"]')).toBeTruthy();
   expect(currentNote()).toBe('');
 });
 
@@ -484,6 +535,45 @@ test('settings opens General by default and the workspace shortcut opens Workspa
   expect(document.querySelector('[aria-label="Accent color"]')).toBeNull();
 });
 
+const press = (label: string) =>
+  act(async () => {
+    [...document.querySelectorAll('button')]
+      .find((button) => button.textContent === label)!
+      .click();
+  });
+
+test('iOS removes a saved workspace only after confirmation and keeps the active note', async () => {
+  stubPhone();
+  const forget = vi
+    .fn()
+    .mockRejectedValueOnce(Error('Finish saving shared notes.'))
+    .mockResolvedValue(undefined);
+  window.meetings!.forgetWorkspace = forget;
+  await render({ initialWorkspace: workspace });
+  await click('Open navigation');
+  await act(async () => document.querySelector<HTMLButtonElement>('.workspaceButton')!.click());
+  await click('Remove workspace from Idee');
+  expect(document.body.textContent).toContain('stay in Files');
+  await press('Cancel');
+  expect(forget).not.toHaveBeenCalled();
+  await click('Remove other from Idee');
+  await press('Remove from Idee');
+  expect(document.body.textContent).toContain('Finish saving shared notes.');
+  expect(document.querySelectorAll('.workspaceCard')).toHaveLength(2);
+  await press('Remove from Idee');
+  expect(forget).toHaveBeenLastCalledWith('/fictional/other');
+  expect(document.querySelectorAll('.workspaceCard')).toHaveLength(1);
+  expect(document.querySelector('.currentWorkspace')?.textContent).toBe('workspace');
+});
+
+test('iOS offers the remaining workspace when the active one is removed', async () => {
+  stubPhone();
+  window.meetings!.workspaces = ['/fictional/other'];
+  await render({ initialWorkspace: { documents: [], workspacePath: null } });
+  expect(document.querySelector('h1')?.textContent).toBe('Choose a workspace');
+  expect(document.querySelector('.workspaceChoice')?.textContent).toBe('other');
+});
+
 test('accent is scoped to a workspace across reloads and windows, regardless of folder name', async () => {
   const first = { ...workspace, workspacePath: '/fictional/Work' };
   const key = 'notes.settings:' + first.workspacePath;
@@ -630,6 +720,103 @@ test('reMarkable and PDF tools are opt-in and follow the app profile across wind
     window.dispatchEvent(new StorageEvent('storage', { key: 'notes.paperTools' }));
   });
   expect(document.querySelector('[aria-label="reMarkable"]')).toBeNull();
+});
+
+test('iPhone setup keeps the folder and name on cancellation and only creates on confirmation', async () => {
+  stubPhone();
+  const pick = vi
+    .fn()
+    .mockResolvedValueOnce({
+      canceled: false,
+      paths: ['Packing.md'],
+      storage: 'local',
+      workspacePath: 'id/Weekend',
+    })
+    .mockResolvedValueOnce({ canceled: true });
+  window.meetings!.chooseWorkspace = pick;
+  const choose = vi.fn().mockResolvedValue(undefined);
+  await act(async () => root.render(<Setup choose={choose} error={null} pending={false} />));
+  await press('Continue');
+  await act(async () =>
+    document.querySelectorAll<HTMLButtonElement>('.setupGroup button')[1]!.click(),
+  );
+  expect(pick).toHaveBeenCalledWith({ cloud: false, pick: true });
+  expect(document.querySelector('.setupGroup small')?.textContent).toBe('On My iPhone');
+  const input = document.querySelector<HTMLInputElement>('.workspaceName input')!;
+  expect(input.value).toBe('Weekend');
+  await act(async () => {
+    Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value')!.set!.call(input, 'Trips');
+    input.dispatchEvent(new Event('input', { bubbles: true }));
+  });
+  await press('Change');
+  await act(async () => document.querySelector<HTMLButtonElement>('.setupGroup button')!.click());
+  expect(pick).toHaveBeenLastCalledWith({ cloud: true, pick: true });
+  expect(document.querySelector<HTMLInputElement>('.workspaceName input')?.value).toBe('Trips');
+  expect(choose).not.toHaveBeenCalled();
+  await press('Create workspace');
+  expect(choose).toHaveBeenCalledExactlyOnceWith(
+    { confirm: true },
+    expect.objectContaining({ name: 'Trips', organized: false, tools: [] }),
+  );
+});
+
+test('iPad reviews moves explicitly and never reuses a plan for another folder', async () => {
+  stubPhone();
+  window.meetings!.isIPad = true;
+  window.meetings!.chooseWorkspace = vi
+    .fn()
+    .mockResolvedValueOnce({
+      canceled: false,
+      paths: ['Planning.md', 'Draft.md'],
+      storage: 'cloud',
+      workspacePath: 'id/Work',
+    })
+    .mockResolvedValueOnce({
+      canceled: false,
+      paths: ['Planning.md'],
+      storage: 'local',
+      workspacePath: 'id/Home',
+    });
+  const choose = vi.fn().mockResolvedValue(undefined);
+  await act(async () => root.render(<Setup choose={choose} error={null} pending={false} />));
+  await press('Use all');
+  expect(document.body.textContent).toContain('On My iPad');
+  await act(async () => document.querySelector<HTMLButtonElement>('.setupGroup button')!.click());
+  await act(async () => document.querySelector<HTMLInputElement>('[role="switch"]')!.click());
+  await press('Review folders');
+  const select = document.querySelector<HTMLSelectElement>(
+    'select[aria-label="Move Planning.md"]',
+  )!;
+  expect(select.value).toBe('');
+  await act(async () => {
+    select.value = 'meetings';
+    select.dispatchEvent(new Event('change', { bubbles: true }));
+  });
+  expect(choose).not.toHaveBeenCalled();
+  await press('Move 1 file and create');
+  expect(choose).toHaveBeenCalledExactlyOnceWith(
+    {
+      confirm: true,
+      plan: {
+        directories: ['docs', 'meetings', 'people', 'interviews', 'reports'],
+        moves: [{ directory: 'meetings', path: 'Planning.md' }],
+      },
+    },
+    expect.objectContaining({
+      organized: true,
+      tools: ['Meetings', 'Interviews', 'Direct reports'],
+    }),
+  );
+  await press('Back');
+  await press('Change');
+  await act(async () =>
+    document.querySelectorAll<HTMLButtonElement>('.setupGroup button')[1]!.click(),
+  );
+  await press('Create workspace');
+  expect(choose).toHaveBeenLastCalledWith(
+    { confirm: true },
+    expect.objectContaining({ name: 'Home', organized: false }),
+  );
 });
 
 test('setup lets people choose tools independently or start with all of them', async () => {

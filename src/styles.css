@@ -2054,7 +2054,18 @@ html[data-meetings-platform='darwin'] .app-shell[data-file] .toolbar {
 .workspaceCard:focus-within {
   z-index: 1;
 }
-.workspaceChoice {
+.workspaceCard .removeWorkspace {
+  position: relative;
+  min-width: 44px;
+  min-height: 44px;
+  margin: -8px;
+  flex-shrink: 0;
+}
+.workspaceCard .removeWorkspace svg {
+  width: 20px;
+  height: 20px;
+}
+.workspaceCard button.workspaceChoice {
   font: inherit;
   padding: 0;
   border: 0;
@@ -2120,4 +2131,65 @@ html[data-meetings-platform='darwin'] .app-shell[data-file] .toolbar {
 
 .fileChangeNotice {
   -webkit-app-region: no-drag;
+}
+
+/* The iOS shell opts in to Apollo touch sizing, including menus rendered in portals. */
+html[data-density='touch'] {
+  --titlebar-height: 56px;
+}
+[data-density='touch'] :is(.mobile-menu, .sidebar-toggle-button) {
+  height: var(--nkzw-height);
+  width: var(--nkzw-height);
+}
+[data-density='touch'] .navigation .fileEntry > button,
+[data-density='touch'] .nkzw-menu-item {
+  min-height: var(--nkzw-height);
+  -webkit-touch-callout: none;
+}
+[data-density='touch'] .navigation .fileEntry > button[data-entry] {
+  padding-inline-end: var(--nkzw-height);
+  font-size: 16px;
+}
+[data-density='touch'] .navigation .fileEntry > .entryActions {
+  position: absolute;
+  inset: 0 0 0 auto;
+  display: grid;
+  place-items: center;
+  width: var(--nkzw-height);
+  padding: 0;
+  border: none;
+  background: transparent;
+  color: var(--nkzw-muted);
+}
+[data-density='touch'] .navigation .fileNameEdit {
+  top: 50%;
+  transform: translateY(-50%);
+  height: 36px;
+  font-size: 16px;
+}
+[data-density='touch'] .fileEntry:has(.fileNameEdit) :is(small, span:last-of-type) {
+  opacity: 0;
+}
+[data-density='touch'] .workspaceActions {
+  flex-wrap: wrap;
+}
+[data-density='touch'] .folderColors {
+  display: grid;
+  grid-template-columns: repeat(4, var(--nkzw-height));
+  gap: 0;
+}
+[data-density='touch'] .folderColors .nkzw-menu-item {
+  width: var(--nkzw-height);
+  padding: 8px;
+}
+@media (max-width: 390px) {
+  [data-density='touch'] .app-shell .toolbar > .grow {
+    display: block;
+  }
+}
+@media (max-width: 350px) {
+  [data-density='touch'] .toolbar .nkzw-segments > .nkzw-button {
+    font-size: 14px;
+    padding-inline: 6px;
+  }
 }

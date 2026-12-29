@@ -270,6 +270,7 @@ export function Actions({
                   <Folders
                     choose={choose}
                     current={{ prefs, root }}
+                    flush={flush}
                     onAdd={add}
                     openFile={openFile}
                   />

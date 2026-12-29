@@ -1,6 +1,6 @@
 No sign-in, subscription, external hardware or iCloud account is required.
 
-On first launch, choose “Continue with just notes”, then “Local folder” and “Choose folder”. In Files, create or select an empty folder under On My iPhone or On My iPad. Check the folder name and choose “Open as a Markdown folder”.
+On first launch, tap “Continue”, then “On My iPhone” or “On My iPad”. In Files, create or select an empty folder. Check the folder name and tap “Create workspace”.
 
 Create a new note, type a heading and a checklist, then switch between Document and Markdown. Open the sidebar with the top left button or swipe right from the left edge on iPhone. Tap the clock to find recent notes. The same .md file is visible in Files. You can also open an existing Markdown file directly from the welcome screen.
 

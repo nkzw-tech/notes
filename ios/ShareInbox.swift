@@ -1,3 +1,4 @@
+import Darwin
 import Foundation
 
 struct Problem: LocalizedError {
@@ -121,6 +122,29 @@ struct ShareInbox {
     root.appendingPathComponent(note.id.uuidString, isDirectory: true)
   }
 
+  // The share extension can still be open while the app removes a workspace.
+  // Serialize its final delivery with checking the queue and retiring the catalog.
+  private func withInboxLock(_ body: () throws -> Void) throws {
+    let lock = open(root.appendingPathComponent(".lock").path, O_CREAT | O_RDWR, 0o600)
+    guard lock >= 0 else { throw Problem("Couldn’t access shared notes.") }
+    defer { close(lock) }
+    guard flock(lock, LOCK_EX) == 0 else { throw Problem("Couldn’t lock shared notes.") }
+    try body()
+  }
+
+  func forget(_ workspace: String) throws {
+    try withInboxLock {
+      var unreadable = false
+      let notes = try pending { unreadable = true }
+      guard !unreadable, !notes.contains(where: { $0.workspace == workspace }) else {
+        throw Problem("Finish saving shared notes before removing this workspace.")
+      }
+      if FileManager.default.fileExists(atPath: index.path), try catalog().workspace == workspace {
+        try FileManager.default.removeItem(at: index)
+      }
+    }
+  }
+
   func enqueue(_ note: SharedNote, image: Data?) throws {
     guard note.hasImage == (image != nil) else { throw Problem("Check the shared image.") }
     let files = FileManager.default
@@ -132,7 +156,12 @@ struct ShareInbox {
       to: staging.appendingPathComponent("note.json"),
       options: .completeFileProtection)
     // This rename publishes the text and image as a single item.
-    try files.moveItem(at: staging, to: directory(note))
+    try withInboxLock {
+      guard try catalog().workspace == note.workspace else {
+        throw Problem("The workspace changed. Open it in Idee and share again.")
+      }
+      try files.moveItem(at: staging, to: directory(note))
+    }
   }
 
   func update(_ note: SharedNote) throws {

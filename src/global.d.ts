@@ -60,6 +60,7 @@ declare global {
             displayName?: string;
             paths?: Array<string>;
             populated?: boolean;
+            storage?: 'cloud' | 'local' | 'files';
             workspacePath: string;
           }
       >;
@@ -85,6 +86,7 @@ declare global {
       explicitWorkspace?: boolean;
       fileName?: string;
       folderAction?: (id: string, action: import('./attached.ts').FolderAction) => Promise<void>;
+      forgetWorkspace?: (root: string) => Promise<void>;
       formatDocument: (request: { content: string; path: string }) => Promise<string>;
       image?: (
         request: { path: string } & ({ href: string } | { data: string; name: string }),
@@ -92,6 +94,7 @@ declare global {
       initialWindowAppearance?: WindowAppearance;
       initialWindowLayout?: WindowLayout | null;
       isIOS?: boolean;
+      isIPad?: boolean;
       listFolder?: (id: string) => Promise<Array<string>>;
       listTextFiles?: () => Promise<Array<string>>;
       loadWorkspace: () => Promise<WorkspaceSnapshot>;

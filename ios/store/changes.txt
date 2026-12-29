@@ -1,1 +1,5 @@
-Pasting text from the web now keeps paragraphs separate. Switching between Document and Markdown preserves line breaks without adding stray backslashes or extra space below headings.
+Choose a folder on your device or in iCloud Drive and review any file moves before creating a workspace. You can now remove a workspace from Idee without deleting its files.
+
+Press and hold a file or folder in the sidebar to rename it or open its menu. Larger controls make tapping easier, and the editor stays at the same zoom level while you type.
+
+Pasting text from the web keeps paragraphs separate. Switching between Document and Markdown preserves line breaks.

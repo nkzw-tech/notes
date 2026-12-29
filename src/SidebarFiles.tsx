@@ -7,7 +7,7 @@ import {
   Select,
   type TreeItem,
 } from '@nkzw/design';
-import { useRef, useState, type KeyboardEvent, type DragEvent } from 'react';
+import { useEffect, useRef, useState, type KeyboardEvent, type DragEvent } from 'react';
 import { getGroup, type MeetingDocument } from './content.ts';
 import type { FolderDeletion } from './documentApi.ts';
 import { FileNameEditor, fileError } from './FileNameEditor.tsx';
@@ -16,6 +16,7 @@ import { preloadFile } from './ProjectFiles.tsx';
 import {
   CaretRight,
   Check,
+  DotsThree,
   FileText,
   Folder,
   FolderOpen,
@@ -223,6 +224,64 @@ export function SidebarFiles({
   const [drop, setDrop] = useState<string | null>(null);
   const [dragging, startDrag] = useState<string | null>(null);
   const nav = useRef<HTMLElement>(null);
+  const touch = !!window.meetings?.isIOS;
+  // One listener for the whole tree, including rows added as folders expand.
+  useEffect(() => {
+    const list = nav.current;
+    if (!touch || !list || edit) {
+      return;
+    }
+    let timer: number | undefined;
+    let held = false;
+    let x = 0;
+    let y = 0;
+    const cancel = () => {
+      window.clearTimeout(timer);
+    };
+    const start = (event: TouchEvent) => {
+      cancel();
+      held = false;
+      const row = (event.target as Element).closest<HTMLButtonElement>('button[data-entry]');
+      const id = row?.dataset.entry;
+      if (!row || !id || event.touches.length !== 1) {
+        return;
+      }
+      x = event.touches[0].clientX;
+      y = event.touches[0].clientY;
+      timer = window.setTimeout(() => {
+        if (row.isConnected && row.getClientRects().length) {
+          held = true;
+          setMenu({ anchor: row.getBoundingClientRect(), id });
+        }
+      }, 380);
+    };
+    const move = (event: TouchEvent) => {
+      const finger = event.touches[0];
+      if (event.touches.length !== 1 || Math.hypot(finger.clientX - x, finger.clientY - y) > 10) {
+        cancel();
+      }
+    };
+    const end = (event: TouchEvent) => {
+      cancel();
+      // Suppress WebKit’s synthetic click, which would open the note and close the drawer.
+      if (held && event.cancelable) {
+        event.preventDefault();
+      }
+      held = false;
+    };
+    const controller = new AbortController();
+    const { signal } = controller;
+    list.addEventListener('touchstart', start, { passive: true, signal });
+    list.addEventListener('touchmove', move, { passive: true, signal });
+    list.addEventListener('touchend', end, { passive: false, signal });
+    list.addEventListener('touchcancel', cancel, { signal });
+    list.addEventListener('scroll', cancel, { signal });
+    window.addEventListener('blur', cancel, { signal });
+    return () => {
+      cancel();
+      controller.abort();
+    };
+  }, [edit, touch]);
   const draft = edit && 'folder' in edit ? edit.folder : null;
   const editing = edit && 'path' in edit ? edit.path : draft !== null ? newFolderKey(draft) : null;
   const directories = prefs.organized
@@ -397,7 +456,8 @@ export function SidebarFiles({
           aria-setsize={nested ? tree[index].size : undefined}
           className={nested ? 'treeEntry' : 'fileRow'}
           data-entry={id}
-          draggable={!branch && !plain && !rename}
+          disabled={touch && rename}
+          draggable={!touch && !branch && !plain && !rename}
           onClick={(event) => {
             event.currentTarget.focus();
             if (branch) {
@@ -474,7 +534,21 @@ export function SidebarFiles({
             </small>
           )}
         </button>
-        {branch && !rename && (
+        {touch && !rename && (
+          <button
+            aria-expanded={menu?.id === id}
+            aria-haspopup="menu"
+            aria-label={'Actions for ' + label}
+            className="entryActions"
+            onClick={(event) =>
+              setMenu({ anchor: event.currentTarget.getBoundingClientRect(), id })
+            }
+            type="button"
+          >
+            <DotsThree aria-hidden size={22} weight="bold" />
+          </button>
+        )}
+        {!touch && branch && !rename && (
           <div className="folderActions">
             <button
               aria-label={'New folder in ' + folder}
@@ -636,7 +710,7 @@ export function SidebarFiles({
           anchor={menu.anchor}
           label="File actions"
           onClose={() => setMenu(null)}
-          side={menu.id.endsWith('/') && menu.id !== '/' ? 'right' : 'bottom'}
+          side={!touch && menu.id.endsWith('/') && menu.id !== '/' ? 'right' : 'bottom'}
         >
           {menu.id.endsWith('/') ? (
             <>

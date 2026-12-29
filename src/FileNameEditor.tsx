@@ -88,6 +88,7 @@ export function FileNameEditor({
       autoCorrect="off"
       className="fileNameEdit"
       defaultValue={name}
+      enterKeyHint="done"
       onBlur={() => void commit(true)}
       onChange={() => {
         setInvalid(false);
