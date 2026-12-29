@@ -1,4 +1,5 @@
 import type { CloudState } from './Cloud.tsx';
+import type { StoredDocument } from './content.ts';
 import { createPreviewWorkspacePoller, type WorkspaceSnapshot } from './documentApi.ts';
 import { readRecoveryDraft } from './draftRecovery.ts';
 import { rememberLastNote } from './windowLayout.ts';
@@ -30,7 +31,8 @@ export async function installApple() {
     workspaces: Array<string>;
   }>('bootstrap');
   const load = () => call<WorkspaceSnapshot>('load', { draftPath: readRecoveryDraft()?.path });
-  const monitor = createPreviewWorkspacePoller(load, 4000);
+  const monitor = createPreviewWorkspacePoller(load, 12_000);
+  let writes = 0;
 
   window.meetings = {
     chooseWorkspace: (options) => call('choose', options),
@@ -71,7 +73,11 @@ export async function installApple() {
     image: fileName ? undefined : (request) => call('image', { ...request, workspace: root }),
     isIOS: true,
     isIPad,
-    loadWorkspace: load,
+    loadWorkspace: async () => {
+      const snapshot = await load();
+      monitor.seed(snapshot);
+      return snapshot;
+    },
     manageFile: async (request) => {
       if (request.type === 'move') {
         const { content, hash } = await call<{ content: string; hash: string }>('read', {
@@ -112,10 +118,58 @@ export async function installApple() {
     readyToClose: () => {},
     recoveryDraftKey: draftKey(root),
     restoreDocument: (request) => call('restore', request),
-    saveDocument: (request) => call('save', request),
+    saveDocument: async (request) => {
+      const result = await call<{ document: StoredDocument; status: 'saved' | 'conflict' }>(
+        'save',
+        { ...request, workspace: root },
+      );
+      writes++;
+      monitor.observe(result.document, false);
+      return result;
+    },
     sendPDF: (name, data) => call('pdf', { data, name }),
     setTheme: (theme) => void call('theme', { theme }),
     share: (path) => call('share', { path }),
+    watchNote: (path) => {
+      let generation = 0;
+      let stopped = false;
+      let timer: number | undefined;
+      const refresh = async () => {
+        const id = ++generation;
+        const started = writes;
+        try {
+          const note = await call<StoredDocument>('read', { path, workspace: root });
+          if (generation === id && writes === started) {
+            monitor.observe(note, true);
+          }
+        } catch {
+          // A move or deletion needs the full directory snapshot.
+          if (generation === id) {
+            void monitor.poll();
+          }
+        }
+      };
+      const changed = () => {
+        window.clearTimeout(timer);
+        timer = window.setTimeout(refresh, 80);
+      };
+      const resume = () => {
+        if (!stopped && !document.hidden) {
+          void refresh();
+        }
+      };
+      window.addEventListener('idee-note-change', changed);
+      document.addEventListener('visibilitychange', resume);
+      void call('watch', { path, workspace: root }).then(resume, resume);
+      return () => {
+        stopped = true;
+        generation++;
+        window.clearTimeout(timer);
+        window.removeEventListener('idee-note-change', changed);
+        document.removeEventListener('visibilitychange', resume);
+        void call('watch', { path: '', workspace: root }).catch(noop);
+      };
+    },
     workspaceNames,
     workspaces,
   };

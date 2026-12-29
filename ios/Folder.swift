@@ -14,7 +14,7 @@ func forgetWorkspace(_ id: String, defaults: UserDefaults, inbox: ShareInbox) th
   defaults.set(bookmarks, forKey: "bookmarks")
 }
 
-// All file operations run on a serial queue outside the WebView's main thread.
+// Mutations are serialized. Coordinated reads can run independently of directory scans.
 final class Folder {
   let url: URL
   let scoped: Bool
@@ -395,6 +395,7 @@ final class Folder {
     var error: NSError?
     var result: Result<Object, Error>?
     let remove = method == "delete" || method == "complete"
+    if method == "save", let reason = IdeePrepareNoteWrite(item) { throw Problem(reason) }
     if remove && (args["baseHash"] as? String == "cloud-only" || IdeeCloudState(item)["missing"] as? Bool == true) {
       throw Problem("Download the note before deleting it.")
     }

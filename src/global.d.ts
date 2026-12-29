@@ -160,6 +160,7 @@ declare global {
         tabs?: Array<string>;
         textPath?: string | null;
       }) => void;
+      watchNote?: (path: string) => () => void;
       workspaceNames?: Record<string, string>;
       workspaces?: Array<string>;
     };

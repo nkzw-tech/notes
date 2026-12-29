@@ -826,7 +826,11 @@ ipcMain.handle('meetings:cloud', async (event, path, action) => {
     throw Error('Unknown iCloud action.');
   const { absolutePath } = resolveDocumentPath(root, path);
   const result = await cloudRequest(absolutePath, action === 'refresh' ? 'status' : action);
-  if (action === 'refresh' && !result.missing && !result.error)
+  if (
+    (action === 'refresh' || (action === 'status' && result.cloud)) &&
+    !result.missing &&
+    !result.error
+  )
     session.scheduleDocumentChange(path);
   return result;
 });

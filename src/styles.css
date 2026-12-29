@@ -80,7 +80,7 @@ textarea {
   font: inherit;
 }
 
-button {
+button:where(:not(.nkzw-button)) {
   color: inherit;
 }
 

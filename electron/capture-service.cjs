@@ -12,6 +12,7 @@ const { readFile, readdir, stat } = require('node:fs/promises');
 const { dirname, isAbsolute, join, parse, resolve } = require('node:path');
 const {
   atomicReplace,
+  coordinatedNote,
   hashContent,
   listDocuments,
   normalizeDocumentPath,
@@ -114,6 +115,13 @@ function prependText(before, text) {
 
 async function readLocal(root, path) {
   const { absolutePath } = resolveDocumentPath(root, path);
+  if (cloud.inCloudDrive(absolutePath)) {
+    const note = await coordinatedNote(absolutePath, path);
+    if (note.hash === 'cloud-only') throw Error('Download the note in Idee first.');
+    if (note.content.includes('\0') || Buffer.byteLength(note.content) > maxBytes)
+      throw Error('Expected a Markdown note up to 2 MB.');
+    return note;
+  }
   if ((await cloud.cloudRequest(absolutePath)).missing)
     throw Error('Download the note in Idee first.');
   const { mtimeMs, size } = await stat(absolutePath);
@@ -274,6 +282,11 @@ function createCaptureService({ storage, clients = () => [], publish = () => {} 
         if ((await readLocal(root, path)).hash !== current.hash) throw changed();
         cloud.checkCloudWrite(absolutePath);
       };
+      if (cloud.inCloudDrive(absolutePath) || cloud.checkCloudWrite(absolutePath)) {
+        await verify();
+        if (asset) await asset.commit(root, path, verify);
+        return coordinatedNote(absolutePath, path, { baseHash: expected, content });
+      }
       await atomicReplace(absolutePath, content, async () => {
         await verify();
         if (asset) await asset.commit(root, path, verify);

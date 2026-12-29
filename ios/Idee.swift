@@ -28,7 +28,12 @@ final class Application: UIResponder, UIApplicationDelegate {
 final class SceneDelegate: UIResponder, UIWindowSceneDelegate {
   var window: UIWindow?
 
+  func sceneDidEnterBackground(_ scene: UIScene) {
+    (window?.rootViewController as? IdeeController)?.presentNote(false)
+  }
+
   func sceneWillEnterForeground(_ scene: UIScene) {
+    (window?.rootViewController as? IdeeController)?.presentNote(true)
     (window?.rootViewController as? IdeeController)?.resumeShareAlerts()
   }
 
@@ -73,14 +78,46 @@ final class Resources: NSObject, WKURLSchemeHandler {
 }
 typealias Reply = (Any?, String?) -> Void
 
+// A presenter only signals a change. Reads run on the file queue after
+// coordination completes, never synchronously in the presenter callback.
+final class ActiveNotePresenter: NSObject, NSFilePresenter {
+  let presentedItemURL: URL?
+  let presentedItemOperationQueue = OperationQueue.main
+  weak var web: WKWebView?
+
+  init(_ url: URL, web: WKWebView?) {
+    presentedItemURL = url
+    self.web = web
+  }
+
+  func presentedItemDidChange() {
+    web?.evaluateJavaScript("window.dispatchEvent(new Event('idee-note-change'))")
+  }
+  func presentedItemDidMove(to newURL: URL) { presentedItemDidChange() }
+  func presentedItemDidGain(_ version: NSFileVersion) { presentedItemDidChange() }
+}
+
 final class IdeeController: UIViewController, WKScriptMessageHandlerWithReply,
   UIDocumentPickerDelegate, WKNavigationDelegate, WKUIDelegate, UIGestureRecognizerDelegate
 {
   var web: WKWebView?
+  private var watchedURL: URL?
+  private var presenter: ActiveNotePresenter?
+  func presentNote(_ active: Bool) {
+    if let presenter { NSFileCoordinator.removeFilePresenter(presenter) }
+    presenter = nil
+    if active, let watchedURL {
+      let next = ActiveNotePresenter(watchedURL, web: web)
+      NSFileCoordinator.addFilePresenter(next)
+      presenter = next
+    }
+  }
   private let sidebarPan = UIPanGestureRecognizer()
   private var sidebarOpen = false
   let defaults = UserDefaults.standard
   let queue = DispatchQueue(label: "notes.files")
+  // A foreground read should not sit behind a full workspace inventory.
+  let activeReads = DispatchQueue(label: "notes.active", qos: .userInitiated)
   private let receiver = ShareReceiver()
   private lazy var inbox = try? ShareInbox.shared()
   private var shareMessage: UIView?
@@ -502,10 +539,18 @@ final class IdeeController: UIViewController, WKScriptMessageHandlerWithReply,
         }
         if path.isEmpty { share(folder.url) } else { share(try folder.file(path)) }
         reply(true, nil)
+      case "watch":
+        guard args["workspace"] as? String == currentRoot, let path = args["path"] as? String else {
+          throw Problem("The workspace changed.")
+        }
+        watchedURL = path.isEmpty ? nil : try folder?.file(path)
+        presentNote(view.window?.windowScene?.activationState != .background)
+        reply(true, nil)
       case "image", "read":
         guard args["workspace"] as? String == currentRoot else { throw Problem("The workspace changed.") }
         guard let folder, let path = args["path"] as? String else { throw Problem("Choose a note.") }
-        queue.async {
+        let reader = method == "read" ? activeReads : queue
+        reader.async {
           do {
             let value: Any
             if method == "image" { value = try folder.image(args) }
@@ -515,7 +560,7 @@ final class IdeeController: UIViewController, WKScriptMessageHandlerWithReply,
         }
       case "load", "save", "restore", "manage", "create", "delete", "complete":
         let root = currentRoot
-        if method == "manage", args["workspace"] as? String != root { throw Problem("The workspace changed.") }
+        if method == "manage" || method == "save", args["workspace"] as? String != root { throw Problem("The workspace changed.") }
         guard let folder else {
           if method == "load" {
             reply(

@@ -3,6 +3,8 @@ import { ClockCounterClockwiseIcon } from '@phosphor-icons/react/ClockCounterClo
 import { MagnifyingGlassIcon } from '@phosphor-icons/react/MagnifyingGlass';
 import { SquareSplitHorizontalIcon } from '@phosphor-icons/react/SquareSplitHorizontal';
 import {
+  lazy,
+  Suspense,
   useCallback,
   useEffect,
   useEffectEvent,
@@ -116,6 +118,8 @@ const getPathFromHash = () =>
     ? null
     : decodeURIComponent(window.location.hash.replace(/^#\/?/, ''));
 
+const VersionHistory = lazy(() => import('./VersionHistory.tsx'));
+
 const navigateTo = (path: string | null, replace = false) => {
   const hash = path === null ? '#new' : `#/${encodeURI(path)}`;
   if (replace) {
@@ -224,6 +228,7 @@ function NotesWindow({
   const [documents, setDocuments] = useState(initialDocuments);
   const [folders, setFolders] = useState(initialWorkspace?.folders ?? []);
   const [textPaths, setTextPaths] = useState(() => new Set(initialWorkspace?.textPaths));
+  const [historyNote, setHistoryNote] = useState<{ current: string; path: string } | null>(null);
   const [changingFile, setChangingFile] = useState(false);
   const fileLock = useRef(false);
   const { actions: windowActions, state } = useNotesWindow();
@@ -2050,6 +2055,11 @@ function NotesWindow({
                     action={(value) => {
                       if (value === 'image') {
                         editorRef.current?.chooseImage?.();
+                      } else if (value === 'versions') {
+                        const content = editorRef.current?.getMarkdown();
+                        if (content != null) {
+                          setHistoryNote({ current: content, path: activeDocument.path });
+                        }
                       } else if (value === 'commands') {
                         setDocumentPaletteScope('all');
                       } else {
@@ -2064,6 +2074,9 @@ function NotesWindow({
                           : []),
                         { label: cover !== null ? 'Change cover' : 'Add cover', value: 'Cover' },
                         { label: 'Share', value: 'Share' },
+                        ...(!cloudOnly
+                          ? ([{ label: 'Version history', value: 'versions' }] as const)
+                          : []),
                         ...(paperTools
                           ? ([
                               { label: 'reMarkable', separatorBefore: true, value: 'reMarkable' },
@@ -2106,6 +2119,19 @@ function NotesWindow({
             )}
         </header>
 
+        {historyNote && activeDocument?.path === historyNote.path && (
+          <Suspense fallback={null}>
+            <VersionHistory
+              current={historyNote.current}
+              onClose={() => setHistoryNote(null)}
+              onRestore={async (content) =>
+                (await editorRef.current?.restoreVersion?.(historyNote.current, content)) ?? false
+              }
+              path={historyNote.path}
+              root={root}
+            />
+          </Suspense>
+        )}
         <EditorFeedback>
           {activeDocument && !cloudOnly && (!textPath || companion) && !activeDeletedPath && (
             <CloudNotice {...cloud} key={activeDocument.path} />
@@ -2228,6 +2254,7 @@ function NotesWindow({
                       </button>
                     )
                   }
+                  historyRoot={fileName ? undefined : root}
                   key={editorKey}
                   mode={editorMode}
                   onLocalChange={handleLocalChange}

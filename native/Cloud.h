@@ -41,7 +41,20 @@ static inline NSString * _Nullable IdeeWriteBlock(NSDictionary *state) {
   if ([state[@"missing"] boolValue]) return @"Download the note before editing.";
   if ([state[@"conflict"] boolValue]) return @"Keep the other iCloud versions before saving.";
   if ([state[@"readOnly"] boolValue]) return @"You have view-only access to this note.";
+  if ([state[@"stale"] boolValue] || [state[@"downloading"] boolValue])
+    return @"Waiting for the latest version from iCloud.";
   return nil;
+}
+
+// Kick off a refresh only for an edited note. Never ask iCloud to hydrate
+// an entire workspace while listing files or wait for a transfer to finish.
+static inline NSString * _Nullable IdeePrepareNoteWrite(NSURL *url) {
+  NSDictionary *state = IdeeCloudState(url);
+  if ([state[@"stale"] boolValue] && ![state[@"downloading"] boolValue] &&
+      ![state[@"readOnly"] boolValue] && ![state[@"conflict"] boolValue]) {
+    [NSFileManager.defaultManager startDownloadingUbiquitousItemAtURL:url error:nil];
+  }
+  return IdeeWriteBlock(state);
 }
 
 // Never replace the current note, or resolve a version we haven't preserved.

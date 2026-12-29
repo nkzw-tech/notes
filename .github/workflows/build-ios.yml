@@ -6,9 +6,13 @@ on:
       mode:
         description: Verify the archive, prepare for review, or submit an update from a published tag
         type: choice
-        options: [verify, prepare, release]
+        options: [verify, upload, prepare, release]
         default: verify
         required: true
+      replace_waiting:
+        description: Optional exact queued version and build to replace after validation (version:build)
+        type: string
+        required: false
       build_number:
         description: Resume a previously uploaded build of this version
         type: string
@@ -30,6 +34,7 @@ jobs:
       DEVELOPER_DIR: /Applications/Xcode_27.3.app/Contents/Developer
       MODE: ${{ inputs.mode }}
       RELEASE_TAG: ${{ github.ref_type == 'tag' && github.ref_name || '' }}
+      REPLACE_WAITING: ${{ inputs.replace_waiting }}
       RESUME_BUILD: ${{ inputs.build_number }}
     steps:
       - name: Check release source

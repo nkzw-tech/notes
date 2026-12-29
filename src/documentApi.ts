@@ -67,16 +67,24 @@ export const createPreviewWorkspacePoller = (
   const documentListeners = new Set<(change: DocumentChangeEvent) => void>();
   const metadataListeners = new Set<(change: WorkspaceMetadataChangeEvent) => void>();
   let inFlight = false;
+  let queued = false;
+  let revision = 0;
   let timer: number | null = null;
   let workspace: WorkspaceSnapshot | null = null;
 
   const poll = async () => {
     if (inFlight) {
+      queued = true;
       return;
     }
     inFlight = true;
+    const started = revision;
     try {
       const next = await load();
+      // A newer save or targeted read can overtake a full scan.
+      if (started !== revision) {
+        return;
+      }
       const previous = workspace;
       workspace = next;
       if (!previous) {
@@ -105,9 +113,18 @@ export const createPreviewWorkspacePoller = (
       }
     } finally {
       inFlight = false;
+      if (queued && timer !== null) {
+        queued = false;
+        void poll();
+      }
     }
   };
 
+  const resume = () => {
+    if (!document.hidden) {
+      void poll();
+    }
+  };
   const start = () => {
     if (timer === null) {
       void poll();
@@ -116,20 +133,45 @@ export const createPreviewWorkspacePoller = (
           void poll();
         }
       }, delay);
-      document.addEventListener('visibilitychange', poll);
+      document.addEventListener('visibilitychange', resume);
     }
     return () => {
       if (timer !== null && documentListeners.size === 0 && metadataListeners.size === 0) {
-        document.removeEventListener('visibilitychange', poll);
+        document.removeEventListener('visibilitychange', resume);
         window.clearInterval(timer);
         timer = null;
-        workspace = null;
+        revision++;
+        queued = false;
       }
     };
   };
 
   return {
     poll,
+    seed(snapshot: WorkspaceSnapshot) {
+      revision++;
+      workspace = snapshot;
+    },
+    // Keep the poller's baseline aligned with acknowledged writes and native
+    // notifications without scanning the entire workspace for each keystroke.
+    observe(note: StoredDocument, notify: boolean) {
+      if (!workspace) {
+        return;
+      }
+      const index = workspace.documents.findIndex((doc) => doc.path === note.path);
+      if (workspace.documents[index]?.hash === note.hash) {
+        return;
+      }
+      revision++;
+      const documents = workspace.documents.slice();
+      documents[index < 0 ? documents.length : index] = note;
+      workspace = { ...workspace, documents };
+      if (notify) {
+        for (const listener of documentListeners) {
+          listener({ deleted: false, document: note, path: note.path });
+        }
+      }
+    },
     subscribeToDocumentChanges(listener: (change: DocumentChangeEvent) => void) {
       documentListeners.add(listener);
       const stop = start();

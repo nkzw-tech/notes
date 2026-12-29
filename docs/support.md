@@ -14,6 +14,8 @@ Open the folder in Files and check that the note is downloaded. Idee opens UTF-8
 
 ## Resolve a sync issue
 
+To recover earlier text, open the workspace note on the device where you edited it. Tap the note menu and choose **Version history**. Compare the changes before tapping **Restore version**. History stays on the device and uses the original workspace and file path.
+
 Check the file in Files on both devices. If two copies differ, keep both until you’ve checked the contents. Back up unsynced work before removing the app or changing your cloud settings.
 
 [Privacy policy](privacy.md) · [Idee on GitHub](https://github.com/nkzw-tech/idee)

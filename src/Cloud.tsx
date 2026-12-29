@@ -54,6 +54,11 @@ export function useCloud(path: string, placeholder: boolean) {
     state: CloudState;
   }>();
   const inFlight = useRef<{ path: string; placeholder: boolean } | null>(null);
+  useEffect(() => {
+    if (path && !placeholder) {
+      return window.meetings?.watchNote?.(path);
+    }
+  }, [path, placeholder]);
   const request = window.meetings?.cloud;
   const check = useCallback(
     async (action: Action, background = false) => {
@@ -158,11 +163,18 @@ export function useCloud(path: string, placeholder: boolean) {
         timer = window.setTimeout(poll, placeholder ? 1600 : 6000);
       }
     };
+    const resume = () => {
+      if (!document.hidden && !window.meetings?.watchNote) {
+        void check('refresh', true);
+      }
+    };
     void poll();
+    window.addEventListener('focus', resume);
     document.addEventListener('visibilitychange', poll);
     return () => {
       stopped = true;
       clearTimeout(timer);
+      window.removeEventListener('focus', resume);
       document.removeEventListener('visibilitychange', poll);
     };
   }, [check, path, request, placeholder]);
@@ -231,7 +243,7 @@ export function CloudNotice({
         : state.stale
           ? 'Waiting for the latest version from iCloud.'
           : state.pending
-            ? 'Waiting for iCloud to upload this note.'
+            ? 'Changes are saved on this device. Waiting for iCloud to upload them.'
             : '');
     if (!warning) {
       return null;

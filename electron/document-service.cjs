@@ -172,12 +172,36 @@ const resolveDocumentPath = (root, documentPath) => {
   return { absolutePath, path: normalized };
 };
 
-/** @param {string} root @param {string} documentPath @returns {Promise<StoredDocument>} */
+/** @param {string} absolutePath @param {string} path @param {{baseHash:string;content:string}} [edit]
+ * @returns {Promise<StoredDocument>} */
+async function coordinatedNote(absolutePath, path, edit) {
+  if (edit && (typeof edit.baseHash !== 'string' || typeof edit.content !== 'string')) {
+    throw Error('Expected a document version and Markdown text.');
+  }
+  const result = await cloud.cloudDocument(absolutePath, edit?.baseHash, edit?.content);
+  if (result.missing) {
+    if (edit) throw Error('Download the note before editing.');
+    return { path, hash: 'cloud-only', content: '', mtimeMs: 0 };
+  }
+  const { content, mtimeMs } = result;
+  const record = { content, mtimeMs, path, hash: hashContent(content) };
+  if (result.conflict) throw new DocumentConflictError(record);
+  return record;
+}
+
+/** @param {string} root @param {string} documentPath @param {boolean | 'snapshot'} [listing] @returns {Promise<StoredDocument>} */
 const readDocument = async (root, documentPath, listing = false) => {
   const resolved = resolveDocumentPath(root, documentPath);
-  if (listing && root.includes(`${sep}Library${sep}Mobile Documents${sep}`)) {
+  // A workspace inventory is an optimistic preview. Avoid hundreds of
+  // coordination transactions at startup. The active note is revalidated on
+  // open and a write always verifies its base inside the coordinator.
+  if (listing === 'snapshot' && cloud.inCloudDrive(resolved.absolutePath)) {
     const state = await cloud.cloudRequest(resolved.absolutePath);
     if (state.missing) return { path: resolved.path, hash: 'cloud-only', content: '', mtimeMs: 0 };
+  } else if (cloud.inCloudDrive(resolved.absolutePath)) {
+    const record = await coordinatedNote(resolved.absolutePath, resolved.path);
+    if (!listing && record.hash === 'cloud-only') throw Error('Download the note before editing.');
+    return record;
   }
   const [content, fileStat] = await Promise.all([
     readFile(resolved.absolutePath, 'utf8'),
@@ -258,7 +282,7 @@ const readWorkspaceFiles = async (root, includeText = false) => {
   for (let offset = 0; offset < paths.length; offset += 32) {
     documents.push(
       ...(await Promise.all(
-        paths.slice(offset, offset + 32).map((path) => readDocument(root, path, true)),
+        paths.slice(offset, offset + 32).map((path) => readDocument(root, path, 'snapshot')),
       )),
     );
   }
@@ -626,7 +650,10 @@ const writeDocumentUnlocked = async ({ baseHash, content, path, root }) => {
     throw new Error('Document exceeds the 2 MB limit.');
   }
 
-  checkCloudWrite(resolveDocumentPath(root, path).absolutePath);
+  const resolved = resolveDocumentPath(root, path);
+  if (cloud.inCloudDrive(resolved.absolutePath) || checkCloudWrite(resolved.absolutePath)) {
+    return coordinatedNote(resolved.absolutePath, resolved.path, { baseHash, content });
+  }
   const current = await readDocument(root, path);
   if (current.hash !== baseHash) {
     throw new DocumentConflictError(current);
@@ -635,9 +662,13 @@ const writeDocumentUnlocked = async ({ baseHash, content, path, root }) => {
     return current;
   }
 
-  const resolved = resolveDocumentPath(root, path);
-  await atomicReplace(resolved.absolutePath, content);
-  return readDocument(root, path);
+  await atomicReplace(resolved.absolutePath, content, async () => {
+    const latest = await readDocument(root, path);
+    if (latest.hash !== baseHash) throw new DocumentConflictError(latest);
+  });
+  const saved = await readDocument(root, path);
+  if (saved.content !== content) throw new DocumentConflictError(saved);
+  return saved;
 };
 
 /**
@@ -745,7 +776,9 @@ const writeDocumentSync = ({ baseHash, content, path, root }) => {
     throw new Error('Document exceeds the 2 MB limit.');
   }
 
-  checkCloudWrite(resolveDocumentPath(root, path).absolutePath);
+  const target = resolveDocumentPath(root, path).absolutePath;
+  if (cloud.inCloudDrive(target) || checkCloudWrite(target))
+    throw Error('Use a coordinated save for iCloud notes.');
   const current = readDocumentSync(root, path);
   if (current.hash !== baseHash) {
     throw new DocumentConflictError(current);
@@ -804,6 +837,7 @@ const createWorkspaceDocument = async (request) => {
 
 module.exports = {
   atomicReplace,
+  coordinatedNote,
   serializeWrite,
   DOCUMENT_DIRECTORIES,
   DocumentConflictError,

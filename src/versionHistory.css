@@ -1,0 +1,24 @@
+.versionHistory {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: var(--nkzw-space-16);
+}
+.versionHistory pre {
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  height: min(44dvh, 480px);
+  overflow: auto;
+  margin: 0;
+  font:
+    14px/1.6 'Fira Code',
+    monospace;
+  overscroll-behavior: contain;
+}
+.versionHistory ins,
+.versionHistory del {
+  box-decoration-break: clone;
+  background: color-mix(in srgb, var(--nkzw-success) 14%, transparent);
+}
+.versionHistory del {
+  background: color-mix(in srgb, var(--nkzw-danger) 14%, transparent);
+}

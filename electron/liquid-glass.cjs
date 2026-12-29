@@ -47,6 +47,29 @@ async function cloudRequest(path, action = 'status') {
   }
   return JSON.parse(await native.cloudRequest(path, action));
 }
+const inCloudDrive = (file) =>
+  process.platform === 'darwin' &&
+  (file.includes('/Library/Mobile Documents/') || file.includes('/Library/CloudStorage/'));
+
+// This worker-only operation is never exposed as a renderer cloud action.
+async function cloudDocument(path, baseHash, content) {
+  const native = getBinding();
+  if (!native?.cloudRequest) throw Error('Reopen Idee to access iCloud documents.');
+  const value = JSON.parse(
+    await (baseHash === undefined
+      ? native.cloudRequest(path, 'document')
+      : native.cloudRequest(path, 'document', baseHash, content)),
+  );
+  if (value.error) {
+    const error = new Error(value.error);
+    if (value.deleted) Object.assign(error, { code: 'ENOENT' });
+    throw error;
+  }
+  if (!value.missing && typeof value.content !== 'string')
+    throw Error('Reopen Idee to access iCloud documents.');
+  return value;
+}
+
 const checkCloudWrite = (path) => getBinding()?.checkCloudWrite?.(path);
 function setDoubleShift(callback) {
   const native = getBinding();
@@ -62,6 +85,8 @@ module.exports = {
   capturePanel,
   setDoubleShift,
   cloudRequest,
+  cloudDocument,
+  inCloudDrive,
   checkCloudWrite,
   folderDisplayName,
   isClearGlassAvailable,

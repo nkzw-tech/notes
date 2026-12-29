@@ -217,3 +217,53 @@ describe('App Store launch price', () => {
     expect(request).toHaveBeenCalledTimes(1);
   });
 });
+
+describe('replacing a waiting iOS build', () => {
+  const { withdrawWaiting } = require('./scripts/release-ios.cjs');
+  const waiting = 'WAITING_FOR_REVIEW';
+  const request = (states: Array<string>, number = '13', count = 1) =>
+    vi.fn((_command: string, action: string) => {
+      if (action === 'list') {
+        return {
+          data: [version('1.1.1', states.shift()!)],
+          included: [{ attributes: { version: number }, id: 'build', type: 'builds' }],
+        };
+      }
+      if (action === 'submissions-list') {
+        return { data: [{ attributes: { state: waiting }, id: 'queued' }] };
+      }
+      if (action === 'items-list') {
+        return {
+          data: Array.from({ length: count }, () => ({
+            relationships: { appStoreVersion: { data: { id: '1.1.1' } } },
+          })),
+        };
+      }
+      if (action !== 'submissions-cancel') {
+        throw Error('Unexpected operation');
+      }
+    });
+  const ios = ['--app', 'example', '--platform', 'IOS'];
+  test('waits for Apple to make the version editable', () => {
+    const query = request([waiting, waiting, waiting, 'DEVELOPER_REJECTED']);
+    expect(withdrawWaiting(ios, '1.1.1:13', query, vi.fn())).toBe('1.1.1');
+    expect(query).toHaveBeenCalledWith(
+      'review',
+      'submissions-cancel',
+      '--id',
+      'queued',
+      '--confirm',
+    );
+  });
+  test('leaves changed builds, mixed submissions and active reviews alone', () => {
+    for (const query of [
+      request([waiting], '14'),
+      request([waiting], '13', 2),
+      request(['IN_REVIEW']),
+      request([waiting, 'IN_REVIEW']),
+    ]) {
+      expect(() => withdrawWaiting(ios, '1.1.1:13', query, vi.fn())).toThrow();
+      expect(query.mock.calls.some(([, action]) => action === 'submissions-cancel')).toBe(false);
+    }
+  });
+});

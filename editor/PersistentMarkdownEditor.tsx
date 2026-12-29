@@ -22,6 +22,8 @@ export type MarkdownSaveStatus = 'conflict' | 'error' | 'saved' | 'saving' | 'un
 export type MarkdownDocument = { content: string; id: string; version: string };
 
 export type MarkdownPersistenceAdapter<Document extends MarkdownDocument> = {
+  merge?: (base: string, mine: string, disk: string) => string | null;
+  retryLater?: (error: unknown) => boolean;
   save: (request: {
     content: string;
     document: Document;
@@ -46,6 +48,7 @@ type Props<Document extends MarkdownDocument> = ImageOptions & {
   document: Document;
   lifecycleFlush?: boolean;
   mode?: EditorMode;
+  onCheckpoint?: (content: string) => void;
   onDocumentChange?: (document: Document) => void;
   onLocalChange?: (content: string) => void;
   onNavigate?: (path: string) => void;
@@ -74,6 +77,7 @@ export function PersistentMarkdownEditor<Document extends MarkdownDocument>({
   document: openedDocument,
   lifecycleFlush,
   mode = 'Document',
+  onCheckpoint,
   onDocumentChange,
   onLocalChange,
   onNavigate,
@@ -92,6 +96,12 @@ export function PersistentMarkdownEditor<Document extends MarkdownDocument>({
   const linkRequest = useRef(0);
   const [base, rememberBase] = useState(initialContent);
   const [conflict, setConflict] = useState<Document | null>(null);
+  const [waiting, setWaiting] = useState(false);
+  const deferred = useRef(false);
+  const waitForUpdate = (next: boolean) => {
+    deferred.current = next;
+    setWaiting(next);
+  };
   const [error, setError] = useState<string | null>(null);
   const sessionRef = useRef<SaveSession<Document>>({
     conflict: null,
@@ -106,6 +116,7 @@ export function PersistentMarkdownEditor<Document extends MarkdownDocument>({
   });
   const callbacks = useRef({
     adapter,
+    onCheckpoint,
     onDocumentChange,
     onLocalChange,
     onNavigate,
@@ -115,6 +126,7 @@ export function PersistentMarkdownEditor<Document extends MarkdownDocument>({
   useLayoutEffect(() => {
     callbacks.current = {
       adapter,
+      onCheckpoint,
       onDocumentChange,
       onLocalChange,
       onNavigate,
@@ -147,6 +159,7 @@ export function PersistentMarkdownEditor<Document extends MarkdownDocument>({
     callbacks.current.onDocumentChange?.(document);
   };
   const showConflict = (document: Document) => {
+    waitForUpdate(false);
     clearTimers();
     sessionRef.current.conflict = document;
     rememberBase(sessionRef.current.saved);
@@ -163,6 +176,38 @@ export function PersistentMarkdownEditor<Document extends MarkdownDocument>({
     return [session.latest, session.saved, session.inFlightContent].find(
       (candidate): candidate is string => candidate !== null && matchesStorage(candidate, stored),
     );
+  };
+
+  const mergeExternal = (document: Document) => {
+    const session = sessionRef.current;
+    if (
+      session.conflict ||
+      !session.document.id ||
+      document.id !== session.document.id ||
+      images.hasPending() ||
+      session.latest === session.saved
+    ) {
+      return false;
+    }
+    const merged = callbacks.current.adapter.merge?.(
+      session.saved,
+      session.latest,
+      document.content,
+    );
+    if (merged == null) {
+      return false;
+    }
+    callbacks.current.onCheckpoint?.(session.latest);
+    callbacks.current.onCheckpoint?.(document.content);
+    waitForUpdate(false);
+    session.latest = merged;
+    replaceContent(merged);
+    acceptDisk(document, document.content);
+    // The next save must compare against the new disk version.
+    if (merged !== document.content) {
+      callbacks.current.onLocalChange?.(merged);
+    }
+    return true;
   };
 
   const flush = async ({ ensureNewline = false, keepalive = false } = {}) => {
@@ -191,6 +236,9 @@ export function PersistentMarkdownEditor<Document extends MarkdownDocument>({
             replaceContent(session.latest);
           }
           session.keepalive = false;
+          if (deferred.current) {
+            waitForUpdate(false);
+          }
           setError(null);
           setStatus('saved');
           return true;
@@ -214,21 +262,36 @@ export function PersistentMarkdownEditor<Document extends MarkdownDocument>({
             if (session.conflict) {
               return false;
             }
+            if (session.document.version !== baseDocument.version) {
+              return true;
+            }
+            if (deferred.current) {
+              waitForUpdate(false);
+            }
             if (result.status === 'conflict' && stored === undefined) {
+              if (mergeExternal(result.document)) {
+                return true;
+              }
               showConflict(result.document);
               return false;
             }
             // A watcher may have already observed a later disk version while
             // the write acknowledgment was in flight.
-            if (session.document.version === baseDocument.version) {
-              acceptDisk(
-                result.document,
-                result.status === 'saved' ? content : (stored ?? content),
-              );
-            }
+            acceptDisk(result.document, result.status === 'saved' ? content : (stored ?? content));
             return true;
           })
           .catch((error: unknown) => {
+            if (session.conflict) {
+              return false;
+            }
+            if (callbacks.current.adapter.retryLater?.(error)) {
+              clearTimers();
+              waitForUpdate(true);
+              setError(null);
+              setStatus('unsaved');
+              return false;
+            }
+            waitForUpdate(false);
             setError(error instanceof Error ? error.message : 'Failed to save the document.');
             setStatus('error');
             return false;
@@ -257,12 +320,18 @@ export function PersistentMarkdownEditor<Document extends MarkdownDocument>({
       return;
     }
     if (!hasUnsavedChanges()) {
+      if (deferred.current) {
+        waitForUpdate(false);
+      }
       clearTimers();
       setError(null);
       setStatus('saved');
       return;
     }
     setStatus('unsaved');
+    if (deferred.current) {
+      return;
+    }
     const save = () => void flush();
     clearTimeout(session.timer);
     session.timer = setTimeout(save, 100);
@@ -285,6 +354,7 @@ export function PersistentMarkdownEditor<Document extends MarkdownDocument>({
       const content = document.content;
       const known = knownText(document.content);
       if (known !== undefined) {
+        waitForUpdate(false);
         clearConflict();
         acceptDisk(document, known);
         if (session.latest === session.saved) {
@@ -295,8 +365,13 @@ export function PersistentMarkdownEditor<Document extends MarkdownDocument>({
           void flush();
         }
       } else if (hasUnsavedChanges() || session.conflict) {
-        showConflict(document);
+        if (!session.inFlight && mergeExternal(document)) {
+          void flush();
+        } else {
+          showConflict(document);
+        }
       } else {
+        callbacks.current.onCheckpoint?.(session.saved);
         if (content.startsWith(session.latest)) {
           const host = images.events.ref.current;
           const rich = host?.querySelector<HTMLElement & { editor?: Editor }>(
@@ -353,6 +428,24 @@ export function PersistentMarkdownEditor<Document extends MarkdownDocument>({
       }
     },
   }));
+
+  const retryDeferred = useEffectEvent(() => {
+    if (deferred.current && !document.hidden && !readOnly) {
+      void flush();
+    }
+  });
+  useEffect(() => {
+    if (!waiting) {
+      return;
+    }
+    const resume = () => retryDeferred();
+    const timer = window.setInterval(resume, 3000);
+    document.addEventListener('visibilitychange', resume);
+    return () => {
+      window.clearInterval(timer);
+      document.removeEventListener('visibilitychange', resume);
+    };
+  }, [waiting]);
 
   const flushIfDirty = useEffectEvent(() => {
     if (hasUnsavedChanges()) {
@@ -417,6 +510,8 @@ export function PersistentMarkdownEditor<Document extends MarkdownDocument>({
             if (sessionRef.current.conflict !== conflict) {
               return;
             }
+            callbacks.current.onCheckpoint?.(sessionRef.current.latest);
+            callbacks.current.onCheckpoint?.(conflict.content);
             clearConflict();
             setError(null);
             if (merged === conflict.content) {
@@ -432,6 +527,10 @@ export function PersistentMarkdownEditor<Document extends MarkdownDocument>({
           }}
           saveCopy={saveCopy}
         />
+      ) : waiting ? (
+        <EditorNotice kind="info" title="Waiting for the latest version from iCloud">
+          Keep typing. Your changes will be checked against the incoming note.
+        </EditorNotice>
       ) : error ? (
         <EditorNotice
           actions={

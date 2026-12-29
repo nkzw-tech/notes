@@ -251,6 +251,73 @@ function preparePricing(id, request = asc) {
         : 'Check the U.S. price in App Store Connect.'),
   );
 }
+const stateOf = (v) => v.attributes.appVersionState || v.attributes.appStoreState;
+
+function lookupVersion(ios, version, query = asc) {
+  const response = query('versions', 'list', ...ios, '--version', version, '--include', 'build');
+  const item = response.data.find(
+    (v) => v.attributes.platform === 'IOS' && v.attributes.versionString === version,
+  );
+  if (!item) throw Error('Missing iOS version ' + version);
+  const attached = item.relationships?.build?.data?.id;
+  const builds = (response.included ?? []).filter(
+    (b) => b.type === 'builds' && (!attached || b.id === attached),
+  );
+  const number = builds.length === 1 ? builds[0].attributes.version : undefined;
+  const state = stateOf(item);
+  report('Idee ' + version + ' build ' + (number ?? 'unattached') + ' is ' + state + '.');
+  return { id: item.id, number, state };
+}
+
+// Only an explicit version and build pair can authorize withdrawing a single
+// waiting item. Check it again immediately before sending the request.
+function withdrawWaiting(ios, expected, query = asc, pause = () => execFileSync('sleep', ['8'])) {
+  const [version, number] = expected.split(':');
+  const lookup = () => lookupVersion(ios, version, query);
+  const initial = lookup();
+  const waiting = (item) =>
+    item.id === initial.id && item.state === 'WAITING_FOR_REVIEW' && item.number === number;
+  if (!waiting(initial)) throw Error('The expected build is no longer waiting for review.');
+  const submissions = query(
+    'review',
+    'submissions-list',
+    ...ios,
+    '--include',
+    'appStoreVersionForReview',
+  );
+  const pending = submissions.data.filter((s) => s.attributes.state === 'WAITING_FOR_REVIEW');
+  if (pending.length !== 1) throw Error('Expected exactly one waiting iOS submission.');
+  const submission = pending[0].id;
+  const items = query(
+    'review',
+    'items-list',
+    '--submission',
+    submission,
+    '--include',
+    'appStoreVersion',
+    '--paginate',
+  );
+  if (
+    items.data.length !== 1 ||
+    (items.data[0].relationships?.appStoreVersion?.data?.id ??
+      items.included?.find((i) => i.type === 'appStoreVersions')?.id) !== initial.id ||
+    !waiting(lookup())
+  )
+    throw Error('The submission changed or contains other items.');
+  query('review', 'submissions-cancel', '--id', submission, '--confirm');
+  for (let count = 0; count < 75; count++) {
+    pause();
+    const current = lookup();
+    if (current.id !== initial.id || (current.number && current.number !== number))
+      throw Error('The App Store version changed during withdrawal.');
+    if (
+      ['DEVELOPER_REJECTED', 'PREPARE_FOR_SUBMISSION', 'READY_FOR_REVIEW'].includes(current.state)
+    )
+      return initial.id;
+  }
+  throw Error('Apple has not finished withdrawing the submission.');
+}
+
 function deliver(work, mode, version, resume, contact, signingKey) {
   const matches = asc('apps', 'list', '--bundle-id', bundle).data.filter(
     (item) => item.attributes.bundleId === bundle,
@@ -261,11 +328,18 @@ function deliver(work, mode, version, resume, contact, signingKey) {
   const app = ['--app', id];
   const ios = [...app, '--platform', 'IOS'];
   const selector = [...ios, '--version', version];
-  const { existing, first, submit } = plan(
-    asc('versions', 'list', ...ios, '--paginate').data,
-    version,
-    mode,
-  );
+  const versions = asc('versions', 'list', ...ios, '--paginate').data;
+  const { existing, first, submit } = plan(versions, version, mode);
+  const replace = process.env.REPLACE_WAITING;
+  if (replace && (!submit || existing || !resume || !/^\d+\.\d+(?:\.\d+)?:[1-9]\d*$/.test(replace)))
+    throw Error(
+      'Replacing a waiting submission requires a new tagged version and an uploaded build.',
+    );
+  if (mode === 'upload') {
+    for (const item of versions.filter((v) => v.attributes.platform === 'IOS')) {
+      lookupVersion(ios, item.attributes.versionString);
+    }
+  }
   if (first && matches[0].attributes.name !== (process.env.ASC_APP_NAME || 'Idee')) {
     throw Error(
       'Check the listing name. Set ASC_APP_NAME only after choosing a different store name.',
@@ -303,19 +377,38 @@ function deliver(work, mode, version, resume, contact, signingKey) {
   ).data;
   if (!buildInfo.id || buildInfo.attributes.version !== build || buildInfo.attributes.expired)
     throw Error('Apple returned the wrong build or it expired.');
+  if (
+    buildInfo.attributes.processingState !== 'VALID' ||
+    buildInfo.attributes.usesNonExemptEncryption !== false
+  )
+    throw Error('Check build processing and encryption compliance before continuing.');
+  if (mode === 'upload') {
+    report('Apple processed build ' + build + '. No submission changed.');
+    return;
+  }
   const fields = [
     '--release-type',
     'AFTER_APPROVAL',
     '--copyright',
     new Date().getUTCFullYear() + ' Nakazawa Tech',
   ];
-  if (existing) {
-    run('asc', 'versions', 'update', '--version-id', existing, ...fields);
+  const reused = replace ? withdrawWaiting(ios, replace) : existing;
+  if (reused) {
+    run(
+      'asc',
+      'versions',
+      'update',
+      ...app,
+      '--version-id',
+      reused,
+      ...(replace ? ['--version', version] : []),
+      ...fields,
+    );
   } else {
     run('asc', 'versions', 'create', ...selector, ...fields);
   }
   const versionID =
-    existing ||
+    reused ||
     asc('versions', 'list', ...selector).data.find((v) => v.attributes.versionString === version)
       ?.id;
   if (!versionID) throw Error('The App Store version was not found.');
@@ -417,7 +510,21 @@ function deliver(work, mode, version, resume, contact, signingKey) {
   run('asc', 'validate', ...ios, '--version-id', versionID, '--check-urls', '--output', 'table');
   if (submit) {
     run('asc', 'review', 'submit', ...ios, ...target, '--confirm');
-    report('Submitted build ' + build + ' for review with automatic release after approval.');
+    for (let count = 0; count < 30; count++) {
+      const current = lookupVersion(ios, version);
+      if (
+        current.id === versionID &&
+        current.number === build &&
+        ['WAITING_FOR_REVIEW', 'IN_REVIEW', 'READY_FOR_DISTRIBUTION', 'READY_FOR_SALE'].includes(
+          current.state,
+        )
+      ) {
+        report('Confirmed build ' + build + ' with automatic release after approval.');
+        return;
+      }
+      execFileSync('sleep', ['8']);
+    }
+    throw Error('Could not confirm the App Review state.');
   } else {
     run('asc', 'review', 'submit', ...ios, ...target, '--dry-run');
     report('Prepared for manual submission. No review request was sent.');
@@ -433,7 +540,7 @@ function main() {
   } = process.env;
   const version = versionOf(require('../package.json').version, tag);
   if (
-    !['verify', 'prepare', 'release'].includes(mode) ||
+    !['verify', 'upload', 'prepare', 'release'].includes(mode) ||
     (mode === 'release' && !tag) ||
     (resume && mode === 'verify')
   ) {
@@ -484,5 +591,5 @@ function main() {
     rmSync(directory, { recursive: true, force: true });
   }
 }
-module.exports = { plan, preparePricing, versionOf };
+module.exports = { plan, preparePricing, versionOf, withdrawWaiting };
 if (require.main === module) main();

@@ -226,7 +226,8 @@ const meetings = {
   },
   restoreDocument: (request) => ipcRenderer.invoke('meetings:restore-document', request),
   saveDocument: (request, keepalive) =>
-    keepalive
+    // The save-aware close handshake waits for the async coordinated write on Mac.
+    keepalive && process.platform !== 'darwin'
       ? ipcRenderer.sendSync('meetings:save-document-sync', {
           ...request,
           keepalive: true,

@@ -106,14 +106,18 @@ test('uses asynchronous saves normally and synchronous saves only for lifecycle 
 
   exposedMeetings!.saveDocument(request, true);
 
-  expect(sendSync).toHaveBeenCalledWith('meetings:save-document-sync', {
-    ...request,
-    keepalive: true,
-  });
+  if (process.platform === 'darwin') {
+    expect(invoke).toHaveBeenCalledWith('meetings:save-document', request);
+  } else {
+    expect(sendSync).toHaveBeenCalledWith('meetings:save-document-sync', {
+      ...request,
+      keepalive: true,
+    });
+  }
 
   await exposedMeetings!.saveDocument(request, false);
   expect(invoke).toHaveBeenCalledWith('meetings:save-document', request);
-  expect(sendSync).toHaveBeenCalledTimes(1);
+  expect(sendSync).toHaveBeenCalledTimes(process.platform === 'darwin' ? 0 : 1);
 
   exposedMeetings!.readyToClose();
   expect(send).toHaveBeenCalledWith('meetings:close-ready');

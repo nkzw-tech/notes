@@ -1,7 +1,9 @@
 ## What’s new
 
-- In Markdown source, Enter adds the next bullet, checkbox or numbered item directly below the current one. Existing blank lines stay in place.
-- Press Enter on an empty item to leave the list or move up one level in a nested list.
+- Open **Note actions → Version history** to compare and restore recent versions of a note on this device.
+- Keep typing while iCloud Drive downloads an update. Idee combines independent edits and asks you to review overlapping changes.
+- Choose exactly which files to organize when adding a workspace. You can also remove a workspace from Idee without deleting its files.
+- Moving a folder to the Trash now includes its contents after confirmation.
 
 ## Install Idee
 

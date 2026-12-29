@@ -480,3 +480,109 @@ test('saves a missing newline on explicit save and waits 100ms before autosaving
   expect(disk.content).toBe('Revised\n');
   expect(readRecoveryDraft()).toBeNull();
 });
+
+async function openSyncExample() {
+  disk = { ...initial, content: '# Example\n\n- One\n- Two\n- Three\n' };
+  const ref = createRef<EditableMarkdownHandle>();
+  await act(async () =>
+    root.render(
+      <EditableMarkdown
+        document={createMeetingDocument(disk)}
+        historyRoot="/sample"
+        onLocalChange={vi.fn()}
+        onNavigate={vi.fn()}
+        onStatusChange={vi.fn()}
+        onStoredChange={vi.fn()}
+        ref={ref}
+        resolveLink={() => null}
+      />,
+    ),
+  );
+  return ref;
+}
+
+test.each(['watch', 'save'])(
+  'reconciles independent edits on %s using the new base hash',
+  async (kind) => {
+    vi.useFakeTimers();
+    const ref = await openSyncExample();
+    await act(async () => observed.editor!.setMarkdown(disk.content.replace('One', 'First')));
+    disk = { ...disk, content: '# Example\n\n- One\n- Two\n', hash: 'split' };
+    await act(async () => {
+      if (kind === 'watch') {
+        ref.current!.applyExternalChange(disk);
+      }
+      expect(await ref.current!.flush()).toBe(true);
+    });
+    expect(window.meetings!.saveDocument).toHaveBeenLastCalledWith(
+      expect.objectContaining({ baseHash: 'split', content: '# Example\n\n- First\n- Two\n' }),
+      false,
+    );
+    expect(disk.content).toBe('# Example\n\n- First\n- Two\n');
+    expect(readRecoveryDraft()).toBeNull();
+  },
+);
+
+test('typing during a stale download stays local until a retry sees the shortened file', async () => {
+  vi.useFakeTimers();
+  const ref = await openSyncExample();
+  const save = vi.mocked(window.meetings!.saveDocument);
+  save.mockRejectedValueOnce(new Error('Waiting for the latest version from iCloud.'));
+  await act(async () => {
+    observed.editor!.setMarkdown(disk.content.replace('One', 'First'));
+    expect(await ref.current!.flush()).toBe(false);
+  });
+  expect(container.querySelector('[role="alert"]')).toBeNull();
+  const latest = disk.content.replace('One', 'First and latest');
+  await act(async () => observed.editor!.setMarkdown(latest));
+  await act(async () => vi.advanceTimersByTimeAsync(1500));
+  expect(save).toHaveBeenCalledTimes(1);
+  expect(readRecoveryDraft()?.content).toBe(latest);
+  disk = { ...disk, content: '# Example\n\n- One\n- Two\n', hash: 'split' };
+  await act(async () => vi.advanceTimersByTimeAsync(1500));
+  expect(disk.content).toBe('# Example\n\n- First and latest\n- Two\n');
+  expect(readRecoveryDraft()).toBeNull();
+});
+
+test('editing a line removed by another device requires a decision', async () => {
+  vi.useFakeTimers();
+  const ref = await openSyncExample();
+  const mine = disk.content.replace('Three', 'Move this');
+  await act(async () => observed.editor!.setMarkdown(mine));
+  disk = { ...disk, content: '# Example\n\n- One\n- Two\n', hash: 'split' };
+  await act(async () => {
+    expect(await ref.current!.flush()).toBe(false);
+  });
+  expect(container.querySelector('[data-kind="conflict"]')).toBeTruthy();
+  expect(readRecoveryDraft()?.content).toBe(mine);
+  expect(disk.hash).toBe('split');
+});
+
+test('history restore rejects stale previews and saves a reviewed replacement normally', async () => {
+  const ref = await openSyncExample();
+  const previous = disk.content;
+  await act(async () => {
+    expect(await ref.current!.restoreVersion!('Outdated', 'Restore\n')).toBe(false);
+    expect(disk.content).toBe(previous);
+    expect(await ref.current!.restoreVersion!(previous, 'Restore\n')).toBe(true);
+  });
+  expect(disk.content).toBe('Restore\n');
+});
+
+test('leaving a note preserves the final saved split without recording every autosave', async () => {
+  vi.useFakeTimers();
+  const checkpoint = vi.spyOn(await import('./noteHistory.ts'), 'checkpoint');
+  const ref = await openSyncExample();
+  const original = disk.content;
+  for (const next of ['# Example\n\n- One\n- Two\n', '# Example\n\n- One\n']) {
+    await act(async () => {
+      observed.editor!.setMarkdown(next);
+      expect(await ref.current!.flush()).toBe(true);
+    });
+  }
+  expect(checkpoint).toHaveBeenCalledExactlyOnceWith('/sample', initial.path, original);
+  await act(async () => root.render(null));
+  await vi.advanceTimersByTimeAsync(10_000);
+  expect(checkpoint).toHaveBeenCalledTimes(2);
+  expect(checkpoint).toHaveBeenLastCalledWith('/sample', initial.path, '# Example\n\n- One\n');
+});

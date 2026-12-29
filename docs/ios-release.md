@@ -76,3 +76,11 @@ gh workflow run build-ios.yml --ref idee-v1.0.1 -f mode=release -f build_number=
 ```
 
 Omit `build_number` for a new binary. CI looks up the next number in App Store Connect. Download the crash symbols from the original run within the repository’s five-day retention window. A retry with a build number skips signing and upload.
+
+## Replace a waiting update
+
+Use **upload** on the intended commit to sign and upload a new version without changing the current submission. The summary shows existing version states and the processed build number.
+
+Once the same commit has a published tag, choose **release** on that tag. Enter the processed build number in **build_number**. To replace an older version, enter the exact queued version and build in **replace_waiting**, such as `1.1.1:13`. Leave this field empty for ordinary releases. Withdrawing the old submission resets its queue position.
+
+The workflow checks the replacement build and encryption declaration first. It only withdraws a single matching item still waiting for review and reuses the editable listing. If submission fails after the version has changed, resume the uploaded build without **replace_waiting**.

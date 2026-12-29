@@ -1,4 +1,14 @@
-import { mkdtemp, mkdir, rm, writeFile, symlink, readFile, readdir } from 'node:fs/promises';
+import { existsSync } from 'node:fs';
+import {
+  realpath,
+  mkdtemp,
+  mkdir,
+  rm,
+  writeFile,
+  symlink,
+  readFile,
+  readdir,
+} from 'node:fs/promises';
 import { createRequire } from 'node:module';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -94,18 +104,50 @@ afterEach(async () => {
 });
 
 describe('Electron document service', () => {
+  test.runIf(
+    process.platform === 'darwin' &&
+      existsSync(join(import.meta.dirname, 'native/liquid-glass.node')),
+  )('coordinated writers sharing a base cannot overwrite each other', async () => {
+    const { coordinatedNote } =
+      require('./document-service.cjs') as typeof import('./document-service.cjs');
+    const root = await realpath(await createWorkspace());
+    const path = 'example.md';
+    const file = join(root, path);
+    const original = '\uFEFF# Example 🪴\n\n- One\n- Two\n';
+    await writeFile(file, original);
+    const initial = await coordinatedNote(file, path);
+    expect(initial.content).toBe(original);
+    const attempts = await Promise.allSettled(
+      ['# Short\n', original + '- Three\n'].map((content) =>
+        coordinatedNote(file, path, { baseHash: initial.hash, content }),
+      ),
+    );
+    const saved = await readFile(file, 'utf8');
+    expect(attempts.filter((result) => result.status === 'fulfilled')).toHaveLength(1);
+    const conflict = attempts.find((result) => result.status === 'rejected');
+    expect(conflict?.reason).toBeInstanceOf(DocumentConflictError);
+    expect(conflict?.reason.document.content).toBe(saved);
+  });
   test('only skips unavailable link sources for a confirmed, downloaded note', async () => {
     const root = join(await createWorkspace(), 'Library/Mobile Documents/Notes');
     await mkdir(root, { recursive: true });
     const path = 'untitled.md';
     await writeFile(join(root, path), '');
     await writeFile(join(root, 'other.md'), 'Offline');
-    const { hash: baseHash } = await readDocument(root, path);
     const bridge = require('./liquid-glass.cjs') as typeof import('./liquid-glass.cjs');
-    const state = vi.spyOn(bridge, 'cloudRequest').mockImplementation(async (file) => ({
+    const location = vi.spyOn(bridge, 'inCloudDrive').mockReturnValue(true);
+    const status = vi.spyOn(bridge, 'cloudRequest').mockImplementation(async (file) => ({
       missing: file === join(root, 'other.md'),
     }));
+    const state = vi
+      .spyOn(bridge, 'cloudDocument')
+      .mockImplementation(async (file) =>
+        file === join(root, 'other.md')
+          ? { missing: true }
+          : { content: await readFile(file, 'utf8'), mtimeMs: 1 },
+      );
     try {
+      const { hash: baseHash } = await readDocument(root, path);
       await expect(removeFile({ baseHash, path, root })).rejects.toThrow('Download all');
       const request = { allowOffline: true, baseHash, path, root };
       await expect(removeFile({ ...request, path: 'other.md' })).rejects.toThrow(
@@ -121,6 +163,8 @@ describe('Electron document service', () => {
       expect((await readdir(root)).sort()).toEqual(['links.md', 'other.md']);
     } finally {
       state.mockRestore();
+      location.mockRestore();
+      status.mockRestore();
     }
   });
   test('moves a nested file to the workspace root and never replaces an existing file', async () => {

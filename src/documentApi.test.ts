@@ -144,3 +144,44 @@ afterEach(() => {
   vi.useRealTimers();
   vi.restoreAllMocks();
 });
+
+test('the first mobile refresh reconciles against what the editor opened', async () => {
+  const note = { content: 'Before', hash: 'original', mtimeMs: 1, path: 'Example.md' };
+  const updated = { ...note, content: 'After', hash: 'short' };
+  const monitor = createPreviewWorkspacePoller(async () => workspace({ documents: [updated] }));
+  const listener = vi.fn();
+  monitor.seed(workspace({ documents: [note] }));
+  const stop = monitor.subscribeToDocumentChanges(listener);
+  await vi.waitFor(() =>
+    expect(listener).toHaveBeenCalledExactlyOnceWith({
+      deleted: false,
+      document: updated,
+      path: note.path,
+    }),
+  );
+  await monitor.poll();
+  expect(listener).toHaveBeenCalledTimes(1);
+  stop();
+});
+
+test('a slow scan never overwrites a newer targeted read or acknowledged edit', async () => {
+  const note = { content: 'Before', hash: 'original', mtimeMs: 1, path: 'Example.md' };
+  const updated = { ...note, content: 'After', hash: 'short' };
+  const load = Promise.withResolvers<WorkspaceSnapshot>();
+  const monitor = createPreviewWorkspacePoller(() => load.promise);
+  monitor.seed(workspace({ documents: [note] }));
+  const listener = vi.fn();
+  const stop = monitor.subscribeToDocumentChanges(listener);
+  monitor.observe(updated, true);
+  const latest = { ...updated, content: 'One more edit', hash: 'more' };
+  monitor.observe(latest, false);
+  load.resolve(workspace({ documents: [note] }));
+  await load.promise;
+  monitor.observe(latest, true);
+  expect(listener).toHaveBeenCalledExactlyOnceWith({
+    deleted: false,
+    document: updated,
+    path: note.path,
+  });
+  stop();
+});

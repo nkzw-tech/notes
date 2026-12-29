@@ -20,7 +20,9 @@ import {
   writeRecoveryDraft,
 } from './draftRecovery.ts';
 import { captureEditorView, restoreEditorView } from './editorView.ts';
+import { mergeNote } from './mergeNote.ts';
 import { NoteContents } from './NoteContents.tsx';
+import { checkpoint } from './noteHistory.ts';
 import { useNoteImages } from './noteImages.ts';
 import {
   PersistentMarkdownEditor,
@@ -47,6 +49,11 @@ const toStoredDocument = (document: PersistedMeetingDocument): StoredDocument =>
 });
 
 const persistenceAdapter: MarkdownPersistenceAdapter<PersistedMeetingDocument> = {
+  merge: mergeNote,
+  retryLater: (error) =>
+    (error instanceof Error ? error.message : String(error)).endsWith(
+      'Waiting for the latest version from iCloud.',
+    ),
   async save({ content, document, keepalive }) {
     if (!document.path) {
       const result = await manageFile({ content, folder: '', type: 'create' });
@@ -105,6 +112,7 @@ export type EditableMarkdownHandle = {
   getVersion?: () => string | undefined;
   hasUnsavedChanges: () => boolean;
   restoreDeletedDocument: () => Promise<boolean>;
+  restoreVersion?: (expected: string, content: string) => Promise<boolean>;
 };
 
 export const EditableMarkdown = forwardRef<
@@ -113,6 +121,7 @@ export const EditableMarkdown = forwardRef<
     cloudReadOnly?: boolean;
     document: StoredDocument;
     header?: React.ReactNode;
+    historyRoot?: string;
     literal?: boolean;
     mode?: EditorMode;
     onLocalChange: (path: string, content: string) => void;
@@ -127,6 +136,7 @@ export const EditableMarkdown = forwardRef<
     cloudReadOnly,
     document,
     header,
+    historyRoot = '',
     literal = false,
     mode,
     onLocalChange,
@@ -154,6 +164,30 @@ export const EditableMarkdown = forwardRef<
   const images = useNoteImages(openedDocument.path || 'untitled.md');
   const formatAndSaveRef = useRef<Promise<boolean> | null>(null);
   const storedDocumentRef = useRef<StoredDocument>(openedDocument);
+  const checkpointTime = useRef(0);
+  const editing = useRef(false);
+  const pendingVersion = useRef<{ finish: () => void; timer: number } | null>(null);
+  // Keep the result of a session as well as the starting text. Coalesce
+  // autosaves and flush the final snapshot when leaving this note.
+  useEffect(() => {
+    if (!historyRoot) {
+      return;
+    }
+    const finish = () => pendingVersion.current?.finish();
+    const onVisibilityChange = () => {
+      if (window.document.hidden) {
+        finish();
+      }
+    };
+    window.document.addEventListener('visibilitychange', onVisibilityChange);
+    return () => {
+      window.document.removeEventListener('visibilitychange', onVisibilityChange);
+      finish();
+    };
+  }, [historyRoot]);
+  const saveVersion = (content: string) => {
+    checkpoint(historyRoot, storedDocumentRef.current.path, content);
+  };
   const [recoveryDraft, setRecoveryDraft] = useState<RecoveryDraft | null>(() => {
     return openedDraft &&
       !matchesStorage(openedDraft.content, openedDocument.content) &&
@@ -370,8 +404,26 @@ export const EditableMarkdown = forwardRef<
           return false;
         }
       },
+      async restoreVersion(expected, content) {
+        const editor = editorRef.current;
+        if (
+          !editor ||
+          external ||
+          recoveryDraft ||
+          cloudReadOnly ||
+          editor.getMarkdown() !== expected ||
+          !(await editor.flush()) ||
+          editor.getMarkdown() !== expected ||
+          editor.hasUnsavedChanges()
+        ) {
+          return false;
+        }
+        checkpoint(historyRoot, storedDocumentRef.current.path, expected);
+        editor.setMarkdown(content);
+        return editor.flush();
+      },
     }),
-    [document.path, onStatusChange, recoveryDraft, literal, external],
+    [document.path, onStatusChange, recoveryDraft, literal, external, cloudReadOnly, historyRoot],
   );
 
   const editor = (
@@ -431,6 +483,7 @@ export const EditableMarkdown = forwardRef<
         document={openedDocument}
         lifecycleFlush={false}
         mode={mode}
+        onCheckpoint={historyRoot ? saveVersion : undefined}
         onDocumentChange={(persistentDocument) => {
           const storedDocument = toStoredDocument(persistentDocument);
           const previousPath = storedDocumentRef.current.path;
@@ -449,6 +502,16 @@ export const EditableMarkdown = forwardRef<
             editorContent !== undefined &&
             matchesStorage(editorContent, storedDocument.content)
           ) {
+            if (historyRoot && editing.current) {
+              editing.current = false;
+              window.clearTimeout(pendingVersion.current?.timer);
+              const finish = () => {
+                window.clearTimeout(pendingVersion.current?.timer);
+                pendingVersion.current = null;
+                checkpoint(historyRoot, storedDocument.path, storedDocument.content);
+              };
+              pendingVersion.current = { finish, timer: window.setTimeout(finish, 8000) };
+            }
             clearRecoveryDraft(previousPath, storage);
           } else if (!recoveryDraft && editorContent !== undefined) {
             setRecoveryStorageError(
@@ -467,6 +530,11 @@ export const EditableMarkdown = forwardRef<
         onLocalChange={(content) => {
           setFormatError(false);
           const storedDocument = storedDocumentRef.current;
+          editing.current = true;
+          if (historyRoot && Date.now() - checkpointTime.current >= 5 * 60_000) {
+            checkpointTime.current = Date.now();
+            saveVersion(storedDocument.content);
+          }
           if (!storedDocument.path && !content) {
             clearRecoveryDraft('', storage);
             return;

@@ -4,6 +4,9 @@ import Foundation
 @main
 struct ShareTests {
   static func main() throws {
+    precondition(IdeeWriteBlock(["cloud": true, "stale": true]) != nil)
+    precondition(IdeeWriteBlock(["cloud": true, "downloading": true]) != nil)
+    precondition(IdeeWriteBlock(["cloud": true, "pending": true, "uploading": true]) == nil)
     let files = FileManager.default
     let temp = files.temporaryDirectory.appendingPathComponent(UUID().uuidString)
     let inbox = ShareInbox(root: temp.appendingPathComponent("inbox"))
