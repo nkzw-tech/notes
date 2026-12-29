@@ -13,6 +13,10 @@ on:
         description: Optional exact queued version and build to replace after validation (version:build)
         type: string
         required: false
+      replace_in_review:
+        description: Cancel an active iOS review during prepare only (exact version:build)
+        type: string
+        required: false
       build_number:
         description: Resume a previously uploaded build of this version
         type: string
@@ -35,6 +39,7 @@ jobs:
       MODE: ${{ inputs.mode }}
       RELEASE_TAG: ${{ github.ref_type == 'tag' && github.ref_name || '' }}
       REPLACE_WAITING: ${{ inputs.replace_waiting }}
+      REPLACE_IN_REVIEW: ${{ inputs.replace_in_review }}
       RESUME_BUILD: ${{ inputs.build_number }}
     steps:
       - name: Check release source

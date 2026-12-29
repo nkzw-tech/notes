@@ -86,3 +86,5 @@ Use **upload** on the intended commit to sign and upload a new version without c
 Once the same commit has a published tag, choose **release** on that tag. Enter the processed build number in **build_number**. To replace an older version, enter the exact queued version and build in **replace_waiting**, such as `1.1.1:13`. Leave this field empty for ordinary releases. Withdrawing the old submission resets its queue position.
 
 The workflow checks the replacement build and encryption declaration first. It only withdraws a single matching item still waiting for review and reuses the editable listing. If submission fails after the version has changed, resume the uploaded build without **replace_waiting**.
+
+For an update already in review, use `prepare` on main with `replace_in_review` set to the exact active version and build, plus `build_number` for the validated replacement. This cancels the active review and loses its queue position. Only do this with explicit approval. Submit the prepared version using `release` on the matching published tag with the replacement build number and both replacement fields empty.

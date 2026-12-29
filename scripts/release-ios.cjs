@@ -270,14 +270,22 @@ function lookupVersion(ios, version, query = asc) {
 }
 
 // Only an explicit version and build pair can authorize withdrawing a single
-// waiting item. Check it again immediately before sending the request.
-function withdrawWaiting(ios, expected, query = asc, pause = () => execFileSync('sleep', ['8'])) {
+// review item. Check it again immediately before sending the request.
+function withdrawWaiting(
+  ios,
+  expected,
+  query = asc,
+  pause = () => execFileSync('sleep', ['8']),
+  active = false,
+) {
   const [version, number] = expected.split(':');
   const lookup = () => lookupVersion(ios, version, query);
   const initial = lookup();
+  const state = active ? 'IN_REVIEW' : 'WAITING_FOR_REVIEW';
   const waiting = (item) =>
-    item.id === initial.id && item.state === 'WAITING_FOR_REVIEW' && item.number === number;
-  if (!waiting(initial)) throw Error('The expected build is no longer waiting for review.');
+    item.id === initial.id && item.state === state && item.number === number;
+  if (!waiting(initial))
+    throw Error('The expected build is no longer in the requested review state.');
   const submissions = query(
     'review',
     'submissions-list',
@@ -285,8 +293,8 @@ function withdrawWaiting(ios, expected, query = asc, pause = () => execFileSync(
     '--include',
     'appStoreVersionForReview',
   );
-  const pending = submissions.data.filter((s) => s.attributes.state === 'WAITING_FOR_REVIEW');
-  if (pending.length !== 1) throw Error('Expected exactly one waiting iOS submission.');
+  const pending = submissions.data.filter((s) => s.attributes.state === state);
+  if (pending.length !== 1) throw Error('Expected exactly one matching iOS submission.');
   const submission = pending[0].id;
   const items = query(
     'review',
@@ -334,6 +342,20 @@ function deliver(work, mode, version, resume, contact, signingKey) {
   if (replace && (!submit || existing || !resume || !/^\d+\.\d+(?:\.\d+)?:[1-9]\d*$/.test(replace)))
     throw Error(
       'Replacing a waiting submission requires a new tagged version and an uploaded build.',
+    );
+  const active = process.env.REPLACE_IN_REVIEW;
+  if (
+    active &&
+    (mode !== 'prepare' ||
+      first ||
+      replace ||
+      existing ||
+      !resume ||
+      !/^\d+\.\d+(?:\.\d+)?:[1-9]\d*$/.test(active) ||
+      active.split(':')[0] === version)
+  )
+    throw Error(
+      'Replacing an active review requires prepare, a different version and a processed build.',
     );
   if (mode === 'upload') {
     for (const item of versions.filter((v) => v.attributes.platform === 'IOS')) {
@@ -392,7 +414,11 @@ function deliver(work, mode, version, resume, contact, signingKey) {
     '--copyright',
     new Date().getUTCFullYear() + ' Nakazawa Tech',
   ];
-  const reused = replace ? withdrawWaiting(ios, replace) : existing;
+  const reused = active
+    ? withdrawWaiting(ios, active, asc, undefined, true)
+    : replace
+      ? withdrawWaiting(ios, replace)
+      : existing;
   if (reused) {
     run(
       'asc',
@@ -401,7 +427,7 @@ function deliver(work, mode, version, resume, contact, signingKey) {
       ...app,
       '--version-id',
       reused,
-      ...(replace ? ['--version', version] : []),
+      ...(replace || active ? ['--version', version] : []),
       ...fields,
     );
   } else {

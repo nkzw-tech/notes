@@ -223,7 +223,7 @@ describe('App Store launch price', () => {
 describe('replacing a waiting iOS build', () => {
   const { withdrawWaiting } = require('./scripts/release-ios.cjs');
   const waiting = 'WAITING_FOR_REVIEW';
-  const request = (states: Array<string>, number = '13', count = 1) =>
+  const request = (states: Array<string>, number = '13', count = 1, submission = waiting) =>
     vi.fn((_command: string, action: string) => {
       if (action === 'list') {
         return {
@@ -232,7 +232,7 @@ describe('replacing a waiting iOS build', () => {
         };
       }
       if (action === 'submissions-list') {
-        return { data: [{ attributes: { state: waiting }, id: 'queued' }] };
+        return { data: [{ attributes: { state: submission }, id: 'queued' }] };
       }
       if (action === 'items-list') {
         return {
@@ -256,6 +256,12 @@ describe('replacing a waiting iOS build', () => {
       'queued',
       '--confirm',
     );
+  });
+  test('requires explicit authorization and a matching active submission', () => {
+    const states = ['IN_REVIEW', 'IN_REVIEW', 'DEVELOPER_REJECTED'];
+    const query = request([...states], '13', 1, 'IN_REVIEW');
+    expect(withdrawWaiting(ios, '1.1.1:13', query, vi.fn(), true)).toBe('1.1.1');
+    expect(() => withdrawWaiting(ios, '1.1.1:13', request([...states]), vi.fn(), true)).toThrow();
   });
   test('leaves changed builds, mixed submissions and active reviews alone', () => {
     for (const query of [
