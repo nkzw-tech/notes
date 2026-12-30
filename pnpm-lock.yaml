@@ -170,11 +170,11 @@ importers:
         specifier: ^7.11.2
         version: 7.11.2(bluebird@3.7.2)(supports-color@8.1.1)
       '@nkzw/design':
-        specifier: 1.6.0
-        version: 1.6.0(@nkzw/design-editor@1.6.0)(@types/react@19.3.0)(react-dom@19.3.0(react@19.3.0))(react@19.3.0)
+        specifier: 1.8.1
+        version: 1.8.1(@nkzw/design-editor@1.8.1)(@types/react@19.3.0)(react-dom@19.3.0(react@19.3.0))(react@19.3.0)
       '@nkzw/design-editor':
-        specifier: 1.6.0
-        version: 1.6.0(@floating-ui/dom@1.8.1)(@nkzw/design@1.6.0)(@types/react-dom@19.3.0(@types/react@19.3.0))(@types/react@19.3.0)(react-dom@19.3.0(react@19.3.0))(react@19.3.0)(supports-color@8.1.1)
+        specifier: 1.8.1
+        version: 1.8.1(@floating-ui/dom@1.8.1)(@nkzw/design@1.8.1)(@types/react-dom@19.3.0(@types/react@19.3.0))(@types/react@19.3.0)(react-dom@19.3.0(react@19.3.0))(react@19.3.0)(supports-color@8.1.1)
       '@nkzw/eslint-plugin':
         specifier: ^2.0.0
         version: 2.0.0(eslint@10.10.0(jiti@2.7.0)(supports-color@8.1.1))
@@ -1123,19 +1123,19 @@ packages:
   '@marijn/find-cluster-break@1.0.4':
     resolution: {integrity: sha512-Wy0V7+SGUjnF9/TkiM1hKVDPj7jKXduPNboMVtHTA8dySMURWqfg/JZ9E2Sq8JgSJmkl7k7Qe9FLeMSrSraWmQ==}
 
-  '@nkzw/design-editor@1.6.0':
-    resolution: {integrity: sha512-jbE805ivVIDljXwZykfAeX5Rsr3jMHuu/pPINpLiFQgB4Jn5MeXcIByN4vfn2YMA+U53b3ZPlma6dxWUUuN51g==}
+  '@nkzw/design-editor@1.8.1':
+    resolution: {integrity: sha512-qURRfXclZ61v41Uz1UytFeCWnww/REjJqbppFxoJi442nl2iV48AmeA1AFsbGIJIZGJzE82FR7jUEKru/VU+Mg==}
     peerDependencies:
-      '@nkzw/design': ^1.6.0
+      '@nkzw/design': ^1.8.1
       react: ^19.0.0
       react-dom: ^19.0.0
 
-  '@nkzw/design@1.6.0':
-    resolution: {integrity: sha512-VVCvufpULAyXOTfn/iF2+LdQLSDynvCbh6u7QMzsTYLXvn4GIbvUE8pcKql3OxC/FP/AQHfyQmeY5npOaJnH+Q==}
+  '@nkzw/design@1.8.1':
+    resolution: {integrity: sha512-drFTzsFn0MU/cEIFC6p4Ph7qPfjInP0WQjTh3dXA+WSMJkqcaX2FpbMXD8jfw2rICs+wOM+FvatMDifQlcNNlA==}
     engines: {node: '>=24.0.0'}
     hasBin: true
     peerDependencies:
-      '@nkzw/design-editor': ^1.6.0
+      '@nkzw/design-editor': ^1.8.1
       '@nkzw/remdx': ^21.1.1 || ^22.0.0
       fbtee: ^7.0.0
       react: ^19.0.0
@@ -6088,7 +6088,7 @@ snapshots:
 
   '@marijn/find-cluster-break@1.0.4': {}
 
-  '@nkzw/design-editor@1.6.0(@floating-ui/dom@1.8.1)(@nkzw/design@1.6.0)(@types/react-dom@19.3.0(@types/react@19.3.0))(@types/react@19.3.0)(react-dom@19.3.0(react@19.3.0))(react@19.3.0)(supports-color@8.1.1)':
+  '@nkzw/design-editor@1.8.1(@floating-ui/dom@1.8.1)(@nkzw/design@1.8.1)(@types/react-dom@19.3.0(@types/react@19.3.0))(@types/react@19.3.0)(react-dom@19.3.0(react@19.3.0))(react@19.3.0)(supports-color@8.1.1)':
     dependencies:
       '@base-ui/react': 1.10.0(@types/react@19.3.0)(react-dom@19.3.0(react@19.3.0))(react@19.3.0)
       '@codemirror/commands': 6.11.2
@@ -6106,7 +6106,7 @@ snapshots:
       '@codemirror/state': 6.7.6
       '@codemirror/view': 6.44.5
       '@lezer/markdown': 1.8.3
-      '@nkzw/design': 1.6.0(@nkzw/design-editor@1.6.0)(@types/react@19.3.0)(react-dom@19.3.0(react@19.3.0))(react@19.3.0)
+      '@nkzw/design': 1.8.1(@nkzw/design-editor@1.8.1)(@types/react@19.3.0)(react-dom@19.3.0(react@19.3.0))(react@19.3.0)
       '@phosphor-icons/react': 2.1.10(react-dom@19.3.0(react@19.3.0))(react@19.3.0)
       '@tiptap/core': 3.35.3(@tiptap/pm@3.35.3)
       '@tiptap/extension-code-block': 3.35.3(@tiptap/core@3.35.3(@tiptap/pm@3.35.3))(@tiptap/pm@3.35.3)
@@ -6132,7 +6132,7 @@ snapshots:
       - date-fns
       - supports-color
 
-  '@nkzw/design@1.6.0(@nkzw/design-editor@1.6.0)(@types/react@19.3.0)(react-dom@19.3.0(react@19.3.0))(react@19.3.0)':
+  '@nkzw/design@1.8.1(@nkzw/design-editor@1.8.1)(@types/react@19.3.0)(react-dom@19.3.0(react@19.3.0))(react@19.3.0)':
     dependencies:
       '@base-ui/react': 1.10.0(@types/react@19.3.0)(react-dom@19.3.0(react@19.3.0))(react@19.3.0)
       '@clack/prompts': 1.9.0
@@ -6143,7 +6143,7 @@ snapshots:
       gemoji: 8.1.0
       parse5: 8.1.1
     optionalDependencies:
-      '@nkzw/design-editor': 1.6.0(@floating-ui/dom@1.8.1)(@nkzw/design@1.6.0)(@types/react-dom@19.3.0(@types/react@19.3.0))(@types/react@19.3.0)(react-dom@19.3.0(react@19.3.0))(react@19.3.0)(supports-color@8.1.1)
+      '@nkzw/design-editor': 1.8.1(@floating-ui/dom@1.8.1)(@nkzw/design@1.8.1)(@types/react-dom@19.3.0(@types/react@19.3.0))(@types/react@19.3.0)(react-dom@19.3.0(react@19.3.0))(react@19.3.0)(supports-color@8.1.1)
       react: 19.3.0
       react-dom: 19.3.0(react@19.3.0)
     transitivePeerDependencies:

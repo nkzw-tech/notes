@@ -1,8 +1,6 @@
 ## What’s new
 
-- On Mac, run `idee .` to open the current folder even when Idee is already running.
-- [Idee 1.3 for iPhone and iPad](https://github.com/nkzw-tech/idee/releases/tag/idee-v1.3.0-ios) brings a native sidebar and toolbar.
-- Apps using `@nkzw/idee-editor` can now append or prepend Markdown with [quick capture](https://github.com/nkzw-tech/idee/tree/idee-v1.3.0/editor#quick-capture). New entries keep the note’s line endings, front matter and title intact.
+- Fixed a Markdown source display bug that could make two periods look like one while typing. Both periods were always saved.
 
 ## Install Idee
 
