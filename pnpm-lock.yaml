@@ -179,8 +179,8 @@ importers:
         specifier: ^2.0.0
         version: 2.0.0(eslint@10.10.0(jiti@2.7.0)(supports-color@8.1.1))
       '@nkzw/fate':
-        specifier: 3.6.1
-        version: 3.6.1(@trpc/client@11.37.2(@trpc/server@11.37.2(@types/ws@8.5.10)(typescript@7.0.2))(typescript@7.0.2))(@trpc/server@11.37.2(@types/ws@8.5.10)(typescript@7.0.2))(@voidzero-dev/vite-plus-core@0.3.2(@types/node@26.5.1)(esbuild@0.28.2)(jiti@2.7.0)(terser@5.51.2)(typescript@7.0.2))
+        specifier: 3.10.0
+        version: 3.10.0(@trpc/client@11.37.2(@trpc/server@11.37.2(@types/ws@8.5.10)(typescript@7.0.2))(typescript@7.0.2))(@trpc/server@11.37.2(@types/ws@8.5.10)(typescript@7.0.2))(@voidzero-dev/vite-plus-core@0.3.2(@types/node@26.5.1)(esbuild@0.28.2)(jiti@2.7.0)(terser@5.51.2)(typescript@7.0.2))
       '@nkzw/oxlint-config':
         specifier: ^2.0.1
         version: 2.0.1(eslint@10.10.0(jiti@2.7.0)(supports-color@8.1.1))(oxlint@1.82.0(oxlint-tsgolint@7.0.2001)(vite-plus@0.3.2(@types/node@26.5.1)(esbuild@0.28.2)(jiti@2.7.0)(jsdom@30.0.1)(terser@5.51.2)(typescript@7.0.2)))(supports-color@8.1.1)(typescript@7.0.2)
@@ -227,11 +227,11 @@ importers:
         specifier: ^19.3.0
         version: 19.3.0(react@19.3.0)
       react-fate:
-        specifier: 3.6.1
-        version: 3.6.1(@trpc/client@11.37.2(@trpc/server@11.37.2(@types/ws@8.5.10)(typescript@7.0.2))(typescript@7.0.2))(@trpc/server@11.37.2(@types/ws@8.5.10)(typescript@7.0.2))(@voidzero-dev/vite-plus-core@0.3.2(@types/node@26.5.1)(esbuild@0.28.2)(jiti@2.7.0)(terser@5.51.2)(typescript@7.0.2))(react-dom@19.3.0(react@19.3.0))(react@19.3.0)
+        specifier: 3.10.0
+        version: 3.10.0(@trpc/client@11.37.2(@trpc/server@11.37.2(@types/ws@8.5.10)(typescript@7.0.2))(typescript@7.0.2))(@trpc/server@11.37.2(@types/ws@8.5.10)(typescript@7.0.2))(@voidzero-dev/vite-plus-core@0.3.2(@types/node@26.5.1)(esbuild@0.28.2)(jiti@2.7.0)(terser@5.51.2)(typescript@7.0.2))(react-dom@19.3.0(react@19.3.0))(react@19.3.0)
       tslib:
-        specifier: 2.8.1
-        version: 2.8.1
+        specifier: 2.9.1
+        version: 2.9.1
       typescript:
         specifier: ^7.0.2
         version: 7.0.2
@@ -1157,8 +1157,8 @@ packages:
     peerDependencies:
       eslint: '>= 9'
 
-  '@nkzw/fate@3.6.1':
-    resolution: {integrity: sha512-xk24j+P1Vocn8RFIKiNQj/nmWlU4K74CkuYxbtTPUFhQU19PyP/bcjQuAD47ZFgGebC8Pfas6uE9DlO9f9NY2Q==}
+  '@nkzw/fate@3.10.0':
+    resolution: {integrity: sha512-FFjqmcImvYuRj7wYyG1rTVHv/uW+U9uUG7BiJLmXkaXLt/olniHImhbNKWRlb/I9+PTf8SmizxKQLJf1G36JbQ==}
     hasBin: true
     peerDependencies:
       '@trpc/client': ^11.6.0
@@ -3033,8 +3033,8 @@ packages:
     resolution: {integrity: sha512-mQw+2fkQbALzQ7V0MY0IqdnXNOeTtP4r0lN9z7AAawCXgqea7bDii20AYrIBrFd/Hx0M2Ocz6S111CaFkUcb0Q==}
     engines: {node: '>=0.8.x'}
 
-  eventsource-parser@4.1.3:
-    resolution: {integrity: sha512-jZVIVilXZfAx6H20ZKKEj5dabbpD9ETmMj3uHsjMmgBzBHB6tsHrmdWB4mAiy3amtN6MOoVkfXRQu4wf1n88Rw==}
+  eventsource-parser@4.1.4:
+    resolution: {integrity: sha512-oBat9MkUJyVGLgg5EKCanCi0biP4cLLVkTHJz5hkvbjNeaYsGrg7avIlq1s0HzK8CvQgmWIjUzD5rG6JvleTIQ==}
     engines: {node: '>=22.12'}
 
   execa@1.0.0:
@@ -4231,8 +4231,8 @@ packages:
     peerDependencies:
       react: ^19.3.0
 
-  react-fate@3.6.1:
-    resolution: {integrity: sha512-MvMPCHAjusYEq0ctNoxFBcaEnYXGtsbQB+DaCNpWKa9pjElVqniJAEfN3ze4F84uIYQX4lwyVxiIb8NDGrWkqQ==}
+  react-fate@3.10.0:
+    resolution: {integrity: sha512-ZBzum9qoHwmbM61zR5syJXyBiQaCmKEjucHDYOxX/QoxbRQgsnM4QJHIw4hck3eAoJH6C1lUhUdf0Lf6P3O82g==}
     hasBin: true
     peerDependencies:
       react: ^19.2.0
@@ -4605,6 +4605,9 @@ packages:
 
   tslib@2.8.1:
     resolution: {integrity: sha512-oJFu94HQb+KVduSUQL7wnpmqnfmLsOA/nAh6b6EH0wCEoK0/mPeXU6c3wKDV83MkOuHPRHtSXKKU99IBazS/2w==}
+
+  tslib@2.9.1:
+    resolution: {integrity: sha512-a4Ux9VKuIMHsOS7ENbEq6hK2ZGYIT27Rtl0E4eD9KqwxhKiQeMZE/9xb3IdYwWaSOyIBQLExhQgXDTYoiCxnWA==}
 
   type-check@0.4.0:
     resolution: {integrity: sha512-XleUoc9uwGXqjWwXaUTZAmzMcFZ5858QA2vvx1Ur5xIcixXIP+8LnFDgRplU30us6teqdlskFfu+ae4K79Ooew==}
@@ -6155,10 +6158,10 @@ snapshots:
     dependencies:
       eslint: 10.10.0(jiti@2.7.0)(supports-color@8.1.1)
 
-  '@nkzw/fate@3.6.1(@trpc/client@11.37.2(@trpc/server@11.37.2(@types/ws@8.5.10)(typescript@7.0.2))(typescript@7.0.2))(@trpc/server@11.37.2(@types/ws@8.5.10)(typescript@7.0.2))(@voidzero-dev/vite-plus-core@0.3.2(@types/node@26.5.1)(esbuild@0.28.2)(jiti@2.7.0)(terser@5.51.2)(typescript@7.0.2))':
+  '@nkzw/fate@3.10.0(@trpc/client@11.37.2(@trpc/server@11.37.2(@types/ws@8.5.10)(typescript@7.0.2))(typescript@7.0.2))(@trpc/server@11.37.2(@types/ws@8.5.10)(typescript@7.0.2))(@voidzero-dev/vite-plus-core@0.3.2(@types/node@26.5.1)(esbuild@0.28.2)(jiti@2.7.0)(terser@5.51.2)(typescript@7.0.2))':
     dependencies:
       '@trpc/client': 11.37.2(@trpc/server@11.37.2(@types/ws@8.5.10)(typescript@7.0.2))(typescript@7.0.2)
-      eventsource-parser: 4.1.3
+      eventsource-parser: 4.1.4
       superjson: 2.2.7
       zod: 4.6.7
     optionalDependencies:
@@ -7735,7 +7738,7 @@ snapshots:
 
   events@3.3.0: {}
 
-  eventsource-parser@4.1.3: {}
+  eventsource-parser@4.1.4: {}
 
   execa@1.0.0:
     dependencies:
@@ -9101,9 +9104,9 @@ snapshots:
       react: 19.3.0
       scheduler: 0.28.0
 
-  react-fate@3.6.1(@trpc/client@11.37.2(@trpc/server@11.37.2(@types/ws@8.5.10)(typescript@7.0.2))(typescript@7.0.2))(@trpc/server@11.37.2(@types/ws@8.5.10)(typescript@7.0.2))(@voidzero-dev/vite-plus-core@0.3.2(@types/node@26.5.1)(esbuild@0.28.2)(jiti@2.7.0)(terser@5.51.2)(typescript@7.0.2))(react-dom@19.3.0(react@19.3.0))(react@19.3.0):
+  react-fate@3.10.0(@trpc/client@11.37.2(@trpc/server@11.37.2(@types/ws@8.5.10)(typescript@7.0.2))(typescript@7.0.2))(@trpc/server@11.37.2(@types/ws@8.5.10)(typescript@7.0.2))(@voidzero-dev/vite-plus-core@0.3.2(@types/node@26.5.1)(esbuild@0.28.2)(jiti@2.7.0)(terser@5.51.2)(typescript@7.0.2))(react-dom@19.3.0(react@19.3.0))(react@19.3.0):
     dependencies:
-      '@nkzw/fate': 3.6.1(@trpc/client@11.37.2(@trpc/server@11.37.2(@types/ws@8.5.10)(typescript@7.0.2))(typescript@7.0.2))(@trpc/server@11.37.2(@types/ws@8.5.10)(typescript@7.0.2))(@voidzero-dev/vite-plus-core@0.3.2(@types/node@26.5.1)(esbuild@0.28.2)(jiti@2.7.0)(terser@5.51.2)(typescript@7.0.2))
+      '@nkzw/fate': 3.10.0(@trpc/client@11.37.2(@trpc/server@11.37.2(@types/ws@8.5.10)(typescript@7.0.2))(typescript@7.0.2))(@trpc/server@11.37.2(@types/ws@8.5.10)(typescript@7.0.2))(@voidzero-dev/vite-plus-core@0.3.2(@types/node@26.5.1)(esbuild@0.28.2)(jiti@2.7.0)(terser@5.51.2)(typescript@7.0.2))
       react: 19.3.0
       react-dom: 19.3.0(react@19.3.0)
     transitivePeerDependencies:
@@ -9502,7 +9505,10 @@ snapshots:
     dependencies:
       typescript: 7.0.2
 
-  tslib@2.8.1: {}
+  tslib@2.8.1:
+    optional: true
+
+  tslib@2.9.1: {}
 
   type-check@0.4.0:
     dependencies:
