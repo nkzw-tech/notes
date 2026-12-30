@@ -11,6 +11,7 @@ nodeLinker: hoisted
 minimumReleaseAgeExclude:
   - '@nkzw/*'
   - react-fate@3.10.0
+  - electron@45.8.3
 onlyBuiltDependencies:
   - '@parcel/watcher'
   - electron
