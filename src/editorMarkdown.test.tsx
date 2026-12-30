@@ -10,6 +10,12 @@ import { expect, test, vi } from 'vite-plus/test';
 (globalThis as typeof globalThis & { IS_REACT_ACT_ENVIRONMENT: boolean }).IS_REACT_ACT_ENVIRONMENT =
   true;
 
+// CodeMirror measures text on the next animation frame. jsdom has no range layout.
+Object.assign(Range.prototype, {
+  getBoundingClientRect: () => new DOMRect(),
+  getClientRects: () => [],
+});
+
 test('editing a note retains its Markdown structures and literal source', async () => {
   const markdown = [
     '# Example note',
