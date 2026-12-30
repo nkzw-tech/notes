@@ -1,9 +1,8 @@
 ## What’s new
 
-- Open **Note actions → Version history** to compare and restore recent versions of a note on this device.
-- Keep typing while iCloud Drive downloads an update. Idee combines independent edits and asks you to review overlapping changes.
-- Choose exactly which files to organize when adding a workspace. You can also remove a workspace from Idee without deleting its files.
-- Moving a folder to the Trash now includes its contents after confirmation.
+- On Mac, run `idee .` to open the current folder even when Idee is already running.
+- [Idee 1.3 for iPhone and iPad](https://github.com/nkzw-tech/idee/releases/tag/idee-v1.3.0-ios) brings a native sidebar and toolbar.
+- Apps using `@nkzw/idee-editor` can now append or prepend Markdown with [quick capture](https://github.com/nkzw-tech/idee/tree/idee-v1.3.0/editor#quick-capture). New entries keep the note’s line endings, front matter and title intact.
 
 ## Install Idee
 
