@@ -223,7 +223,7 @@ export default defineConfig({
       'vite.config.ts.timestamp-*',
     ],
     options: { typeAware: true, typeCheck: true },
-    overrides: [{ env: { node: true }, files: ['forge.config.cjs'] }],
+    overrides: [{ env: { node: true }, files: ['forge.config.cjs', 'editor/capture.cjs'] }],
   },
   // Keep Apollo’s conditional stylesheet imports in Vite and prebundle the editor
   // dependencies together so every extension sees one ProseMirror instance.

@@ -59,4 +59,6 @@ for item in "$@"; do
   fi
   targets+=("${item:a}")
 done
-exec open -a "$app" "${targets[@]}"
+# Pass explicit targets through Electron's single-instance handoff. macOS
+# ignores --args when an existing process is activated without -n.
+exec open -n -a "$app" --args --idee-open "${targets[@]}"

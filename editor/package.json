@@ -14,7 +14,8 @@
     "**/*.css"
   ],
   "exports": {
-    ".": "./index.ts"
+    ".": "./index.ts",
+    "./capture": "./capture.cjs"
   },
   "publishConfig": {
     "access": "public"

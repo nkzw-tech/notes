@@ -3,7 +3,7 @@
 const { homedir } = require('node:os');
 const { existsSync, realpathSync } = require('node:fs');
 const { randomUUID } = require('node:crypto');
-const { basename, dirname, join, resolve } = require('node:path');
+const { basename, dirname, isAbsolute, join, resolve } = require('node:path');
 const { pathToFileURL } = require('node:url');
 const {
   app,
@@ -1161,14 +1161,20 @@ ipcMain.handle('meetings:open-markdown', (event) =>
   pickMarkdown(BrowserWindow.fromWebContents(event.sender)),
 );
 
-const fileArguments = (argv, cwd) =>
-  argv
+const fileArguments = (argv, cwd) => {
+  // Only the CLI explicitly names folders and text files. Other launches may
+  // include an app directory or Chromium switches that aren't user targets.
+  const start = argv.indexOf('--idee-open');
+  if (start !== -1) return argv.slice(start + 1).filter(isAbsolute);
+  return argv
     .slice(1)
     .flatMap((arg, index) =>
       argv[index] !== '--workspace' && !arg.startsWith('-') && /\.(md|markdown)$/i.test(arg)
         ? [resolve(cwd, arg)]
         : [],
     );
+};
+const launchFiles = fileArguments(process.argv, process.cwd());
 const pendingFiles = [];
 let ready = false;
 const requestFile = (path) => (ready ? openPath(path) : pendingFiles.push(path));
@@ -1221,7 +1227,7 @@ function startDesktop() {
   capturePanel.restore();
   Menu.setApplicationMenu(buildApplicationMenu());
   const openWindows = readOpenWindows(app.getPath('userData'));
-  const files = [...pendingFiles, ...fileArguments(process.argv, process.cwd())];
+  const files = [...pendingFiles, ...launchFiles];
   if (openWindows.length) {
     for (const session of openWindows) {
       // Quitting during setup saves an empty window. An explicit open
@@ -1242,7 +1248,8 @@ function startDesktop() {
   files.forEach((path) => openPath(path));
 }
 const lock =
-  !squirrelStartup && app.requestSingleInstanceLock(commandDirectory ? { commandDirectory } : {});
+  !squirrelStartup &&
+  app.requestSingleInstanceLock(commandDirectory ? { commandDirectory } : { files: launchFiles });
 if (squirrelStartup || !lock) {
   app.quit();
 } else {
@@ -1257,12 +1264,10 @@ if (squirrelStartup || !lock) {
       void runTerminalCommand(data.commandDirectory);
       return;
     }
+    const files = data?.files ?? fileArguments(argv, cwd);
+    files.forEach(requestFile);
     if (serviceOnly) startDesktop();
-    const files = fileArguments(argv, cwd);
-    if (files.length) {
-      files.forEach(requestFile);
-      return;
-    }
+    if (files.length) return;
     const window = BrowserWindow.getAllWindows().find((win) =>
       windowSessions.has(win.webContents.id),
     );

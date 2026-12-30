@@ -22,7 +22,10 @@ for (const file of ['editorNotice.css', 'fileTabs.css', 'markdownImages.css']) {
 }
 const manifest = {
   ...editor,
-  exports: { '.': { types: './dist/index.d.ts', default: './dist/index.js' } },
+  exports: {
+    '.': { types: './dist/index.d.ts', default: './dist/index.js' },
+    './capture': { types: './dist/capture.d.cts', default: './dist/capture.cjs' },
+  },
   files: ['dist'],
 };
 writeFileSync(resolve(stage, 'package.json'), JSON.stringify(manifest, null, 2) + '\n');
@@ -41,7 +44,7 @@ execFileSync('tar', ['-xzf', archive, '-C', installed, '--strip-components=1']);
 const entry = resolve(consumer, 'index.js');
 writeFileSync(
   entry,
-  "export { EditorFeedback, FileStrip, PersistentMarkdownEditor } from '@nkzw/idee-editor';",
+  "export { EditorFeedback, FileStrip, PersistentMarkdownEditor } from '@nkzw/idee-editor';\nexport { appendText, prependText } from '@nkzw/idee-editor/capture';",
 );
 await build({
   build: { lib: { entry, formats: ['es'] }, minify: false, write: false },

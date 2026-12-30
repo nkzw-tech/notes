@@ -53,6 +53,7 @@ const loadMainHarness = (
   restoredWindows: WindowSession[] = [],
   savedDefault: SavedWindowState | null = null,
   launchPaths: string[] = [],
+  argv = process.argv,
 ) => {
   const electronDirectory = dirname(fileURLToPath(import.meta.url));
   const mainPath = join(electronDirectory, 'main.cjs');
@@ -200,7 +201,7 @@ const loadMainHarness = (
       appEvents.set(event, callback);
     },
     quit: vi.fn(),
-    requestSingleInstanceLock: () => true,
+    requestSingleInstanceLock: vi.fn((_data: unknown) => true),
     setName: vi.fn(),
   };
   const electron = {
@@ -346,7 +347,7 @@ const loadMainHarness = (
 
   const module = { exports: {} };
   const runtimeProcess = {
-    argv: process.argv,
+    argv,
     cwd: () => process.cwd(),
     env: process.env,
     platform,
@@ -1368,6 +1369,32 @@ describe('Electron persistence safety', () => {
 });
 
 describe('opening a project from the terminal', () => {
+  test('forwards explicit CLI folders intact to the running app and reuses each window', () => {
+    const paths = ['/tmp/Example folder', '/tmp/Second project'];
+    const launch = loadMainHarness(
+      'darwin',
+      true,
+      [],
+      null,
+      [],
+      ['Idee', '--idee-open', '--allow-file-access-from-files', ...paths],
+    );
+    expect(savedSessions(launch).map((session) => session.workspaceRoot)).toEqual(paths);
+    const data = launch.app.requestSingleInstanceLock.mock.calls[0]?.[0];
+    expect(data).toEqual({ files: paths });
+
+    const running = loadMainHarness('darwin');
+    const forward = running.appEvents.get('second-instance')!;
+    forward({}, ['Idee'], '/tmp', data);
+    forward({}, ['Idee', '--idee-open', ...paths], '/tmp', {});
+    expect(
+      savedSessions(running)
+        .slice(1)
+        .map((session) => session.workspaceRoot),
+    ).toEqual(paths);
+    expect(running.writeWorkspacePath).not.toHaveBeenCalled();
+  });
+
   test.each([false, true])(
     'opens only requested paths without a workspace (unfinished setup: %s)',
     (unfinished) => {

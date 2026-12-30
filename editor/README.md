@@ -25,3 +25,7 @@ A note has an `id`, Markdown `content` and a `version`. The adapter’s `save` m
 Use `FileStrip` for horizontal tabs. Pass the ordered paths in `nav.tabs` along with `active`, `open`, `close`, `reorder` and `togglePin`. Use `nav.pins` to mark pinned paths in place. For a separate leading group, pass the `tabs` and `pinnedCount` returned by `groupFileTabs(paths, pins)`. Right-click or press Shift+F10 to pin or close a tab. Drag tabs or press Alt+Shift+Left or Right to reorder within a group. Persist the array received by `reorder` in the host.
 
 To support pasted, dropped and selected images, pass `onUploadAsset(file)` and `resolveImage(href)`. Store the file first and return a Markdown-safe relative path from the upload callback. Resolve that path to a local data or blob URL for the rich preview. Use `editor.current.chooseImage()` for a file picker. Set a restrictive `img-src` policy in the host document to block remote images during initial rendering. Idee uses `img-src data: blob:`.
+
+### Quick capture
+
+Import `appendText` or `prependText` from `@nkzw/idee-editor/capture` and pass the current Markdown and the new entry. Both return Markdown with the existing line endings. Prepending keeps front matter and a leading level-one heading above the entry. The caller handles saving.

@@ -9,5 +9,5 @@
     "rootDir": ".",
     "target": "es2022"
   },
-  "include": ["index.ts"]
+  "include": ["index.ts", "capture.cjs"]
 }

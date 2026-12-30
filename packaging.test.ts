@@ -86,6 +86,7 @@ describe('packaged app boundaries', () => {
     expect(ignored('/scripts/build-native.cjs')).toBe(true);
     expect(ignored('/coverage/index.html')).toBe(true);
     expect(ignored('/editor/FileStrip.tsx')).toBe(true);
+    expect(ignored('/editor/capture.cjs')).toBe(false);
     expect(ignored('/electron/document-creation.cjs')).toBe(false);
     expect(ignored('/electron/document-service.cjs')).toBe(false);
     expect(ignored('/electron/native/liquid-glass.node')).toBe(false);
