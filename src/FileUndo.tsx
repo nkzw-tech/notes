@@ -6,7 +6,7 @@ type Change = { hash: string; path: string; previous: string; reverse: Destinati
 
 export function useFileUndo(
   root: string,
-  relocate: (path: string, destination: Destination, expectedHash?: string) => Promise<void>,
+  relocate: (path: string, destination: Destination, expectedHash: string) => Promise<void>,
 ) {
   const [history, setHistory] = useState<Array<Change>>([]);
   const [visible, show] = useState(false);

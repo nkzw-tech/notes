@@ -13,20 +13,20 @@ const { flush, getMarkdown } = vi.hoisted(() => ({
   getMarkdown: vi.fn<() => string>(),
 }));
 
-vi.mock('./EditableMarkdown.tsx', () => ({
-  default: function FakeEditor({ ref }: { ref: React.Ref<EditableMarkdownHandle> }) {
-    useImperativeHandle(ref, () => ({
-      append: async () => true,
-      applyExternalChange: vi.fn(),
-      flush,
-      formatAndSave: vi.fn().mockResolvedValue(true),
-      getMarkdown,
-      hasUnsavedChanges: () => false,
-      restoreDeletedDocument: vi.fn().mockResolvedValue(true),
-    }));
-    return <textarea aria-label="Editor" />;
-  },
-}));
+function FakeEditor({ ref }: { ref: React.Ref<EditableMarkdownHandle> }) {
+  useImperativeHandle(ref, () => ({
+    append: async () => true,
+    applyExternalChange: vi.fn(),
+    flush,
+    formatAndSave: vi.fn().mockResolvedValue(true),
+    getMarkdown,
+    hasUnsavedChanges: () => false,
+    restoreDeletedDocument: vi.fn().mockResolvedValue(true),
+  }));
+  return <textarea aria-label="Editor" />;
+}
+
+vi.mock('./EditableMarkdown.tsx', () => ({ default: FakeEditor }));
 
 vi.mock('./documentApi.ts', async (importOriginal) => ({
   ...(await importOriginal<typeof import('./documentApi.ts')>()),

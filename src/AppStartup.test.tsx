@@ -9,26 +9,26 @@ import type { DocumentChangeEvent, WorkspaceSnapshot } from './documentApi.ts';
 import type { EditableMarkdownHandle } from './EditableMarkdown.tsx';
 
 const { applyExternalChange } = vi.hoisted(() => ({ applyExternalChange: vi.fn() }));
-vi.mock('./EditableMarkdown.tsx', () => ({
-  default: function Editor({
-    document,
-    ref,
-  }: {
-    document: MeetingDocument;
-    ref: React.Ref<EditableMarkdownHandle>;
-  }) {
-    useImperativeHandle(ref, () => ({
-      append: async () => true,
-      applyExternalChange,
-      flush: async () => true,
-      formatAndSave: async () => true,
-      getMarkdown: () => document.content,
-      hasUnsavedChanges: () => false,
-      restoreDeletedDocument: async () => true,
-    }));
-    return <article data-editor-path={document.path}>{document.content}</article>;
-  },
-}));
+function Editor({
+  document,
+  ref,
+}: {
+  document: MeetingDocument;
+  ref: React.Ref<EditableMarkdownHandle>;
+}) {
+  useImperativeHandle(ref, () => ({
+    append: async () => true,
+    applyExternalChange,
+    flush: async () => true,
+    formatAndSave: async () => true,
+    getMarkdown: () => document.content,
+    hasUnsavedChanges: () => false,
+    restoreDeletedDocument: async () => true,
+  }));
+  return <article data-editor-path={document.path}>{document.content}</article>;
+}
+
+vi.mock('./EditableMarkdown.tsx', () => ({ default: Editor }));
 vi.mock('./documentApi.ts', async (importOriginal) => ({
   ...(await importOriginal<typeof import('./documentApi.ts')>()),
   loadWorkspace: vi.fn(),

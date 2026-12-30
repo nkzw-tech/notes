@@ -1332,11 +1332,11 @@ function NotesWindow({
   const relocate = (
     path: string,
     destination: { folder: string } | { name: string },
-    expectedHash?: string,
+    undo: string | ReturnType<typeof useFileUndo>['record'],
   ): Promise<void> =>
     changeFiles(async () => {
       const baseHash = documentHash(path);
-      if (expectedHash && baseHash !== expectedHash) {
+      if (typeof undo === 'string' && baseHash !== undo) {
         throw new Error('The note changed after the file operation.');
       }
       intentionalDocumentDeletionsRef.current.add(path);
@@ -1350,8 +1350,8 @@ function NotesWindow({
           throw new Error('Could not move the note.');
         }
         const next = result.document;
-        if (!expectedHash) {
-          fileUndo.record(path, next.path, next.hash, 'folder' in destination);
+        if (typeof undo === 'function') {
+          undo(path, next.path, next.hash, 'folder' in destination);
         }
         const covers = { ...prefs.covers };
         if (Object.hasOwn(covers, path) && path !== next.path) {
@@ -1898,7 +1898,7 @@ function NotesWindow({
                   update({ folderColors });
                 }}
                 onNavigate={handleNavigate}
-                onRelocate={relocate}
+                onRelocate={(path, destination) => relocate(path, destination, fileUndo.record)}
                 onRenameFolder={renameFolder}
                 onToggle={handleSectionExpandedChange}
                 prefs={prefs}

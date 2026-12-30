@@ -308,6 +308,8 @@ export function PersistentMarkdownEditor<Document extends MarkdownDocument>({
     return false;
   };
 
+  const save = () => void flush();
+
   const recordChange = (content: string) => {
     const session = sessionRef.current;
     if (content === session.latest) {
@@ -332,7 +334,6 @@ export function PersistentMarkdownEditor<Document extends MarkdownDocument>({
     if (deferred.current) {
       return;
     }
-    const save = () => void flush();
     clearTimeout(session.timer);
     session.timer = setTimeout(save, 100);
     session.maxTimer ??= setTimeout(save, 250);

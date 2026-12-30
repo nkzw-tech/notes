@@ -10,31 +10,31 @@ const { flush, formatAndSave } = vi.hoisted(() => ({
   flush: vi.fn<() => Promise<boolean>>(),
   formatAndSave: vi.fn<() => Promise<boolean>>().mockResolvedValue(true),
 }));
-vi.mock('./EditableMarkdown.tsx', () => ({
-  default: function FakeEditor({
-    header,
-    ref,
-  }: {
-    header?: React.ReactNode;
-    ref: React.Ref<EditableMarkdownHandle>;
-  }) {
-    useImperativeHandle(ref, () => ({
-      append: async () => true,
-      applyExternalChange: vi.fn(),
-      flush,
-      formatAndSave,
-      getMarkdown: () => '',
-      hasUnsavedChanges: () => false,
-      restoreDeletedDocument: vi.fn().mockResolvedValue(true),
-    }));
-    return (
-      <>
-        {header}
-        <textarea aria-label="Editor" />
-      </>
-    );
-  },
-}));
+function FakeEditor({
+  header,
+  ref,
+}: {
+  header?: React.ReactNode;
+  ref: React.Ref<EditableMarkdownHandle>;
+}) {
+  useImperativeHandle(ref, () => ({
+    append: async () => true,
+    applyExternalChange: vi.fn(),
+    flush,
+    formatAndSave,
+    getMarkdown: () => '',
+    hasUnsavedChanges: () => false,
+    restoreDeletedDocument: vi.fn().mockResolvedValue(true),
+  }));
+  return (
+    <>
+      {header}
+      <textarea aria-label="Editor" />
+    </>
+  );
+}
+
+vi.mock('./EditableMarkdown.tsx', () => ({ default: FakeEditor }));
 vi.mock('./documentApi.ts', async (importOriginal) => ({
   ...(await importOriginal<typeof import('./documentApi.ts')>()),
   subscribeToDocumentChanges: vi.fn(),
@@ -200,6 +200,18 @@ test.each([
   expect(document.querySelector('.noteDialog')).toBeNull();
 });
 
+const selectTabAction = async (label: string) => {
+  await act(async () => {
+    fileTab('two.ts').dispatchEvent(
+      new MouseEvent('contextmenu', { bubbles: true, cancelable: true }),
+    );
+  });
+  const action = [
+    ...document.querySelectorAll<HTMLButtonElement>('.noteTabMenu [role=menuitem]'),
+  ].find((button) => button.textContent === label);
+  expect(action).toBeDefined();
+  await act(async () => action!.click());
+};
 test('cancelling a reviewed folder leaves it in the sidebar', async () => {
   const { manageFile, row } = await openFolderDelete(null, {
     files: 0,
@@ -1210,29 +1222,18 @@ test('the tab menu pins and unpins a background tab without changing the editor'
     tabs: [todo, 'one.ts', 'two.ts'],
   });
   await render();
-  const menu = async (label: string) => {
-    await act(async () => {
-      fileTab('two.ts').dispatchEvent(
-        new MouseEvent('contextmenu', { bubbles: true, cancelable: true }),
-      );
-    });
-    const action = [
-      ...document.querySelectorAll<HTMLButtonElement>('.noteTabMenu [role=menuitem]'),
-    ].find((button) => button.textContent === label);
-    expect(action).toBeDefined();
-    await act(async () => action!.click());
-  };
+
   expect(document.querySelector('.fileTabs .tabPin')).toBeNull();
-  await menu('Pin tab');
+  await selectTabAction('Pin tab');
   expect(active()).toBe(todo);
   expect(tabs()).toEqual([todo, 'one.ts', 'two.ts']);
   expect(JSON.parse(localStorage.getItem(key)!).pins).toEqual(['two.ts']);
   expect(document.querySelectorAll('.fileTabs .tabPin')).toHaveLength(1);
-  await menu('Unpin tab');
+  await selectTabAction('Unpin tab');
   expect(active()).toBe(todo);
   expect(tabs()).toEqual([todo, 'one.ts', 'two.ts']);
   expect(JSON.parse(localStorage.getItem(key)!).pins).toEqual([]);
   expect(document.querySelector('.fileTabs .tabPin')).toBeNull();
-  await menu('Close tab');
+  await selectTabAction('Close tab');
   expect(tabs()).toEqual([todo, 'one.ts']);
 });

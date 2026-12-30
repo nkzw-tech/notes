@@ -22,6 +22,9 @@ const workspaceRoot = resolve(
 const DOCUMENT_CHANGE_EVENT = 'meetings:document-change';
 const WORKSPACE_METADATA_CHANGE_EVENT = 'meetings:workspace-metadata-change';
 
+const getDocumentPath = (absolutePath: string) =>
+  normalizeDocumentPath(relative(workspaceRoot, absolutePath).replaceAll('\\', '/'));
+
 const documentServicePlugin = (): Plugin => {
   const expectedWriteHashes = new Map<string, string>();
   const expectedWriteTimers = new Map<string, ReturnType<typeof setTimeout>>();
@@ -71,9 +74,6 @@ const documentServicePlugin = (): Plugin => {
     rememberWriteHash(document.path, document.hash);
     knownDocumentHashes.set(document.path, document.hash);
   };
-
-  const getDocumentPath = (absolutePath: string) =>
-    normalizeDocumentPath(relative(workspaceRoot, absolutePath).replaceAll('\\', '/'));
 
   const attachWatcher = (server: ViteDevServer) => {
     server.watcher.add(workspaceRoot);

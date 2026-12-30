@@ -78,34 +78,33 @@ const modifiedClick = async (element: Element, options: MouseEventInit) => {
   });
 };
 
+const renderEditor = async (content = 'First paragraph\n\nLast paragraph\n') => {
+  const container = document.createElement('div');
+  document.body.append(container);
+  const root = createRoot(container);
+  roots.push(root);
+  await act(async () =>
+    root.render(
+      <EditableMarkdown
+        document={createMeetingDocument({
+          content,
+          hash: 'disk-hash',
+          mtimeMs: 1,
+          path: 'docs/example.md',
+        })}
+        onLocalChange={vi.fn()}
+        onNavigate={vi.fn()}
+        onStatusChange={vi.fn()}
+        onStoredChange={vi.fn()}
+        resolveLink={() => null}
+      />,
+    ),
+  );
+  const editor = container.querySelector<HTMLElement>('.nkzw-markdown-content')!;
+  vi.spyOn(editor, 'getBoundingClientRect').mockReturnValue(new DOMRect(20, 20, 400, 200));
+  return { editor, scroll: container.querySelector<HTMLElement>('.document-scroll')! };
+};
 describe('EditableMarkdown blank space', () => {
-  const renderEditor = async (content = 'First paragraph\n\nLast paragraph\n') => {
-    const container = document.createElement('div');
-    document.body.append(container);
-    const root = createRoot(container);
-    roots.push(root);
-    await act(async () =>
-      root.render(
-        <EditableMarkdown
-          document={createMeetingDocument({
-            content,
-            hash: 'disk-hash',
-            mtimeMs: 1,
-            path: 'docs/example.md',
-          })}
-          onLocalChange={vi.fn()}
-          onNavigate={vi.fn()}
-          onStatusChange={vi.fn()}
-          onStoredChange={vi.fn()}
-          resolveLink={() => null}
-        />,
-      ),
-    );
-    const editor = container.querySelector<HTMLElement>('.nkzw-markdown-content')!;
-    vi.spyOn(editor, 'getBoundingClientRect').mockReturnValue(new DOMRect(20, 20, 400, 200));
-    return { editor, scroll: container.querySelector<HTMLElement>('.document-scroll')! };
-  };
-
   test('modified clicks follow links once in both panes and never select a paragraph', async () => {
     const container = document.createElement('div');
     document.body.append(container);
